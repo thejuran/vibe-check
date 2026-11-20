@@ -1261,6 +1261,7 @@ class TestProseRangeFence(_Repo):
             bind = _fence_holding(fh.read(), HEAD_SHA_CALL)
         self.assertIsNotNone(bind)
         state_path = _write_state(self._tmp.name, sha0)
+        _record_scope(self, self.repo, state_path)
         proc = run_bind_fence(bind, self.repo, state_path)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         printed = [ln[len("LAST_REVIEWED_SHA="):]
@@ -1596,8 +1597,8 @@ class TestRangeSourceLines(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 # CR-01: the two substituted revisions are bound by fences that validate first
 # --------------------------------------------------------------------------- #
-HEAD_SHA_CALL = 'carry_state.py" last-head-sha < "$STATE_FILE"'
-HEAD_SHA_PRINT = "printf 'LAST_REVIEWED_SHA=%s\\n' \"$LAST_REVIEWED_SHA\""
+HEAD_SHA_CALL = 'scope_trust.py" check --root'
+HEAD_SHA_CALL_OLD = 'carry_state.py" last-head-sha'
 HEAD_SHA_HALT_OLD = ("Review halted — the state file's last-pass head_sha "
                      "is not a commit sha; nothing was scored.")
 HEAD_SHA_HALT = (HEAD_SHA_HALT_OLD
@@ -1640,6 +1641,18 @@ def _write_state(tmp, head):
     return path
 
 
+def _record_scope(case, repo, state_path):
+    """Seed the private copy for `state_path` (as given) the way Phase 4.5
+    does, so the bind trusts that state's head_sha on this machine."""
+    proc = subprocess.run(
+        [sys.executable, os.path.join(SCRIPTS_DIR, "scope_trust.py"),
+         "record", "--root", repo, "--state", state_path],
+        cwd=repo, env=gitfixture.helper_env(), stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, timeout=60)
+    case.assertEqual((proc.returncode, proc.stdout),
+                     (0, "SCOPE_RECORD=written\n"), proc.stderr)
+
+
 def run_bind_fence(fence, repo, state_path, env_extra=None):
     """Run the 05-state.md step-2 bind fence in a fresh `bash -s` with
     STATE_FILE set and no LAST_REVIEWED_SHA inherited."""
@@ -1663,9 +1676,9 @@ def head_sha_binding_holds(text):
     problems = []
     fence = _fence_holding(text, HEAD_SHA_CALL)
     if fence is None:
-        problems.append("no fence runs carry_state.py last-head-sha")
+        problems.append("no fence runs scope_trust.py check")
     else:
-        for needle in (HEAD_SHA_PRINT, HEAD_SHA_HALT, "exit 1"):
+        for needle in (HEAD_SHA_HALT, "exit 1"):
             if needle not in fence:
                 problems.append("bind fence lacks %r" % needle)
         if FINALIZE_MODE_REF not in fence:
@@ -1674,6 +1687,9 @@ def head_sha_binding_holds(text):
         if HEAD_SHA_HALT_OLD + '"' in fence:
             problems.append("bind fence halt line is the bare pre-round "
                             "sentence")
+        if HEAD_SHA_CALL_OLD in fence:
+            problems.append("bind fence still runs carry_state.py "
+                            "last-head-sha")
     region = _step_two(text)
     for needle in HEAD_SHA_NEEDLES:
         if needle not in region:
@@ -1752,11 +1768,25 @@ class TestStateHeadShaFence(_Repo):
         self.assertEqual(self._printed(proc), [])
         self.assertEqual(proc.stderr.strip().splitlines()[-1], HEAD_SHA_HALT)
 
-    def test_prints_the_validated_sha(self):
+    def test_unrecorded_head_is_unconfirmed(self):
+        """The 999.27 shape: head_sha = HEAD with no private copy on this
+        machine binds nothing; the saved commit is reported unconfirmed."""
         sha = self.git("rev-parse", "HEAD").stdout.strip()
         proc = self.run_bind(self._state(sha))
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(self._printed(proc), ["LAST_REVIEWED_SHA=" + sha])
+        self.assertEqual(self._printed(proc), [])
+        self.assertEqual(proc.stdout,
+                         "SAVED_SHA=%s\nSCOPE_STATUS=no-record\n" % sha)
+        self.assertEqual(proc.stderr, "")
+
+    def test_prints_the_validated_sha_when_recorded(self):
+        sha = self.git("rev-parse", "HEAD").stdout.strip()
+        state = self._state(sha)
+        _record_scope(self, self.repo, state)
+        proc = self.run_bind(state)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout,
+                         "LAST_REVIEWED_SHA=%s\nSCOPE_BASIS=trusted\n" % sha)
         self.assertEqual(proc.stderr, "")
 
     def test_injection_payload_halts_without_executing(self):
@@ -1845,9 +1875,12 @@ class TestStateHeadShaFence(_Repo):
 
     def test_finalize_mode_still_prints_a_valid_sha_in_review_mode_only(self):
         sha = self.git("rev-parse", "HEAD").stdout.strip()
-        proc = self.run_bind_in_mode("0", self._state(sha))
+        state = self._state(sha)
+        _record_scope(self, self.repo, state)
+        proc = self.run_bind_in_mode("0", state)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(self._printed(proc), ["LAST_REVIEWED_SHA=" + sha])
+        self.assertEqual(proc.stdout.splitlines(),
+                         ["LAST_REVIEWED_SHA=" + sha, "SCOPE_BASIS=trusted"])
         proc = self.run_bind_in_mode("1", self._state(sha))
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(self._printed(proc), [])
@@ -1879,7 +1912,7 @@ class TestSubstitutedValueProse(unittest.TestCase):
 
     def test_head_sha_mutants_trip(self):
         text = self._read(STATE_MD)
-        for needle in HEAD_SHA_NEEDLES + (HEAD_SHA_PRINT,):
+        for needle in HEAD_SHA_NEEDLES:
             with self.subTest(removed=needle):
                 self.assertIn(needle, text)
                 self.assertNotEqual(
