@@ -925,7 +925,7 @@ def seed_scope_record(repo, state_rel, head_sha):
             [sys.executable, os.path.join(os.path.dirname(
                 os.path.abspath(__file__)), "scope_trust.py"),
              "record", "--root", repo, "--state", state_rel, "--mode",
-             "default"],
+             "default", "--expect", head_sha],
             cwd=mirror, env=gitfixture.helper_env(), stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True, timeout=60)
     finally:

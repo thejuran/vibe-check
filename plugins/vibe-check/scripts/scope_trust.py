@@ -27,15 +27,18 @@ check --root R --state S
         SAVED_SHA=<sha>
         SCOPE_STATUS=no-record|mismatch
 
-record --root R --state S --mode default|gsd
+record --root R --state S --mode default|gsd --expect SHA
     Advisory, always exit 0 once --root and --state are given. Writes the
-    private copy of the state file's last `head_sha`:
+    private copy of the state file's last `head_sha`, and only when that
+    value equals --expect (the head_sha this pass wrote) and is still HEAD:
         SCOPE_RECORD=written
         SCOPE_RECORD=not-written      (plus one note line on stderr)
     Only a default or GSD pass records: those are the routes whose next pass
     resumes from the saved commit, and the only ones that reviewed everything
     up to HEAD. A PR, range or --all pass (or a missing or unknown --mode)
-    writes nothing, whatever the state holds.
+    writes nothing, whatever the state holds. A state head_sha that is not
+    --expect (this pass's own write did not land, or the file holds another
+    value) or that is no longer HEAD writes nothing either.
 
 confirm --root R --state S --choice saved|wider --saved SHA --mode default|gsd [--phase-start SHA|""]
     saved, exit 0 (writes the private copy):
@@ -126,10 +129,12 @@ NOTE_NOT_WRITTEN = ("note: starting point not remembered (private copy could "
                     "not be written)\n")
 NOTE_ROUTE = ("note: starting point not remembered (only a default or GSD "
               "pass reviews up to HEAD)\n")
+NOTE_EXPECT = ("note: starting point not remembered (the saved pass is not "
+               "this pass's commit at HEAD)\n")
 
 _OPTIONS = {
     "check": ("--root", "--state"),
-    "record": ("--root", "--state", "--mode"),
+    "record": ("--root", "--state", "--mode", "--expect"),
     "confirm": ("--root", "--state", "--choice", "--saved", "--mode",
                 "--phase-start"),
     "wider": ("--root", "--mode", "--saved", "--phase-start"),
@@ -278,22 +283,32 @@ def check(root, state_path):
 NOT_WRITTEN = "SCOPE_RECORD=not-written\n"
 
 
-def record(root, state_path, mode):
+def record(root, state_path, mode, expect):
     """-> (code, stdout_text, stderr_text). Advisory: always exit 0.
 
     Only a default or GSD pass records (`mode` in RECORD_MODES): a PR or
     range pass shares the default route's state file and persists HEAD, but
     it reviewed one fixed range, so recording it would let the next default
-    pass skip commits nobody reviewed. The sha recorded is the state file's
-    own last head_sha (the value the next check reads), never a fresh
-    HEAD."""
+    pass skip commits nobody reviewed.
+
+    The sha recorded is the state file's own last head_sha (the value the
+    next check reads), and only when it is `expect`, the head_sha this pass
+    wrote, and still HEAD: a state write that did not land leaves an older
+    value there, which this pass never reviewed up to."""
     if mode not in RECORD_MODES:
         return EXIT_OK, NOT_WRITTEN, NOTE_ROUTE
     state, reason = read_state(state_path)
     sha = carry_state.last_head_sha(state) if reason is None else None
-    written = False
-    if sha is not None:
-        written = write_record(record_path(root, state_path), sha)
+    if sha is None:
+        return EXIT_OK, NOT_WRITTEN, NOTE_NOT_WRITTEN
+    head = _head(root)
+    if head is None:
+        return EXIT_OK, NOT_WRITTEN, NOTE_NOT_WRITTEN
+    if sha != expect:
+        return EXIT_OK, NOT_WRITTEN, NOTE_EXPECT
+    if sha != head:
+        return EXIT_OK, NOT_WRITTEN, NOTE_EXPECT
+    written = write_record(record_path(root, state_path), sha)
     if written:
         return EXIT_OK, "SCOPE_RECORD=written\n", ""
     return EXIT_OK, NOT_WRITTEN, NOTE_NOT_WRITTEN
@@ -615,7 +630,7 @@ def run(argv):
             code, out, err = check(root, opts["--state"])
         else:
             code, out, err = record(root, opts["--state"],
-                                    opts.get("--mode"))
+                                    opts.get("--mode"), opts.get("--expect"))
     elif cmd == "confirm":
         code, out, err = confirm(root, opts.get("--state"),
                                  opts.get("--choice"), opts.get("--saved"),

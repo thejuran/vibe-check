@@ -1256,12 +1256,16 @@ class TestProseRangeFence(_Repo):
         """End to end: the 05-state.md bind fence prints the sha, that
         printed literal is substituted into the pass >= 2 row, and the range
         fence runs — all in fresh shells."""
+        # Pass 1 persisted and recorded while HEAD was the base commit; the
+        # commits after it are what pass 2 must review.
+        base = self.git("rev-parse", "HEAD").stdout.strip()
+        state_path = _write_state(self._tmp.name, base)
+        _record_scope(self, self.repo, state_path)
         sha0 = self._committed_then_uncommitted()
+        self.assertEqual(sha0, base)
         with open(STATE_MD, encoding="utf-8") as fh:
             bind = _fence_holding(fh.read(), HEAD_SHA_CALL)
         self.assertIsNotNone(bind)
-        state_path = _write_state(self._tmp.name, sha0)
-        _record_scope(self, self.repo, state_path)
         proc = run_bind_fence(bind, self.repo, state_path)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         printed = [ln[len("LAST_REVIEWED_SHA="):]
@@ -1641,13 +1645,20 @@ def _write_state(tmp, head):
     return path
 
 
+def _state_head(state_path):
+    """The last pass's head_sha in `state_path`: the value the pass that
+    wrote it reviewed, which Phase 4.5's record call expects."""
+    with open(state_path, encoding="utf-8") as fh:
+        return json.load(fh)["passes"][-1]["head_sha"]
+
+
 def _record_scope(case, repo, state_path):
     """Seed the private copy for `state_path` (as given) the way Phase 4.5
     does, so the bind trusts that state's head_sha on this machine."""
     proc = subprocess.run(
         [sys.executable, os.path.join(SCRIPTS_DIR, "scope_trust.py"),
          "record", "--root", repo, "--state", state_path, "--mode",
-         "default"],
+         "default", "--expect", _state_head(state_path)],
         cwd=repo, env=gitfixture.helper_env(), stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, text=True, timeout=60)
     case.assertEqual((proc.returncode, proc.stdout),
