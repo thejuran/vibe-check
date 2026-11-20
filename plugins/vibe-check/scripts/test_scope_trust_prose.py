@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +24,7 @@ sys.path.insert(0, SCRIPTS_DIR)
 import test_diff_ranges as tdr  # noqa: E402  (fence cutters, range rows)
 import test_scope_trust as tst  # noqa: E402  (ScopeRepo, run_cli)
 import gitfixture  # noqa: E402
+import test_state_shape as tss  # noqa: E402  (valid pass-entry builders)
 from gitfixture import git, write  # noqa: E402
 
 PLUGIN_ROOT = tdr.PLUGIN_ROOT
@@ -1154,6 +1156,114 @@ class RenderRangeLine(unittest.TestCase):
                          "pass 2") + contains, absent)
                     self.assertEqual(diffs, ["DIFF_RANGE=%s..%s"
                                              % (b0, head)])
+
+
+
+# --------------------------------------------------------------------------- #
+# Phase 4.5: the persisted pass names the range it reviewed, in the existing
+# diff_range key (no schema change).
+# --------------------------------------------------------------------------- #
+PHASE_BASE = "a2f86b71"
+PERSIST_REL = "plugins/vibe-check/phases/review/45-persist.md"
+SCHEMA_REL = "plugins/vibe-check/scripts/fixtures/future-schema.json"
+DIFF_RANGE_ROW = "| `diff_range` |"
+MODE_ROW = "| `mode` |"
+DIFF_RANGE_NEEDLES = ("printed after `DIFF_RANGE=`", "pr:<ref>",
+                      "the range text")
+NOTHING_ELSE = "Nothing else goes into the pass entry"
+STATE_SHAPE_PY = os.path.join(SCRIPTS_DIR, "state_shape.py")
+
+
+def _at_phase_base(rel):
+    proc = subprocess.run(["git", "show", "%s:%s" % (PHASE_BASE, rel)],
+                          cwd=SCRIPTS_DIR, env=tst.clean_env(),
+                          stdin=subprocess.DEVNULL, capture_output=True,
+                          timeout=TIMEOUT)
+    if proc.returncode != 0:
+        raise AssertionError("cannot read %s at %s (needs full history)"
+                             % (rel, PHASE_BASE))
+    return proc.stdout.decode("utf-8")
+
+
+def _pass_entry_block(text):
+    start = text.find("````json\n{\n  \"pass_number\"")
+    end = text.find("````", start + 4) if start >= 0 else -1
+    return text[start:end] if 0 <= start < end else None
+
+
+def diff_range_holds(text, base_text):
+    """Problems with the diff_range value rule ([] when it holds)."""
+    problems = []
+    lines = text.split("\n")
+    rows = [i for i, ln in enumerate(lines) if ln.startswith(DIFF_RANGE_ROW)]
+    if len(rows) != 1:
+        return ["expected one diff_range row in Field values, found %d"
+                % len(rows)]
+    row = lines[rows[0]]
+    problems += ["the diff_range row lacks %r" % n
+                 for n in DIFF_RANGE_NEEDLES if n not in row]
+    if rows[0] == 0 or not lines[rows[0] - 1].startswith(MODE_ROW):
+        problems.append("the diff_range row is not directly after the mode "
+                        "row")
+    block = _pass_entry_block(text)
+    if block is None or block != _pass_entry_block(base_text):
+        problems.append("the pass-entry JSON block changed")
+    if text.count(NOTHING_ELSE) != 1:
+        problems.append("expected %r once" % NOTHING_ELSE)
+    return problems
+
+
+class PersistDiffRange(unittest.TestCase):
+
+    def setUp(self):
+        self.text = _read(PERSIST_MD)
+        self.base_text = _at_phase_base(PERSIST_REL)
+
+    def test_diff_range_lock_holds(self):
+        self.assertEqual(diff_range_holds(self.text, self.base_text), [])
+
+    def test_diff_range_mutant_row_deleted(self):
+        lines = self.text.split("\n")
+        rows = [ln for ln in lines if ln.startswith(DIFF_RANGE_ROW)]
+        self.assertEqual(len(rows), 1)
+        mutant = "\n".join(ln for ln in lines if ln != rows[0])
+        self.assertNotEqual(diff_range_holds(mutant, self.base_text), [])
+
+    def test_diff_range_mutant_needles(self):
+        for needle in DIFF_RANGE_NEEDLES + (NOTHING_ELSE,):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.text)
+                mutant = self.text.replace(needle, "")
+                self.assertNotEqual(diff_range_holds(mutant, self.base_text),
+                                    [])
+
+    def test_diff_range_mutant_new_pass_key(self):
+        block = _pass_entry_block(self.text)
+        self.assertIsNotNone(block)
+        mutant = self.text.replace(
+            block, block.replace('  "agents_run"',
+                                 '  "range_reason": "<why>",\n  "agents_run"'))
+        self.assertNotEqual(diff_range_holds(mutant, self.base_text), [])
+
+    def test_diff_range_schema_unchanged(self):
+        with open(os.path.join(SCRIPTS_DIR, "fixtures", "future-schema.json"),
+                  encoding="utf-8") as fh:
+            now = fh.read()
+        self.assertEqual(now, _at_phase_base(SCHEMA_REL))
+
+    def test_diff_range_shape_passes_future_schema(self):
+        sha_a, sha_b = "a" * 40, "b" * 40
+        state = tss.make_state(passes=[tss.make_pass(
+            diff_range="%s..%s" % (sha_a, sha_b))])
+        fd, path = tempfile.mkstemp(suffix=".json")
+        self.addCleanup(os.unlink, path)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(state, fh)
+        proc = subprocess.run([sys.executable, STATE_SHAPE_PY, path,
+                               "--schema", "future"], capture_output=True,
+                              text=True, timeout=TIMEOUT)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stderr.strip(), "")
 
 
 if __name__ == "__main__":
