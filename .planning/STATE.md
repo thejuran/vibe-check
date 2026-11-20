@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
-status: ready_to_plan
-last_updated: 2026-11-19T11:44:53.000Z
-last_activity: 2026-11-19 -- Phase 66 complete (gap closure 66-10..66-12, review fixes, re-verification passed 18/18)
+status: "Phase 67 planned — 7 plans ready to execute"
+last_updated: "2026-11-20T04:17:25.000Z"
+stopped_at: "Phase 67 planned; next /bm:execute-phase 67"
+last_activity: 2026-11-19 — Phase 67 planned (7 plans, 7 waves; plan-check 3 iterations + 2 orchestrator edits)
 progress:
   total_phases: 6
   completed_phases: 1
-  total_plans: 12
+  total_plans: 19
   completed_plans: 12
   percent: 17
-stopped_at: Phase 66 complete (12/12) — ready to discuss Phase 67
 ---
 
 # Project State
@@ -26,13 +26,15 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 ## Current Position
 
 Phase: 67
-Plan: Not started
-Status: Ready to plan
-Last activity: 2026-11-19
+Plan: 0 of 7 (67-01 … 67-07, sequential waves 1–7)
+Status: Ready to execute
+Last activity: 2026-11-19 — Phase 67 planned
 
 ## Operator Next Steps
 
-- `/bm:execute-phase 66 --gaps-only` (plans 66-10..66-12, 999.44 shape 1 wider repair; see 66-VERIFICATION.md owner decisions) on `feat/v2.16-phase-66`, then re-verify; context in .planning/phases/66-close-out-freshness/66-CONTEXT.md
+- Phase 66 merged to `main` via PR #13 (squash `a2f86b7`, CI green; includes the Linux non-UTF-8 folder fix `07df668d`); branch deleted. Phase 67 branch `feat/v2.16-phase-67` cut from `main`
+- Phase 67 planned: 7 plans in .planning/phases/67-trusted-incremental-scope/ (owner decisions D-11 non-interactive stop, D-12 PR/range never narrowed, D-13 GSD no-phase-start → branch point). Next: `/bm:execute-phase 67`
+- Live check of the D-04 prompt / D-11 stop recorded as pending (needs a separately approved bounded proposal; Phase 71)
 - Fully relaunch Claude Code so the installed 2.15.0 plugin loads, then confirm installed_plugins.json shows 2.15.0 at origin/main (runbook step 9)
 - Paid checks and portal submission require separate approval
 

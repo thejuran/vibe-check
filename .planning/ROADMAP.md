@@ -107,7 +107,36 @@ Plans:
   2. A fixture shows HEAD passing `merge-base --is-ancestor`, so the repair does not rest on an ancestor check alone; the existing refusal of anything but a commit id (Phase 60 CR-01) still passes.
   3. A legitimate pass >= 2 resume still reviews only the new changes, and the effective range (base..HEAD or equivalent) is stated to the user on the review output or card.
 
-**Plans**: TBD
+**Plans:** 7 plans
+
+Plans:
+**Wave 1**
+
+- [ ] 67-01-PLAN.md — RED: 999.27 reproduction on literal 2.15.0 (d5acc19) + scope_trust.py contract skeleton
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 67-02-PLAN.md — TDD: private copy under the git directory, trusted / unconfirmed decision, record, confirm; AST locks (each proven to trip) and seven mutants (incl. R: refusal-reason parity with 2.15.0)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 67-03-PLAN.md — TDD: wider start per mode (GSD without a phase start uses the branch point, never HEAD; D-13), skip counts, effective-range line wording
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 67-04-PLAN.md — Persist writes the private copy; write contract and spines name it; chain harness persists through the fence
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 67-05-PLAN.md — Phase 0.5 binds through the trust check; owner prompt, non-interactive stop (D-11), PR/range never narrowed (D-12), no-wider-start case (D-13); differential vs literal 2.15.0
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [ ] 67-06-PLAN.md — Range line on every report, effective range in diff_range, README resume note
+
+**Wave 7** *(blocked on Wave 6 completion)*
+
+- [ ] 67-07-PLAN.md — Gate: full suite, stdlib, replay vs 2.15.0, intended-difference record (67-REPLAY.md), validation and 999.27 records
 
 ### Phase 68: Unambiguous phase and scope binding
 
