@@ -27,6 +27,14 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 
 ## 📊 Measured Efficacy
 
+**Changes after 2.15.0 (not yet released) — where a resumed review starts, and what each report covered.**
+- vibe-check keeps a small note, inside your repository's `.git` folder on this machine, of the commit each review last covered. When you run the review again, it starts from that commit only if the saved review state matches the note.
+- When they do not match, it asks you where to start before any reviewer runs, and shows what the saved starting point would skip. This happens on the first review after upgrading, in a fresh clone, on another machine, or when the saved state arrived with the repository.
+- Scripted runs (with `TURINGMIND_NONINTERACTIVE` set) cannot be asked, so they stop instead and review nothing.
+- Pull-request and range reviews always cover their whole range; the saved state never narrows them.
+- Every report has a `Reviewed:` line under its summary that names what was reviewed, and says so when you chose or confirmed the starting point.
+- Deleting the note is safe: the next review just asks again.
+
 **v2.15.0 (this release) — Close out works out its inputs in one tested helper. Not measured.** 2.15 is a lean-orchestration release. Close out (`--finalize`) used to have Claude run each of its fingerprint, counting and decision commands itself; one helper script now does that work and returns one result, and Claude acts on that result. It does not change what the reviewers look for, the scoring formula or any score (an archived replay of 170 past runs re-scores with no differences). It was not B3- or holdout-measured, so there are **no v2.15 false-alarm or catch numbers**; the last measured result is still v2.11's, below. It is covered by regression tests (4,126 passing at release).
 
 Same behaviour as 2.14.1 except:

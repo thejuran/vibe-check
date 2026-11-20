@@ -33,6 +33,7 @@ Build pass entry. **This is the pass-entry key set, stated ONCE** — Phase 4.5 
 |---|---|---|
 | `timestamp` | the write time in UTC, to the second | the string `YYYY-MM-DDTHH:MM:SSZ`, produced by `date -u +%Y-%m-%dT%H:%M:%SZ` — never fractional seconds, never a `+00:00` offset |
 | `mode` | `review` for `/review`; `deep` for `/deep-review` | JSON string |
+| `diff_range` | the range this pass reviewed. Default and GSD: the literal Phase 4's range-line fence printed after `DIFF_RANGE=` — the commit this pass started from, two dots, the current HEAD, both full ids (on a default pass 1 both are HEAD, because only uncommitted changes were reviewed); copy it, never compute or edit it. Range: the range text as the user gave it. PR: `pr:<ref>`. `--all`: the string `--all`. Nothing reads this value back to decide what the next pass reviews | JSON string |
 | `findings` | `scripts/score.py`'s returned `findings` array, unchanged | JSON array |
 | `filtered` | `scripts/score.py`'s returned `filtered` array (`{file,line,title,reason}` each), unchanged — `[]` when nothing was filtered | JSON array |
 | `resolved` | `scripts/score.py`'s returned `resolved` array, unchanged — omitted when the script returned none | JSON array |
