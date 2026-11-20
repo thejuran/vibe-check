@@ -254,5 +254,99 @@ class LegitResumeChain(unittest.TestCase):
         self.assertEqual(self.ranges(fx.repo, sha), {"f.txt": [[4, 5]]})
 
 
+# --------------------------------------------------------------------------- #
+# The write contract and both command spines.
+# --------------------------------------------------------------------------- #
+CONTRACT_KEEP = "**WRITE only to `.turingmind/`** in the user's project."
+CONTRACT_NEEDLES = ("vibe-check/scope-trust", "scripts/scope_trust.py",
+                    "never a ref, object, index entry or config")
+SPINE_KEEP = "never write to `.planning/`"
+
+
+def _bullets(text):
+    """Top-level `- ` bullets of `text`, one string each."""
+    return [ln for ln in text.splitlines() if ln.startswith("- ")]
+
+
+def _write_line(text):
+    lines = [ln for ln in text.splitlines() if "Write only to" in ln]
+    return lines[0] if len(lines) == 1 else None
+
+
+def contract_holds(contract_text, review_text, deep_text):
+    """Problems with the named scope-trust write in 00-contract.md and the
+    two spine one-liners ([] when they hold)."""
+    problems = []
+    if CONTRACT_KEEP not in contract_text:
+        problems.append("00-contract.md lost the WRITE-only-to-.turingmind "
+                        "rule")
+    bullets = _bullets(contract_text)
+    named = [b for b in bullets if all(n in b for n in CONTRACT_NEEDLES)]
+    if len(named) != 1:
+        problems.append("00-contract.md has %d bullets naming the "
+                        "scope-trust record, expected 1" % len(named))
+    else:
+        keep = [i for i, b in enumerate(bullets) if CONTRACT_KEEP in b]
+        if not keep or bullets.index(named[0]) != keep[0] + 1:
+            problems.append("the scope-trust bullet is not directly after "
+                            "the WRITE-only-to-.turingmind bullet")
+    review, deep = _write_line(review_text), _write_line(deep_text)
+    for name, line in (("review.md", review), ("deep-review.md", deep)):
+        if line is None:
+            problems.append("%s: expected exactly one write line" % name)
+            continue
+        if SPINE_KEEP not in line:
+            problems.append("%s: write line lost %r" % (name, SPINE_KEEP))
+        if "scope_trust.py" not in line:
+            problems.append("%s: write line does not name scope_trust.py"
+                            % name)
+    if review is not None and deep is not None and review != deep:
+        problems.append("the two spine write lines differ")
+    return problems
+
+
+class WriteContract(unittest.TestCase):
+    """The contract and both spines name the one write outside
+    `.turingmind/`, and the spines say it identically."""
+
+    def setUp(self):
+        self.texts = (_read(CONTRACT_MD), _read(REVIEW_MD), _read(DEEP_MD))
+
+    def test_contract_holds(self):
+        self.assertEqual(contract_holds(*self.texts), [])
+
+    def test_contract_mutant_bullet_removed(self):
+        self.assertEqual(contract_holds(*self.texts), [])
+        contract, review, deep = self.texts
+        line = [b for b in _bullets(contract) if CONTRACT_NEEDLES[0] in b][0]
+        mutant = contract.replace(line + "\n", "")
+        self.assertNotEqual(contract_holds(mutant, review, deep), [])
+
+    def test_contract_mutant_each_needle_dropped(self):
+        self.assertEqual(contract_holds(*self.texts), [])
+        contract, review, deep = self.texts
+        for needle in CONTRACT_NEEDLES + (CONTRACT_KEEP,):
+            with self.subTest(needle=needle):
+                self.assertNotEqual(contract_holds(
+                    contract.replace(needle, "x"), review, deep), [])
+
+    def test_contract_mutant_spines_differ(self):
+        self.assertEqual(contract_holds(*self.texts), [])
+        contract, review, deep = self.texts
+        line = _write_line(deep)
+        mutant = deep.replace(line, line.replace("git directory", "git dir"))
+        self.assertNotEqual(mutant, deep)
+        self.assertNotEqual(contract_holds(contract, review, mutant), [])
+
+    def test_contract_mutant_spine_loses_a_needle(self):
+        self.assertEqual(contract_holds(*self.texts), [])
+        contract, review, deep = self.texts
+        for needle in (SPINE_KEEP, "scope_trust.py"):
+            with self.subTest(needle=needle):
+                self.assertNotEqual(contract_holds(
+                    contract, review.replace(needle, "x"),
+                    deep.replace(needle, "x")), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,7 @@ phase runs. This file is the spine: the order, the triggers, and the invariants 
 
 **Read ${CLAUDE_PLUGIN_ROOT}/phases/shared/00-contract.md before doing anything.** Its three
 non-negotiables, in one line each:
-- Write only to `.turingmind/`; never write to `.planning/`.
+- Write only to `.turingmind/` (plus the one starting-point record `scope_trust.py` keeps inside the git directory); never write to `.planning/`.
 - Announce every phase as you enter it, and never stop between Phase 4 → 4.5 → 5.
 - If unsure, surface the uncertainty and stop — never improvise.
 
