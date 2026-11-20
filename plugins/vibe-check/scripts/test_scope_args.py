@@ -334,9 +334,12 @@ class TestEmptyDiffCarveOut(unittest.TestCase):
     def test_state_step4_stop_is_conditioned(self):
         text = read(STATE)
         self.assertTrue(stop_is_conditioned(text, STATE_STOP))
-        self.assertIn('print "No new changes since pass {{$PASS_NUMBER - 1}}." and stop',
-                      stop_line(text, STATE_STOP))
-        self.assertIn("`FINALIZE_MODE=1`", stop_line(text, STATE_STOP))
+        line = stop_line(text, STATE_STOP)
+        # The message names what it compared: it is the literal the
+        # range-line stop fence prints after `STOP_LINE=`.
+        self.assertIn("STOP_LINE=", line)
+        self.assertIn("and stop", line)
+        self.assertIn("`FINALIZE_MODE=1`", line)
 
     def test_e1_unconditional_scope_stop_fails_lock(self):
         text = read(SCOPE)

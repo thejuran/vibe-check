@@ -910,6 +910,30 @@ class TestCrossFile(LockCase):
 OUTCOMES = ("stop", "wrong-file", "ignored-setting", "harmless")
 
 
+def seed_scope_record(repo, state_rel, head_sha):
+    """Seed the private copy Phase 4.5 writes after a pass, so the step-2
+    bind trusts `head_sha` for `state_rel`. The record is keyed on the
+    --state string exactly as the bind fence receives it, so `state_rel` is
+    the relative STATE_FILE literal; the state is read from a mirror of that
+    relative path, leaving the repo's working tree untouched."""
+    mirror = tempfile.mkdtemp(prefix="scope-seed-")
+    try:
+        gitfixture.write(mirror, state_rel, json.dumps(
+            {"passes": [{"pass_number": 1, "head_sha": head_sha,
+                         "findings": []}]}))
+        proc = subprocess.run(
+            [sys.executable, os.path.join(os.path.dirname(
+                os.path.abspath(__file__)), "scope_trust.py"),
+             "record", "--root", repo, "--state", state_rel],
+            cwd=mirror, env=gitfixture.helper_env(), stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, timeout=60)
+    finally:
+        shutil.rmtree(mirror, ignore_errors=True)
+    if (proc.returncode, proc.stdout) != (0, "SCOPE_RECORD=written\n"):
+        raise AssertionError("record not written: %r %r"
+                             % (proc.stdout, proc.stderr))
+
+
 def fence_holding(relpath, needle):
     """The body of the one Bash fence of `relpath` that holds `needle`."""
     bodies = [b for _, b in bash_fences(read_rel(relpath)) if needle in b]
@@ -1279,6 +1303,9 @@ class TestRepro63(unittest.TestCase):
                              json.dumps({"passes": [{"pass_number": 1,
                                                      "head_sha": sha,
                                                      "findings": []}]}))
+            # This machine persisted that pass: the bind trusts its head_sha.
+            seed_scope_record(repo, ".turingmind/state/format-53/%s.json"
+                              % key, sha)
         return build
 
     def state_setter(self, needle, literals):
@@ -1313,7 +1340,7 @@ class TestRepro63(unittest.TestCase):
     def test_x3_state_file(self):
         readers = [
             fence_holding(STATE_REL, 'review_archive.py" migrate'),
-            substitute(fence_holding(STATE_REL, "last-head-sha"),
+            substitute(fence_holding(STATE_REL, 'scope_trust.py" check'),
                        [('"$FINALIZE_MODE"', '"0"')]),
             fence_holding(STATE_REL, 'carry_state.py" decided'),
             fence_holding(STATE_REL, 'carry_state.py" deferred'),
@@ -1330,10 +1357,12 @@ class TestRepro63(unittest.TestCase):
                 # Each block that reads the state file, run fresh with the
                 # printed literal, carries the review as the one-shell run
                 # does: the last pass and the decided and deferred lists.
-                self.assertIn("LAST_REVIEWED_SHA=%s\n[]\n[]\n" % sha,
-                              control[1])
+                self.assertIn("LAST_REVIEWED_SHA=%s\nSCOPE_BASIS=trusted\n"
+                              "[]\n[]\n" % sha, control[1])
                 self.assertEqual([rc for rc, _, _ in fresh], [0, 0, 0, 0, 0])
-                self.assertEqual(fresh[2][1], "LAST_REVIEWED_SHA=%s\n" % sha)
+                self.assertEqual(fresh[2][1],
+                                 "LAST_REVIEWED_SHA=%s\nSCOPE_BASIS=trusted\n"
+                                 % sha)
                 self.assertEqual(fresh[3][1], "[]\n")
                 self.assertEqual(fresh[4][1], "[]\n")
                 self.assertEqual(outcome, "harmless")
@@ -1343,7 +1372,7 @@ class TestRepro63(unittest.TestCase):
             mode, needle, literals, key = self.STATE_SETTERS[0]
             readers_finalize = [
                 readers[0],
-                substitute(fence_holding(STATE_REL, "last-head-sha"),
+                substitute(fence_holding(STATE_REL, 'scope_trust.py" check'),
                            [('"$FINALIZE_MODE"', '"1"')]),
                 readers[2], readers[3]]
             fresh, control, outcome, _, _ = self.run_carried(

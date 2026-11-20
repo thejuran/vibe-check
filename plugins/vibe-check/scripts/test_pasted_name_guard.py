@@ -27,7 +27,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gitfixture  # noqa: E402  (shared temp-repo helper)
 from test_cross_call_vars import (  # noqa: E402
-    PLUGIN_ROOT, SCOPE_REL, STATE_REL, fence_holding, substitute)
+    PLUGIN_ROOT, SCOPE_REL, STATE_REL, fence_holding, seed_scope_record,
+    substitute)
 
 BASH = "/bin/bash"
 MARKER = "PWNED"
@@ -266,7 +267,7 @@ class TestStateFileGuard(GuardCase):
     @staticmethod
     def readers():
         return [fence_holding(STATE_REL, 'review_archive.py" migrate'),
-                substitute(fence_holding(STATE_REL, "last-head-sha"),
+                substitute(fence_holding(STATE_REL, 'scope_trust.py" check'),
                            [('"$FINALIZE_MODE"', '"0"')]),
                 fence_holding(STATE_REL, 'carry_state.py" decided'),
                 fence_holding(STATE_REL, 'carry_state.py" deferred')]
@@ -282,6 +283,9 @@ class TestStateFileGuard(GuardCase):
                          json.dumps({"passes": [{"pass_number": 1,
                                                  "head_sha": sha,
                                                  "findings": []}]}))
+        # This machine persisted that pass: the bind trusts its head_sha.
+        seed_scope_record(repo, ".turingmind/state/format-53/%s.json" % key,
+                          sha)
         return sha
 
     # GSD key: `${PHASE_ID}` is left in the block and supplied from the
@@ -369,7 +373,9 @@ class TestStateFileGuard(GuardCase):
                     printed(first[1], "STATE_FILE"),
                     [".turingmind/state/format-53/%s.json" % key])
                 self.assertEqual([r[0] for r in rest], [0, 0, 0, 0], rest)
-                self.assertEqual(rest[1][1], "LAST_REVIEWED_SHA=%s\n" % sha)
+                self.assertEqual(rest[1][1],
+                                 "LAST_REVIEWED_SHA=%s\nSCOPE_BASIS=trusted\n"
+                                 % sha)
                 self.assertTrue(os.path.isfile(os.path.join(
                     repo, ".turingmind/state/format-53/%s.json" % key)))
                 self.assertEqual(found, [])
