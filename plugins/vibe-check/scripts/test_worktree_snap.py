@@ -48,6 +48,7 @@ PLUGIN_ROOT = os.path.dirname(SCRIPTS_DIR)
 PERSIST_MD = os.path.join(PLUGIN_ROOT, "phases", "review", "45-persist.md")
 SCHEMA = os.path.join(SCRIPTS_DIR, "fixtures", "future-schema.json")
 COLLECT_CALL = 'worktree_snap.py" collect'
+RECORD_CALL = 'scope_trust.py" record'
 TRIAGE_MD = os.path.join(PLUGIN_ROOT, "phases", "review", "10-triage.md")
 TAKE_CALL = 'worktree_snap.py" take'
 # Phase 0 (current) take fences, per route.
@@ -216,6 +217,17 @@ def _printed(stdout, key):
     return vals[0]
 
 
+def _record(case, repo, state_path):
+    """45-persist.md's record fence, read from the file and run right after
+    the state write, as the plugin persists."""
+    with open(PERSIST_MD, encoding="utf-8") as fh:
+        fence = tdr._fence_holding(fh.read(), RECORD_CALL)
+    case.assertIsNotNone(fence, "45-persist.md has no record fence")
+    proc = _bash(fence, repo, {"STATE_FILE": state_path})
+    case.assertEqual(proc.returncode, 0, proc.stderr)
+    case.assertEqual(_printed(proc.stdout, "SCOPE_RECORD"), "written")
+
+
 def _printed_or_none(stdout, key):
     """`_printed`, or None when `key` is not printed at all."""
     if not any(ln.startswith(key + "=") for ln in stdout.splitlines()):
@@ -261,6 +273,7 @@ class _Chain(_Phases, tdc._RealChain):
         path = os.path.join(os.path.dirname(self.repo.repo), "state.json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(state, fh)
+        _record(self, self.repo.repo, path)
         return state, path
 
     def last_reviewed_sha(self, state_path):
@@ -975,6 +988,7 @@ class _CommittedChain(_Phases, tdc._RealChain):
     def save(self):
         with open(self.state_path, "w", encoding="utf-8") as fh:
             json.dump(self.s1, fh)
+        _record(self, self.repo.repo, self.state_path)
 
     def move_end(self, L2, msg="new commit on the PR / range end"):
         self.repo.write(L2)
