@@ -66,11 +66,13 @@ The root may LATER gain `decisions` (written only by Finalize and by the fix-loo
 
 Append to `state.passes`, write to state file. Create parent dirs as needed (`.turingmind/state/format-53/`, and `by-mode/all/` under it for `--all`).
 
+Then, on a default or GSD pass only, run in its own Bash call:
+
 ```bash
-python3 "$VC_ROOT/scripts/scope_trust.py" record --root "$(git rev-parse --show-toplevel)" --state "$STATE_FILE"
+python3 "$VC_ROOT/scripts/scope_trust.py" record --root "$(git rev-parse --show-toplevel)" --state "$STATE_FILE" --mode "<default|gsd>"
 ```
 
-`"$STATE_FILE"` is the literal printed after `STATE_FILE=` by Phase 0.5; substitute it (a shell variable does not survive into a separate Bash call). The helper copies the commit this pass just saved into a private copy inside the repository's git directory, which is how the next pass knows this machine reviewed up to that commit. Run it on every route, after the state write and never before it. It never fails the pass: it always exits 0, and `SCOPE_RECORD=not-written` only means the next pass will ask where to start. Do not write, edit or delete that private copy by hand.
+Run it only after a default or GSD pass, after the state write and never before it; never after a PR, range or `--all` pass. Those review one fixed range or the whole tree, not everything up to HEAD, and a PR or range pass shares the default route's state file, so recording it would let the next default pass skip commits nobody reviewed. `"$STATE_FILE"` is the literal printed after `STATE_FILE=` by Phase 0.5, and `<default|gsd>` is the fixed word for this pass's route (`default` for a review with no scope argument, `gsd` for a GSD phase review); substitute both as written (a shell variable does not survive into a separate Bash call). The helper copies the commit this pass just saved into a private copy inside the repository's git directory, which is how the next pass knows this machine reviewed up to that commit; it refuses any other route itself as well. It never fails the pass: it always exits 0, and `SCOPE_RECORD=not-written` only means the next pass will ask where to start. Do not write, edit or delete that private copy by hand.
 
 Optional: snapshot this run for debugging:
 ```bash

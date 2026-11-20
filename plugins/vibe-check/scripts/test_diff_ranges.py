@@ -1646,7 +1646,8 @@ def _record_scope(case, repo, state_path):
     does, so the bind trusts that state's head_sha on this machine."""
     proc = subprocess.run(
         [sys.executable, os.path.join(SCRIPTS_DIR, "scope_trust.py"),
-         "record", "--root", repo, "--state", state_path],
+         "record", "--root", repo, "--state", state_path, "--mode",
+         "default"],
         cwd=repo, env=gitfixture.helper_env(), stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, text=True, timeout=60)
     case.assertEqual((proc.returncode, proc.stdout),

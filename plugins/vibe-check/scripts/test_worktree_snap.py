@@ -49,6 +49,7 @@ PERSIST_MD = os.path.join(PLUGIN_ROOT, "phases", "review", "45-persist.md")
 SCHEMA = os.path.join(SCRIPTS_DIR, "fixtures", "future-schema.json")
 COLLECT_CALL = 'worktree_snap.py" collect'
 RECORD_CALL = 'scope_trust.py" record'
+RECORD_MODE_PH = "<default|gsd>"
 TRIAGE_MD = os.path.join(PLUGIN_ROOT, "phases", "review", "10-triage.md")
 TAKE_CALL = 'worktree_snap.py" take'
 # Phase 0 (current) take fences, per route.
@@ -217,12 +218,22 @@ def _printed(stdout, key):
     return vals[0]
 
 
-def _record(case, repo, state_path):
+# The route word 45-persist.md's record fence takes; every other route
+# (range, PR, --all) never runs the fence.
+RECORD_ROUTES = {"default": "default", "GSD": "gsd"}
+
+
+def _record(case, repo, state_path, route):
     """45-persist.md's record fence, read from the file and run right after
-    the state write, as the plugin persists."""
+    the state write, as the plugin persists: on a default or GSD pass only,
+    with the route word substituted."""
+    if route not in RECORD_ROUTES:
+        return
     with open(PERSIST_MD, encoding="utf-8") as fh:
         fence = tdr._fence_holding(fh.read(), RECORD_CALL)
     case.assertIsNotNone(fence, "45-persist.md has no record fence")
+    case.assertEqual(fence.count(RECORD_MODE_PH), 1, fence)
+    fence = fence.replace(RECORD_MODE_PH, RECORD_ROUTES[route])
     proc = _bash(fence, repo, {"STATE_FILE": state_path})
     case.assertEqual(proc.returncode, 0, proc.stderr)
     case.assertEqual(_printed(proc.stdout, "SCOPE_RECORD"), "written")
@@ -263,7 +274,7 @@ class _Chain(_Phases, tdc._RealChain):
     def collect(self, state_path, **kw):
         return self.run_pass_fences(state_path, **kw)
 
-    def persist(self, state, head, tree):
+    def persist(self, state, head, tree, route="default"):
         """45-persist.md: head_sha, plus `reviewed_tree` when one was
         printed (omitted when empty)."""
         state = json.loads(json.dumps(state))
@@ -273,7 +284,7 @@ class _Chain(_Phases, tdc._RealChain):
         path = os.path.join(os.path.dirname(self.repo.repo), "state.json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(state, fh)
-        _record(self, self.repo.repo, path)
+        _record(self, self.repo.repo, path, route)
         return state, path
 
     def last_reviewed_sha(self, state_path):
@@ -317,7 +328,7 @@ class _Chain(_Phases, tdc._RealChain):
         self.h = res["findings"][0]["stable_hash"]
         s1 = tdc.decide_on(s1, self.h, kind="defer", reason="later")
         self.s1, self.state_path = self.persist(
-            s1, head, tree if record_tree else None)
+            s1, head, tree if record_tree else None, route)
         self.assertEqual(state_shape.check_state(
             self.s1, state_shape.load_schema("future")), [])
 
@@ -988,7 +999,7 @@ class _CommittedChain(_Phases, tdc._RealChain):
     def save(self):
         with open(self.state_path, "w", encoding="utf-8") as fh:
             json.dump(self.s1, fh)
-        _record(self, self.repo.repo, self.state_path)
+        _record(self, self.repo.repo, self.state_path, self.ROUTE)
 
     def move_end(self, L2, msg="new commit on the PR / range end"):
         self.repo.write(L2)
