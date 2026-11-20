@@ -925,5 +925,236 @@ class StateProseLocks(unittest.TestCase):
         self.assertNotEqual(stop_line_holds(self._drop(STOP_CALL)), [])
 
 
+
+# --------------------------------------------------------------------------- #
+# Phase 4: every report states the effective range. The fence is read from
+# 40-render.md and run in a fresh shell with each route's arguments.
+# --------------------------------------------------------------------------- #
+RENDER_MD = os.path.join(PLUGIN_ROOT, "phases", "review", "40-render.md")
+OUTPUT_FORMAT_MD = os.path.join(PLUGIN_ROOT, "templates", "output-format.md")
+RANGE_CALL = 'scope_trust.py" range-line --root'
+RANGE_ARGS_PH = ('--mode "<default|gsd|range|pr|all>" --pass "<pass-number>" '
+                 '--basis "<scope-basis>" --base "<effective-base-sha>"')
+RENDER_HEAD = "**Effective range line (every report, pass 1 included).**"
+HEADER_ANCHOR = "Per `templates/output-format.md`:"
+ZERO_ANCHOR = "If zero findings after filtering:"
+ZERO_FIRST = "✅ No significant issues found."
+RANGE_TOKEN = "{{RANGE_LINE}}"
+TEMPLATE_TOKEN = "{{range_line}}"
+RENDER_NEEDLES = ("pass 1 included", "printed after `RANGE_LINE=`",
+                  "printed after `SCOPE_BASIS=`", "inert display text",
+                  "printed after `DIFF_RANGE=`",
+                  "Reviewed: range could not be read")
+ROUTE_ROWS = ("| default, pass 1 |", "| GSD, pass 1 |",
+              "| default or GSD, pass >= 2 |", "| range |", "| PR |",
+              "| `--all` |")
+
+
+def _code_block_after(text, anchor):
+    """Lines of the first ``` block after `anchor` (None if absent)."""
+    at = text.find(anchor)
+    if at < 0:
+        return None
+    start = text.find("```", at)
+    if start < 0:
+        return None
+    start = text.index("\n", start) + 1
+    end = text.find("```", start)
+    return text[start:end].split("\n") if end >= 0 else None
+
+
+def _next_nonblank_after(lines, index):
+    """The line after lines[index], one blank line allowed between."""
+    rest = lines[index + 1:index + 3]
+    if rest and rest[0] == "":
+        rest = rest[1:]
+    return rest[0] if rest else None
+
+
+def render_holds(render_text, template_text):
+    """D-09 / D-10 / D-12: problems with the range line's placement ([] when
+    it holds)."""
+    problems = []
+    if render_text.count(RANGE_CALL) != 1:
+        problems.append("expected one range-line call in 40-render.md, "
+                        "found %d" % render_text.count(RANGE_CALL))
+    header = render_text.find(HEADER_ANCHOR)
+    if header < 0:
+        problems.append("40-render.md lost the report header template")
+    if RANGE_CALL in render_text:
+        fence = tdr._fence_holding(render_text, RANGE_CALL)
+        if fence is None:
+            problems.append("the range-line call is not in a bash fence")
+        elif RANGE_ARGS_PH not in fence:
+            problems.append("the range-line fence lost its placeholders")
+        if header >= 0 and render_text.index(RANGE_CALL) > header:
+            problems.append("the range-line fence is not before the header "
+                            "template")
+    head_at = render_text.find(RENDER_HEAD)
+    if head_at < 0 or (header >= 0 and head_at > header):
+        problems.append("the range-line paragraph is missing or after the "
+                        "header template")
+    else:
+        para = render_text[head_at:header if header >= 0 else None]
+        problems += ["the range-line paragraph lacks %r" % n
+                     for n in RENDER_NEEDLES + ROUTE_ROWS if n not in para]
+    lines = _code_block_after(render_text, HEADER_ANCHOR) or []
+    summary = [i for i, ln in enumerate(lines)
+               if ln.startswith("**Summary:**")]
+    if len(summary) != 1 or \
+            _next_nonblank_after(lines, summary[0]) != RANGE_TOKEN:
+        problems.append("the header template has no %s under the Summary "
+                        "line" % RANGE_TOKEN)
+    zero = _code_block_after(render_text, ZERO_ANCHOR) or []
+    if RANGE_TOKEN not in zero or ZERO_FIRST not in zero or \
+            zero.index(RANGE_TOKEN) > zero.index(ZERO_FIRST):
+        problems.append("the zero-findings block has no %s before %r"
+                        % (RANGE_TOKEN, ZERO_FIRST))
+    tlines = template_text.split("\n")
+    tsummary = [i for i, ln in enumerate(tlines)
+                if ln.startswith("**Summary:**")]
+    if len(tsummary) != 2:
+        problems.append("expected two Summary lines in output-format.md, "
+                        "found %d" % len(tsummary))
+    for i in tsummary:
+        if i + 1 >= len(tlines) or tlines[i + 1] != TEMPLATE_TOKEN:
+            problems.append("output-format.md line %d has no %s under it"
+                            % (i + 1, TEMPLATE_TOKEN))
+    return problems
+
+
+class RenderRangeLine(unittest.TestCase):
+
+    def setUp(self):
+        self.render = _read(RENDER_MD)
+        self.template = _read(OUTPUT_FORMAT_MD)
+
+    def test_render_lock_holds(self):
+        self.assertEqual(render_holds(self.render, self.template), [])
+
+    def test_render_lock_mutant_fence_deleted(self):
+        start, end = _fence_span(self.render, RANGE_CALL)
+        mutant = self.render[:start] + self.render[end:]
+        self.assertNotEqual(render_holds(mutant, self.template), [])
+
+    def test_render_lock_mutant_header_token_deleted(self):
+        lines = _code_block_after(self.render, HEADER_ANCHOR)
+        self.assertIn(RANGE_TOKEN, lines)
+        at = self.render.index(HEADER_ANCHOR)
+        token = self.render.index(RANGE_TOKEN + "\n", at)
+        mutant = (self.render[:token]
+                  + self.render[token + len(RANGE_TOKEN) + 1:])
+        self.assertNotEqual(render_holds(mutant, self.template), [])
+
+    def test_render_lock_mutant_zero_findings_token_deleted(self):
+        at = self.render.index(ZERO_ANCHOR)
+        token = self.render.index(RANGE_TOKEN + "\n", at)
+        mutant = (self.render[:token]
+                  + self.render[token + len(RANGE_TOKEN) + 1:])
+        self.assertNotEqual(render_holds(mutant, self.template), [])
+
+    def test_render_lock_mutant_template_token_deleted(self):
+        for nth in (1, 2):
+            with self.subTest(nth=nth):
+                at = -1
+                for _ in range(nth):
+                    at = self.template.index(TEMPLATE_TOKEN + "\n", at + 1)
+                mutant = (self.template[:at]
+                          + self.template[at + len(TEMPLATE_TOKEN) + 1:])
+                self.assertNotEqual(render_holds(self.render, mutant), [])
+
+    def test_render_lock_mutant_needles(self):
+        for needle in RENDER_NEEDLES + ROUTE_ROWS:
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.render)
+                mutant = self.render.replace(needle, "")
+                self.assertNotEqual(render_holds(mutant, self.template), [])
+
+    # -- the fence itself, per route, in a fresh shell ----------------------
+
+    def _run(self, repo, args):
+        fence = tdr._fence_holding(self.render, RANGE_CALL)
+        self.assertIsNotNone(fence)
+        self.assertEqual(fence.count(RANGE_ARGS_PH), 1, fence)
+        proc = run_fence(fence.replace(RANGE_ARGS_PH, args), repo.repo,
+                         repo.state_path)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stderr, "")
+        return proc.stdout
+
+    def _check(self, stdout, diff_range, contains=(), absent=()):
+        lines = _lines(stdout, "RANGE_LINE")
+        self.assertEqual(len(lines), 1, stdout)
+        line = lines[0]
+        self.assertTrue(line.startswith("RANGE_LINE=Reviewed: "), line)
+        for text in contains:
+            self.assertIn(text, line)
+        for text in absent:
+            self.assertNotIn(text, line)
+        diffs = _lines(stdout, "DIFF_RANGE")
+        if diff_range:
+            self.assertEqual(len(diffs), 1, stdout)
+            self.assertRegex(diffs[0],
+                             r"^DIFF_RANGE=[0-9a-f]{40}\.\.[0-9a-f]{40}$")
+        else:
+            self.assertEqual(diffs, [], stdout)
+        return line, diffs
+
+    def test_range_line_fence_first_pass_routes(self):
+        repo = tst.ScopeRepo(self, "head")
+        b0 = repo.base
+        head = repo.head
+        cases = (
+            ("default pass 1", '--mode default --pass 1 --basis first-pass',
+             True, ("uncommitted changes on %s" % head[:7], "(pass 1)")),
+            ("gsd pass 1", '--mode gsd --pass 1 --basis first-pass --base '
+             '"%s"' % b0, True, ("%s..%s" % (b0[:7], head[:7]),
+                                 "phase's first commit")),
+            ("gsd pass 1 empty", '--mode gsd --pass 1 --basis first-pass '
+             '--base ""', True, ("the phase has no commits yet",)),
+            ("range", '--mode range --pass 1 --range "%s..HEAD"' % b0,
+             False, ("%s..%s" % (b0[:7], head[:7]), "the range you gave")),
+            ("pr", "--mode pr --pass 2", False,
+             ("the whole pull request", "every change in it")),
+            ("all", "--mode all --pass 1", False, ("all tracked files",)),
+        )
+        for name, args, diff, contains in cases:
+            with self.subTest(route=name):
+                _, diffs = self._check(self._run(repo, args), diff, contains)
+                if name == "default pass 1":
+                    self.assertEqual(diffs, ["DIFF_RANGE=%s..%s"
+                                             % (head, head)])
+                if name == "gsd pass 1":
+                    self.assertEqual(diffs, ["DIFF_RANGE=%s..%s" % (b0, head)])
+
+    def test_range_line_fence_resumed_bases(self):
+        repo = tst.ScopeRepo(self, "head")
+        b0 = repo.base
+        head = repo.head
+        cases = (
+            ("trusted", None, ("since your last review",), ("widened",)),
+            ("confirmed", None, ("confirmed by you",), ("widened",)),
+            ("widened", "branch-point", ("widened: ", "branch point"), ()),
+            ("widened", "phase-start", ("widened: ", "phase's first"), ()),
+            ("chosen", "branch-point", ("you chose", "branch point"),
+             ("widened",)),
+            ("chosen", "phase-start", ("you chose", "phase's first"),
+             ("widened",)),
+        )
+        for mode in ("default", "gsd"):
+            for basis, label, contains, absent in cases:
+                args = ('--mode %s --pass 2 --basis "%s" --base "%s"'
+                        % (mode, basis, b0))
+                if label is not None:
+                    args += ' --wider-label "%s"' % label
+                with self.subTest(mode=mode, basis=basis, label=label):
+                    _, diffs = self._check(
+                        self._run(repo, args), True,
+                        ("%s..%s + uncommitted changes" % (b0[:7], head[:7]),
+                         "pass 2") + contains, absent)
+                    self.assertEqual(diffs, ["DIFF_RANGE=%s..%s"
+                                             % (b0, head)])
+
+
 if __name__ == "__main__":
     unittest.main()
