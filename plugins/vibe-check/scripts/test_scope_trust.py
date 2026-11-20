@@ -918,8 +918,7 @@ class TrustCore(unittest.TestCase, _Api):
 
     def test_confirm_bad_arguments_refuse(self):
         fx = ScopeRepo(self, "head")
-        rows = (("choice wider (not yet)", "wider", "default"),
-                ("unknown choice", "both", "default"),
+        rows = (("unknown choice", "both", "default"),
                 ("mode range", "saved", "range"),
                 ("mode pr", "saved", "pr"))
         for name, choice, mode in rows:
@@ -1222,6 +1221,762 @@ class Mutants(unittest.TestCase):
         helper = mutated_helper(self, REASON_COLLAPSE_OLD, REASON_COLLAPSE_NEW)
         self.assertNotEqual(
             refusal_reason_problems(self, old_root, helper=helper), [])
+
+# ---------------------------------------------------------------------------
+# Wider start, skip counts and the effective-range line: `wider`,
+# `confirm --choice wider` and `range-line`.
+# ---------------------------------------------------------------------------
+
+WIDER_KEYS = ("WIDER_START", "WIDER_LABEL", "WIDER_FILES", "SAVED_PRESENT",
+              "SAVED_ON_BRANCH", "SKIP_COMMITS", "SKIP_FILES")
+WIDER_CHOICE_OUT = "LAST_REVIEWED_SHA=%s\nSCOPE_BASIS=%s\nWIDER_LABEL=%s\n"
+BRANCH_POINT_TEXT = "the branch point with the main branch"
+PHASE_START_TEXT = "the phase's first commit"
+
+# Mutant anchors (7 to 10): each source line occurs exactly once in
+# scope_trust.py.
+MUTANT_WIDER_BOUND_OLD = "WIDER_CHOICE % (start, basis, label)"
+MUTANT_WIDER_BOUND_NEW = "WIDER_CHOICE % (saved, basis, label)"
+MUTANT_NO_MAIN_OLD = "    if ref is None:\n"
+MUTANT_NO_MAIN_NEW = ('    if ref is None:\n'
+                      '        return head, "branch-point"\n'
+                      '    if ref is None:\n')
+MUTANT_GSD_EMPTY_OLD = '    if mode == "gsd" and phase_start:\n'
+MUTANT_GSD_EMPTY_NEW = ('    if mode == "gsd" and not phase_start:\n'
+                        '        return head, "branch-point"\n'
+                        '    if mode == "gsd" and phase_start:\n')
+MUTANT_WIDENED_OLD = 'basis = "widened" if reaches_back else "chosen"'
+MUTANT_WIDENED_NEW = 'basis = "widened"'
+
+
+def wider_out(start="", label="none", files="", present="0", on_branch="0",
+              commits="", skip_files=""):
+    """The seven `wider` lines, in order."""
+    values = (start, label, files, present, on_branch, commits, skip_files)
+    return "".join("%s=%s\n" % kv for kv in zip(WIDER_KEYS, values))
+
+
+def cli_wider(root, saved, mode="default", phase_start=None,
+              helper=SCOPE_TRUST_PY):
+    args = ["wider", "--root", root, "--mode", mode, "--saved", saved]
+    if phase_start is not None:
+        args += ["--phase-start", phase_start]
+    return _triple(run_cli(args, root, helper))
+
+
+def wider_fields(stdout):
+    return dict(ln.split("=", 1) for ln in stdout.splitlines())
+
+
+def cli_confirm_wider(root, state, saved, mode="default", phase_start="",
+                      helper=SCOPE_TRUST_PY):
+    return _triple(run_cli(["confirm", "--root", root, "--state", state,
+                            "--choice", "wider", "--saved", saved,
+                            "--mode", mode, "--phase-start", phase_start],
+                           root, helper))
+
+
+def cli_range_line(root, *args, helper=SCOPE_TRUST_PY):
+    return _triple(run_cli(["range-line", "--root", root, *args], root,
+                           helper))
+
+
+def _rev(repo, rev):
+    return git(repo, "rev-parse", rev).stdout.strip()
+
+
+def _commit_file(repo, rel, text, msg):
+    write(repo, rel, text)
+    git(repo, "add", "--", rel)
+    git(repo, "commit", "-q", "-m", msg)
+    return _rev(repo, "HEAD")
+
+
+class WiderRepo:
+    """One small repo per wider-start row. `expected` is the wider start the
+    default-mode rule must find ("" when there is none); `head` is HEAD's
+    commit ("" when unborn)."""
+
+    KINDS = ("feat", "origin-head", "master", "on-main", "no-main", "unborn")
+
+    def __init__(self, case, kind):
+        tmp = _temp_dir(case, "scope-wider-")
+        repo = self.repo = gitfixture.make_repo(tmp)
+        self.expected = ""
+        self.head = ""
+        if kind == "unborn":
+            return
+        base = _commit_file(repo, "f.txt", "one\n", "B0")
+        if kind == "feat":
+            git(repo, "checkout", "-q", "-b", "feat/x")
+            self.expected = base
+        elif kind == "origin-head":
+            git(repo, "update-ref", "refs/remotes/origin/trunk", base)
+            git(repo, "symbolic-ref", "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/trunk")
+            git(repo, "checkout", "-q", "-b", "feat/x")
+            git(repo, "branch", "-q", "-D", "main")
+            self.expected = base
+        elif kind == "master":
+            git(repo, "branch", "-q", "-m", "main", "master")
+            git(repo, "checkout", "-q", "-b", "feat/x")
+            self.expected = base
+        elif kind == "on-main":
+            pass
+        elif kind == "no-main":
+            git(repo, "branch", "-q", "-m", "main", "trunk")
+            git(repo, "checkout", "-q", "-b", "feat/x")
+        else:
+            raise AssertionError("unknown kind %r" % kind)
+        self.head = _commit_file(repo, "f.txt", "one\ntwo\n", "C")
+        refs = git(repo, "for-each-ref", "--format=%(refname)").stdout
+        if kind == "origin-head":
+            case.assertNotIn("refs/heads/main\n", refs)
+        if kind == "no-main":
+            for ref in scope_trust.MAIN_REFS:
+                case.assertNotIn(ref + "\n", refs)
+
+
+def scenario_no_main_ref(case, helper=SCOPE_TRUST_PY):
+    """No main-like ref: no wider start in either mode, never HEAD."""
+    wr = WiderRepo(case, "no-main")
+    problems = []
+    for mode in ("default", "gsd"):
+        got = cli_wider(wr.repo, wr.head, mode, "", helper)
+        want = (0, wider_out(present="1"), "")
+        if got != want:
+            problems.append("%s: %r != %r" % (mode, got, want))
+    return problems
+
+
+def scenario_gsd_empty_phase_start(case, helper=SCOPE_TRUST_PY):
+    """D-13: GSD with an empty phase start uses the branch point with the
+    main branch, and the pass >= 2 range source started there shows the
+    committed change on line 3."""
+    fx = ScopeRepo(case, "head")
+    problems = []
+    got = cli_wider(fx.repo, fx.saved, "gsd", "", helper)
+    want = (0, wider_out(fx.base, "branch-point", "1", "1", "1", "1", "1"),
+            "")
+    if got != want:
+        problems.append("wider: %r != %r" % (got, want))
+    start = wider_fields(got[1]).get("WIDER_START", "") if got[0] == 0 else ""
+    if start == fx.head:
+        problems.append("WIDER_START is HEAD")
+    if start:
+        with open(os.path.join(tdr.PLUGIN_ROOT, "phases", "review",
+                               "30-collect-score.md"),
+                  encoding="utf-8") as fh:
+            collect = fh.read()
+        ranges = old_ranges(case, tdr.PLUGIN_ROOT, collect, fx.repo, start)
+        if [3, 3] not in ranges.get("f.txt", []):
+            problems.append("range source from %s misses line 3: %r"
+                            % (start, ranges))
+    else:
+        problems.append("no wider start printed")
+    return problems
+
+
+def scenario_confirm_wider_bound(case, helper=SCOPE_TRUST_PY):
+    """confirm --choice wider binds the start `wider` printed for the same
+    arguments (computed by the unmutated helper), never --saved."""
+    fx = ScopeRepo(case, "head")
+    problems = []
+    for mode, phase_start, label in (("default", "", "branch-point"),
+                                     ("gsd", "", "branch-point"),
+                                     ("gsd", fx.base, "phase-start")):
+        fact = cli_wider(fx.repo, fx.saved, mode, phase_start)
+        start = wider_fields(fact[1]).get("WIDER_START")
+        got = cli_confirm_wider(fx.repo, fx.state_path, fx.saved, mode,
+                                phase_start, helper)
+        want = (0, WIDER_CHOICE_OUT % (start, "widened", label), "")
+        if got != want:
+            problems.append("%s/%r: %r != %r" % (mode, phase_start, got,
+                                                  want))
+        if start != fx.base:
+            problems.append("%s/%r: wider printed %r" % (mode, phase_start,
+                                                         start))
+    if os.path.exists(os.path.join(fx.repo, ".git", STORE_REL)):
+        problems.append("confirm --choice wider wrote a private copy")
+    return problems
+
+
+def _plumbing_commit(repo, parent, name, text, msg):
+    """A commit with `parent` holding one file, made with plumbing so HEAD,
+    the index and the working tree are untouched -> its id."""
+    env = gitfixture.helper_env()
+    blob = subprocess.run(
+        ["git", "hash-object", "-w", "--stdin"], cwd=repo, env=env,
+        input=text, text=True, capture_output=True, timeout=CALL_TIMEOUT,
+        check=True).stdout.strip()
+    tree = subprocess.run(
+        ["git", "mktree"], cwd=repo, env=env,
+        input="100644 blob %s\t%s\n" % (blob, name), text=True,
+        capture_output=True, timeout=CALL_TIMEOUT, check=True).stdout.strip()
+    return git(repo, "commit-tree", tree, "-p", parent, "-m",
+               msg).stdout.strip()
+
+
+def _side_commit(repo, from_rev):
+    """A commit on branch `side` cut from `from_rev`."""
+    sha = _plumbing_commit(repo, from_rev, "side.txt", "side\n", "side")
+    git(repo, "update-ref", "refs/heads/side", sha)
+    return sha
+
+
+def _main_after_branch_point(fx):
+    """A commit on main after B0 (HEAD stays on feat/x)."""
+    sha = _plumbing_commit(fx.repo, fx.base, "m.txt", "main only\n",
+                           "main after B0")
+    git(fx.repo, "update-ref", "refs/heads/main", sha)
+    return sha
+
+
+def scenario_confirm_wider_chosen(case, helper=SCOPE_TRUST_PY):
+    """D-13: the offered start is bound as `chosen`, never `widened`, when
+    it does not reach further back than the saved commit: saved absent
+    locally, on a side branch, or equal to the wider start."""
+    problems = []
+    fx = ScopeRepo(case, "head")
+    side = _side_commit(fx.repo, fx.base)
+    tmp = _temp_dir(case, "scope-chosen-")
+    rows = (("saved absent locally", ABSENT_SHA),
+            ("saved on a side branch", side),
+            ("saved equals the wider start", fx.base))
+    for name, saved in rows:
+        state = os.path.join(tmp, name.replace(" ", "-") + ".json")
+        with open(state, "w", encoding="utf-8") as fh:
+            fh.write(_state_text(saved))
+        got = cli_confirm_wider(fx.repo, state, saved, "default", "", helper)
+        want = (0, WIDER_CHOICE_OUT % (fx.base, "chosen", "branch-point"), "")
+        if got != want:
+            problems.append("%s: %r != %r" % (name, got, want))
+    if os.path.exists(os.path.join(fx.repo, ".git", STORE_REL)):
+        problems.append("confirm --choice wider wrote a private copy")
+    return problems
+
+
+class WiderStart(unittest.TestCase):
+    """The wider start per mode (D-05, D-13), through the `wider` CLI."""
+
+    def _fact(self, wr, mode="default", phase_start=None):
+        code, out, err = cli_wider(wr.repo, wr.head or ABSENT_SHA, mode,
+                                   phase_start)
+        self.assertEqual((code, err), (0, ""), out)
+        fields = wider_fields(out)
+        self.assertEqual(tuple(fields), WIDER_KEYS)
+        return fields["WIDER_START"], fields["WIDER_LABEL"]
+
+    def test_wider_default_branch_point_from_main(self):
+        wr = WiderRepo(self, "feat")
+        self.assertEqual(self._fact(wr), (wr.expected, "branch-point"))
+
+    def test_wider_default_origin_head_target(self):
+        wr = WiderRepo(self, "origin-head")
+        self.assertEqual(self._fact(wr), (wr.expected, "branch-point"))
+
+    def test_wider_default_master_only(self):
+        wr = WiderRepo(self, "master")
+        self.assertEqual(self._fact(wr), (wr.expected, "branch-point"))
+
+    def test_wider_default_on_main_has_no_wider_start(self):
+        wr = WiderRepo(self, "on-main")
+        self.assertEqual(self._fact(wr), ("", "none"))
+
+    def test_wider_default_no_main_ref_has_no_wider_start(self):
+        self.assertEqual(scenario_no_main_ref(self), [])
+
+    def test_wider_default_unborn_has_no_wider_start(self):
+        wr = WiderRepo(self, "unborn")
+        self.assertEqual(self._fact(wr), ("", "none"))
+
+    def test_wider_gsd_phase_start_commit(self):
+        wr = WiderRepo(self, "feat")
+        first = _rev(wr.repo, "HEAD~1")
+        self.assertEqual(self._fact(wr, "gsd", first),
+                         (first, "phase-start"))
+
+    def test_wider_gsd_empty_phase_start_uses_branch_point(self):
+        wr = WiderRepo(self, "feat")
+        self.assertEqual(self._fact(wr, "gsd", ""),
+                         (wr.expected, "branch-point"))
+
+    def test_wider_gsd_empty_phase_start_without_branch_point(self):
+        for kind in ("on-main", "no-main", "unborn"):
+            with self.subTest(kind=kind):
+                wr = WiderRepo(self, kind)
+                self.assertEqual(self._fact(wr, "gsd", ""), ("", "none"))
+
+    def test_wider_gsd_phase_start_not_a_commit_here(self):
+        wr = WiderRepo(self, "feat")
+        self.assertEqual(self._fact(wr, "gsd", ABSENT_SHA), ("", "none"))
+
+    def test_wider_gsd_phase_start_equal_to_head_is_not_wider(self):
+        wr = WiderRepo(self, "feat")
+        self.assertEqual(self._fact(wr, "gsd", wr.head), ("", "none"))
+
+    def test_wider_start_is_never_head(self):
+        for kind in WiderRepo.KINDS:
+            wr = WiderRepo(self, kind)
+            for mode, phase_start in (("default", None), ("gsd", ""),
+                                      ("gsd", wr.head or ABSENT_SHA)):
+                with self.subTest(kind=kind, mode=mode,
+                                  phase_start=phase_start):
+                    start, label = self._fact(wr, mode, phase_start)
+                    self.assertIn(label, ("branch-point", "phase-start",
+                                          "none"))
+                    self.assertNotEqual(label, "head")
+                    if wr.head:
+                        self.assertNotEqual(start, wr.head)
+
+
+class WiderFacts(unittest.TestCase):
+    """The seven `wider` lines, exactly (D-04)."""
+
+    def test_wider_shape_head_default(self):
+        fx = ScopeRepo(self, "head")
+        self.assertEqual(
+            cli_wider(fx.repo, fx.saved),
+            (0, wider_out(fx.base, "branch-point", "1", "1", "1", "1", "1"),
+             ""))
+
+    def test_wider_shape_committed_state_default(self):
+        fx = ScopeRepo(self, "committed-state")
+        # The state file is tracked, so it is one of the changed files; the
+        # saved commit is the one before it.
+        self.assertEqual(
+            cli_wider(fx.repo, fx.saved),
+            (0, wider_out(fx.base, "branch-point", "2", "1", "1", "1", "1"),
+             ""))
+
+    def test_wider_gsd_phase_start_is_b0(self):
+        fx = ScopeRepo(self, "head")
+        self.assertEqual(
+            cli_wider(fx.repo, fx.saved, "gsd", fx.base),
+            (0, wider_out(fx.base, "phase-start", "1", "1", "1", "1", "1"),
+             ""))
+
+    def test_wider_gsd_empty_phase_start_branch_point_shows_line_3(self):
+        self.assertEqual(scenario_gsd_empty_phase_start(self), [])
+
+    def test_wider_gsd_empty_phase_start_on_main_no_wider(self):
+        wr = WiderRepo(self, "on-main")
+        self.assertEqual(cli_wider(wr.repo, wr.head, "gsd", ""),
+                         (0, wider_out(present="1"), ""))
+
+    def test_wider_saved_absent_locally(self):
+        fx = ScopeRepo(self, "head")
+        self.assertEqual(
+            cli_wider(fx.repo, ABSENT_SHA),
+            (0, wider_out(fx.base, "branch-point", "1", "0", "0", "", ""),
+             ""))
+
+    def test_wider_saved_on_main_after_branch_point(self):
+        fx = ScopeRepo(self, "head")
+        saved = _main_after_branch_point(fx)
+        # Main moved on: the branch point with it is still B0.
+        self.assertEqual(
+            cli_wider(fx.repo, saved),
+            (0, wider_out(fx.base, "branch-point", "1", "1", "0", "", ""),
+             ""))
+
+    def test_wider_saved_on_side_branch(self):
+        fx = ScopeRepo(self, "head")
+        saved = _side_commit(fx.repo, fx.base)
+        self.assertEqual(
+            cli_wider(fx.repo, saved),
+            (0, wider_out(fx.base, "branch-point", "1", "1", "0", "", ""),
+             ""))
+
+    def test_wider_no_wider_start_still_reports_saved(self):
+        wr = WiderRepo(self, "on-main")
+        self.assertEqual(cli_wider(wr.repo, wr.head),
+                         (0, wider_out(present="1"), ""))
+        self.assertEqual(cli_wider(wr.repo, ABSENT_SHA),
+                         (0, wider_out(), ""))
+
+    def test_wider_counts_odd_file_names_once(self):
+        tmp = _temp_dir(self, "scope-names-")
+        repo = gitfixture.make_repo(tmp)
+        base = _commit_file(repo, "f.txt", "one\n", "B0")
+        git(repo, "checkout", "-q", "-b", "feat/x")
+        names = ("a b.txt", "über.txt", "tab\tname.txt", "f.txt")
+        for name in names:
+            write(repo, name, "x\n")
+        git(repo, "add", "--", *names)
+        git(repo, "commit", "-q", "-m", "odd names")
+        saved = _rev(repo, "HEAD")
+        write(repo, "über.txt", "y\n")
+        self.assertEqual(
+            cli_wider(repo, saved),
+            (0, wider_out(base, "branch-point", "4", "1", "1", "1", "4"),
+             ""))
+
+    def test_wider_bad_arguments_refuse(self):
+        fx = ScopeRepo(self, "head")
+        rows = (
+            ("mode pr", ["--mode", "pr", "--saved", fx.saved]),
+            ("mode unknown", ["--mode", "both", "--saved", fx.saved]),
+            ("saved symbolic", ["--mode", "default", "--saved", "HEAD"]),
+            ("saved short", ["--mode", "default", "--saved", fx.saved[:7]]),
+            ("saved uppercase", ["--mode", "default", "--saved",
+                                 fx.saved.upper()]),
+            ("saved missing", ["--mode", "default"]),
+            ("phase start not hex", ["--mode", "gsd", "--saved", fx.saved,
+                                     "--phase-start", "feat/x"]),
+            ("phase start option", ["--mode", "gsd", "--saved", fx.saved,
+                                    "--phase-start", "--all"]),
+        )
+        for name, args in rows:
+            with self.subTest(row=name):
+                got = _triple(run_cli(["wider", "--root", fx.repo, *args],
+                                      fx.repo))
+                self.assertEqual(got, (2, "", scope_trust.REASON_ARGS))
+
+
+class ConfirmWider(unittest.TestCase):
+    """confirm --choice wider: the recomputed start, `widened` only when it
+    reaches further back than the saved commit, and no private copy
+    (D-06, D-13)."""
+
+    def test_confirm_wider_binds_the_wider_start(self):
+        self.assertEqual(scenario_confirm_wider_bound(self), [])
+
+    def test_confirm_wider_chosen_when_not_further_back(self):
+        self.assertEqual(scenario_confirm_wider_chosen(self), [])
+
+    def test_confirm_wider_on_main_refuses_no_wider(self):
+        wr = WiderRepo(self, "on-main")
+        state = os.path.join(wr.repo, STATE_REL)
+        write(wr.repo, STATE_REL, _state_text(wr.head))
+        for mode in ("default", "gsd"):
+            with self.subTest(mode=mode):
+                self.assertEqual(
+                    cli_confirm_wider(wr.repo, state, wr.head, mode, ""),
+                    (2, "", scope_trust.REASON_NO_WIDER))
+        self.assertFalse(os.path.exists(
+            os.path.join(wr.repo, ".git", STORE_REL)))
+
+    def test_confirm_wider_state_changed_refuses(self):
+        fx = ScopeRepo(self, "head")
+        self.assertEqual(
+            cli_confirm_wider(fx.repo, fx.state_path, fx.base),
+            (2, "", scope_trust.REASON_CHANGED))
+        self.assertFalse(os.path.exists(
+            os.path.join(fx.repo, ".git", STORE_REL)))
+
+    def test_confirm_wider_bad_phase_start_refuses(self):
+        fx = ScopeRepo(self, "head")
+        self.assertEqual(
+            cli_confirm_wider(fx.repo, fx.state_path, fx.saved, "gsd",
+                              "feat/x"),
+            (2, "", scope_trust.REASON_ARGS))
+
+    def test_confirm_wider_then_check_still_unconfirmed(self):
+        # Nothing is written until the pass's own persist records.
+        fx = ScopeRepo(self, "head")
+        cli_confirm_wider(fx.repo, fx.state_path, fx.saved)
+        self.assertEqual(cli_check(fx.repo, fx.state_path),
+                         (3, UNCONFIRMED % (fx.saved, "no-record"), ""))
+
+
+class RangeLine(unittest.TestCase):
+    """Every effective-range line as an exact string (D-09, D-10)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.mkdtemp(prefix="scope-range-")
+        cls.repo = gitfixture.make_repo(os.path.realpath(cls._tmp))
+        cls.b = _commit_file(cls.repo, "f.txt", "one\n", "B0")
+        git(cls.repo, "checkout", "-q", "-b", "feat/x")
+        cls.p = _commit_file(cls.repo, "f.txt", "one\ntwo\n", "P")
+        cls.h = _commit_file(cls.repo, "f.txt", "one\ntwo\nthree\n", "H")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._tmp, ignore_errors=True)
+
+    def line(self, *args, helper=SCOPE_TRUST_PY):
+        return cli_range_line(self.repo, *args, helper=helper)
+
+    def ok(self, text):
+        return (0, text, "")
+
+    def _diff(self, base, head):
+        return "DIFF_RANGE=%s..%s\n" % (base, head)
+
+    def test_range_line_default_first_pass(self):
+        self.assertEqual(
+            self.line("--mode", "default", "--pass", "1", "--basis",
+                      "first-pass", "--base", ""),
+            self.ok("RANGE_LINE=Reviewed: uncommitted changes on %s (pass 1)\n"
+                    % self.h[:7] + self._diff(self.h, self.h)))
+
+    def test_range_line_gsd_first_pass_with_phase_start(self):
+        self.assertEqual(
+            self.line("--mode", "gsd", "--pass", "1", "--basis",
+                      "first-pass", "--base", self.p),
+            self.ok("RANGE_LINE=Reviewed: %s..%s + uncommitted changes "
+                    "(pass 1, from %s)\n" % (self.p[:7], self.h[:7],
+                                             PHASE_START_TEXT)
+                    + self._diff(self.p, self.h)))
+
+    def test_range_line_gsd_first_pass_without_phase_start(self):
+        self.assertEqual(
+            self.line("--mode", "gsd", "--pass", "1", "--basis",
+                      "first-pass", "--base", ""),
+            self.ok("RANGE_LINE=Reviewed: uncommitted changes on %s "
+                    "(pass 1, the phase has no commits yet)\n" % self.h[:7]
+                    + self._diff(self.h, self.h)))
+
+    def _report(self, reason, mode="default", basis="trusted", label=None):
+        args = ["--mode", mode, "--pass", "3", "--basis", basis,
+                "--base", self.b]
+        if label:
+            args += ["--wider-label", label]
+        got = self.line(*args)
+        want = self.ok("RANGE_LINE=Reviewed: %s..%s + uncommitted changes "
+                       "(pass 3, %s)\n" % (self.b[:7], self.h[:7], reason)
+                       + self._diff(self.b, self.h))
+        self.assertEqual(got, want)
+
+    def test_range_line_trusted(self):
+        for mode in ("default", "gsd"):
+            with self.subTest(mode=mode):
+                self._report("since your last review", mode)
+
+    def test_range_line_widened_branch_point(self):
+        self._report("widened: saved starting point unconfirmed; you chose "
+                     + BRANCH_POINT_TEXT, basis="widened",
+                     label="branch-point")
+
+    def test_range_line_widened_phase_start(self):
+        self._report("widened: saved starting point unconfirmed; you chose "
+                     + PHASE_START_TEXT, mode="gsd", basis="widened",
+                     label="phase-start")
+
+    def test_range_line_chosen_branch_point(self):
+        self._report("saved starting point unconfirmed; you chose "
+                     + BRANCH_POINT_TEXT, basis="chosen",
+                     label="branch-point")
+
+    def test_range_line_chosen_phase_start(self):
+        self._report("saved starting point unconfirmed; you chose "
+                     + PHASE_START_TEXT, mode="gsd", basis="chosen",
+                     label="phase-start")
+
+    def test_range_line_confirmed(self):
+        self._report("saved starting point confirmed by you",
+                     basis="confirmed")
+
+    def test_range_line_range_mode_resolves_ends(self):
+        for text in ("feat/x~2..feat/x", "feat/x~2...feat/x"):
+            with self.subTest(text=text):
+                got = self.line("--mode", "range", "--pass", "2",
+                                "--range", text)
+                self.assertEqual(got, self.ok(
+                    "RANGE_LINE=Reviewed: %s..%s (pass 2, the range you "
+                    "gave)\n" % (self.b[:7], self.h[:7])))
+                self.assertNotIn("feat/x", got[1])
+
+    def test_range_line_range_mode_unresolved_end(self):
+        for text in ("feat/x..no-such-ref", "--all..HEAD", "HEAD..-x",
+                     "not a range"):
+            with self.subTest(text=text):
+                got = self.line("--mode", "range", "--pass", "2",
+                                "--range", text)
+                self.assertEqual(got, self.ok(
+                    "RANGE_LINE=Reviewed: the range you gave (pass 2)\n"))
+                self.assertNotIn(text, got[1])
+
+    def test_range_line_pr(self):
+        self.assertEqual(
+            self.line("--mode", "pr", "--pass", "2"),
+            self.ok("RANGE_LINE=Reviewed: the whole pull request (pass 2, "
+                    "every change in it)\n"))
+
+    def test_range_line_all(self):
+        self.assertEqual(
+            self.line("--mode", "all", "--pass", "1"),
+            self.ok("RANGE_LINE=Reviewed: all tracked files at %s (--all)\n"
+                    % self.h[:7]))
+
+    def test_range_line_stop_trusted(self):
+        self.assertEqual(
+            self.line("--mode", "default", "--pass", "3", "--basis",
+                      "trusted", "--base", self.b, "--form", "stop"),
+            self.ok("STOP_LINE=No new changes since pass 2 (compared %s..%s "
+                    "+ uncommitted changes).\n" % (self.b[:7], self.h[:7])))
+
+    def test_range_line_stop_with_reason(self):
+        rows = (("confirmed", None, "saved starting point confirmed by you"),
+                ("widened", "branch-point",
+                 "widened: saved starting point unconfirmed; you chose "
+                 + BRANCH_POINT_TEXT),
+                ("chosen", "phase-start",
+                 "saved starting point unconfirmed; you chose "
+                 + PHASE_START_TEXT))
+        for basis, label, reason in rows:
+            with self.subTest(basis=basis):
+                args = ["--mode", "gsd", "--pass", "3", "--basis", basis,
+                        "--base", self.b, "--form", "stop"]
+                if label:
+                    args += ["--wider-label", label]
+                self.assertEqual(self.line(*args), self.ok(
+                    "STOP_LINE=No new changes since pass 2 (compared %s..%s "
+                    "+ uncommitted changes; %s).\n"
+                    % (self.b[:7], self.h[:7], reason)))
+
+    def test_range_line_head_unreadable(self):
+        tmp = _temp_dir(self, "scope-unborn-")
+        repo = gitfixture.make_repo(tmp)
+        self.assertEqual(
+            cli_range_line(repo, "--mode", "default", "--pass", "2",
+                           "--basis", "trusted", "--base", self.b),
+            (0, "RANGE_LINE=Reviewed: range could not be read (pass 2)\n",
+             ""))
+
+    def test_range_line_bad_arguments_refuse(self):
+        b = self.b
+        rows = (
+            ("unknown mode", ["--mode", "x", "--pass", "1"]),
+            ("unknown basis", ["--mode", "default", "--pass", "2",
+                               "--basis", "resumed", "--base", b]),
+            ("unknown label", ["--mode", "default", "--pass", "2", "--basis",
+                               "widened", "--base", b, "--wider-label",
+                               "trunk"]),
+            ("label head", ["--mode", "default", "--pass", "2", "--basis",
+                            "widened", "--base", b, "--wider-label",
+                            "head"]),
+            ("label none", ["--mode", "default", "--pass", "2", "--basis",
+                            "chosen", "--base", b, "--wider-label", "none"]),
+            ("unknown form", ["--mode", "default", "--pass", "2", "--basis",
+                              "trusted", "--base", b, "--form", "json"]),
+            ("pass zero", ["--mode", "pr", "--pass", "0"]),
+            ("pass negative", ["--mode", "pr", "--pass", "-1"]),
+            ("pass text", ["--mode", "pr", "--pass", "two"]),
+            ("pass missing", ["--mode", "pr"]),
+            ("base not hex", ["--mode", "default", "--pass", "2", "--basis",
+                              "trusted", "--base", "feat/x"]),
+            ("trusted without base", ["--mode", "default", "--pass", "2",
+                                      "--basis", "trusted", "--base", ""]),
+            ("widened without base", ["--mode", "default", "--pass", "2",
+                                      "--basis", "widened",
+                                      "--wider-label", "branch-point"]),
+            ("chosen without base", ["--mode", "gsd", "--pass", "2",
+                                     "--basis", "chosen", "--wider-label",
+                                     "phase-start"]),
+            ("confirmed without base", ["--mode", "default", "--pass", "2",
+                                        "--basis", "confirmed"]),
+            ("widened without label", ["--mode", "default", "--pass", "2",
+                                       "--basis", "widened", "--base", b]),
+            ("chosen without label", ["--mode", "default", "--pass", "2",
+                                      "--basis", "chosen", "--base", b]),
+            ("default without basis", ["--mode", "default", "--pass", "2"]),
+        )
+        for name, args in rows:
+            with self.subTest(row=name):
+                self.assertEqual(self.line(*args),
+                                 (2, "", scope_trust.REASON_ARGS))
+
+
+class _SavedOnBranchFinder(ast.NodeVisitor):
+    """Function names whose body holds the text `is-ancestor`, and the
+    functions that call `_saved_on_branch`."""
+
+    def __init__(self):
+        self.holders = set()
+        self.callers = set()
+        self._stack = []
+
+    def visit_FunctionDef(self, node):
+        self._stack.append(node.name)
+        self.generic_visit(node)
+        self._stack.pop()
+
+    def visit_Constant(self, node):
+        if (isinstance(node.value, str) and "is-ancestor" in node.value
+                and self._stack):
+            self.holders.add(self._stack[0])
+
+    def visit_Call(self, node):
+        if (isinstance(node.func, ast.Name)
+                and node.func.id == "_saved_on_branch" and self._stack):
+            self.callers.add(self._stack[0])
+        self.generic_visit(node)
+
+
+def ancestor_use_problems(source):
+    """The ancestor relation is display information only (D-03): its git
+    call lives in `_saved_on_branch`, called only from `wider` and
+    `confirm`, and appears nowhere at module level."""
+    finder = _SavedOnBranchFinder()
+    finder.visit(ast.parse(source))
+    problems = []
+    if finder.holders != {"_saved_on_branch"}:
+        problems.append("is-ancestor in %s" % sorted(finder.holders))
+    extra = finder.callers - {"wider", "confirm"}
+    if extra:
+        problems.append("_saved_on_branch called from %s" % sorted(extra))
+    lines = [ln for ln in source.splitlines() if "is-ancestor" in ln]
+    if len(lines) > 2:
+        problems.append("is-ancestor on %d lines" % len(lines))
+    return problems
+
+
+LOCK_TRIP_ANCESTOR_IN_CHECK = (
+    '\n\ndef check_by_ancestry(root, saved):\n'
+    '    return _git(root, ["merge-base", "--is-ancestor", saved, "HEAD"])\n')
+LOCK_TRIP_ANCESTOR_CALLER = (
+    '\n\ndef read_record_by_ancestry(root, wider_sha, saved):\n'
+    '    return _saved_on_branch(root, wider_sha, saved)\n')
+
+
+class WiderLocks(unittest.TestCase):
+    """The ancestor relation never reaches the trust decision (D-03)."""
+
+    def test_wider_ancestor_use_is_display_only(self):
+        self.assertEqual(ancestor_use_problems(_helper_source()), [])
+
+    def test_wider_ancestor_lock_trips(self):
+        source = _helper_source()
+        for snippet in (LOCK_TRIP_ANCESTOR_IN_CHECK,
+                        LOCK_TRIP_ANCESTOR_CALLER):
+            with self.subTest(snippet=snippet):
+                new = (set(ancestor_use_problems(source + snippet))
+                       - set(ancestor_use_problems(source)))
+                self.assertTrue(new, snippet)
+
+    def test_wider_no_head_label_in_helper(self):
+        code = "\n".join(ln for ln in _helper_source().splitlines()
+                         if not ln.lstrip().startswith("#"))
+        self.assertNotIn('"head"', code)
+
+
+class WiderMutants(unittest.TestCase):
+    """Mutants 7 to 10: each breaks a named scenario."""
+
+    def _breaks(self, scenario, old, new):
+        helper = mutated_helper(self, old, new)
+        self.assertNotEqual(scenario(self, helper=helper), [],
+                            "mutant %r -> %r did not break %s"
+                            % (old, new, scenario.__name__))
+
+    def test_mutant_7_confirm_wider_binds_saved(self):
+        self._breaks(scenario_confirm_wider_bound, MUTANT_WIDER_BOUND_OLD,
+                     MUTANT_WIDER_BOUND_NEW)
+
+    def test_mutant_8_no_main_ref_falls_back_to_head(self):
+        self._breaks(scenario_no_main_ref, MUTANT_NO_MAIN_OLD,
+                     MUTANT_NO_MAIN_NEW)
+
+    def test_mutant_9_gsd_empty_phase_start_falls_back_to_head(self):
+        self._breaks(scenario_gsd_empty_phase_start, MUTANT_GSD_EMPTY_OLD,
+                     MUTANT_GSD_EMPTY_NEW)
+
+    def test_mutant_10_always_widened(self):
+        self._breaks(scenario_confirm_wider_chosen, MUTANT_WIDENED_OLD,
+                     MUTANT_WIDENED_NEW)
 
 
 if __name__ == "__main__":
