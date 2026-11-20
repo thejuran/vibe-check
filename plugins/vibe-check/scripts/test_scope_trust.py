@@ -410,6 +410,10 @@ RECORD_WRITTEN = "SCOPE_RECORD=written\n"
 RECORD_NOT_WRITTEN = "SCOPE_RECORD=not-written\n"
 NOTE_NOT_WRITTEN = ("note: starting point not remembered (private copy could "
                     "not be written)\n")
+NOTE_ROUTE = ("note: starting point not remembered (only a default or GSD "
+              "pass reviews up to HEAD)\n")
+NOTE_EXPECT = ("note: starting point not remembered (the saved pass is not "
+               "this pass's commit at HEAD)\n")
 STORE_REL = os.path.join("vibe-check", "scope-trust")
 OTHER_STATE_REL = ".turingmind/state/format-53/repo-feat-y.json"
 ABSENT_SHA = "a" * 40
@@ -433,6 +437,12 @@ MUTANT_KEY_NEW = 'hashlib.sha256(b"one-key").hexdigest()'
 MUTANT_CONFIRM_OLD = ("written = write_record(record_path(root, state_path), "
                       "saved)")
 MUTANT_CONFIRM_NEW = "written = True"
+# The record guards: only a default or GSD pass records, and only the commit
+# it reviewed (the head_sha it wrote, which is still HEAD).
+MUTANT_ROUTE_OLD = "if mode not in RECORD_MODES:"
+MUTANT_EXPECT_OLD = "if sha != expect:"
+MUTANT_HEAD_OLD = "if sha != head:"
+MUTANT_GUARD_OFF = "if False:"
 # Mutant R: every state refusal collapsed to the head_sha reason. Imported by
 # the prose tests for the same mutant at fence level.
 REASON_COLLAPSE_OLD = 'return EXIT_REFUSED, "", reason'
@@ -462,8 +472,26 @@ def cli_check(root, state, helper=SCOPE_TRUST_PY, env_extra=None):
                            helper, env_extra))
 
 
-def cli_record(root, state, helper=SCOPE_TRUST_PY):
-    return _triple(run_cli(["record", "--root", root, "--state", state], root,
+def state_head(state):
+    """The last pass's head_sha in the state file, read here independently
+    of the helper, or "" when there is no string to read."""
+    try:
+        with open(state, encoding="utf-8") as fh:
+            head = json.load(fh)["passes"][-1]["head_sha"]
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return ""
+    return head if isinstance(head, str) else ""
+
+
+def cli_record(root, state, helper=SCOPE_TRUST_PY, mode="default",
+               expect=None):
+    """`record` as Phase 4.5 runs it after a `mode` pass. `expect` is the
+    head_sha that pass wrote; by default the state's last one, which is
+    what an honest pass just persisted."""
+    if expect is None:
+        expect = state_head(state)
+    return _triple(run_cli(["record", "--root", root, "--state", state,
+                            "--mode", mode, "--expect", expect], root,
                            helper))
 
 
@@ -559,6 +587,55 @@ def scenario_two_keys(case, helper=SCOPE_TRUST_PY):
     got_b = cli_check(fx.repo, other, helper)
     if got_b != (3, UNCONFIRMED % (fx.saved, "no-record"), ""):
         problems.append("check B trusted A's record: %r" % (got_b,))
+    return problems
+
+
+def _no_store(fx):
+    return not os.path.exists(os.path.join(fx.repo, ".git", STORE_REL))
+
+
+def scenario_record_route(case, helper=SCOPE_TRUST_PY):
+    """A PR, range or --all pass never records, even when the state's
+    head_sha is HEAD and is the value that pass wrote."""
+    fx = ScopeRepo(case, "head")
+    problems = []
+    for mode in ("range", "pr", "all"):
+        got = cli_record(fx.repo, fx.state_path, helper, mode=mode,
+                         expect=fx.saved)
+        if got != (0, RECORD_NOT_WRITTEN, NOTE_ROUTE):
+            problems.append("record --mode %s: %r" % (mode, got))
+        if not _no_store(fx):
+            problems.append("record --mode %s wrote the store" % mode)
+        after = cli_check(fx.repo, fx.state_path, helper)
+        if after != (3, UNCONFIRMED % (fx.saved, "no-record"), ""):
+            problems.append("check after --mode %s: %r" % (mode, after))
+    return problems
+
+
+def scenario_record_expect(case, helper=SCOPE_TRUST_PY):
+    """The state's head_sha is HEAD, but it is not the commit this pass
+    says it reviewed (the pass's own write did not land): nothing is
+    recorded."""
+    fx = ScopeRepo(case, "head")
+    got = cli_record(fx.repo, fx.state_path, helper, expect=fx.base)
+    problems = []
+    if got != (0, RECORD_NOT_WRITTEN, NOTE_EXPECT):
+        problems.append("record --expect <other commit>: %r" % (got,))
+    if not _no_store(fx):
+        problems.append("record --expect <other commit> wrote the store")
+    return problems
+
+
+def scenario_record_stale(case, helper=SCOPE_TRUST_PY):
+    """The state's head_sha equals --expect but HEAD has moved on: the
+    record is never older than the tree the pass ran on."""
+    fx = ScopeRepo(case, "committed-state")
+    got = cli_record(fx.repo, fx.state_path, helper, expect=fx.saved)
+    problems = []
+    if got != (0, RECORD_NOT_WRITTEN, NOTE_EXPECT):
+        problems.append("record with HEAD moved on: %r" % (got,))
+    if not _no_store(fx):
+        problems.append("record with HEAD moved on wrote the store")
     return problems
 
 
@@ -840,15 +917,59 @@ class TrustCore(unittest.TestCase, _Api):
         with open(path, encoding="utf-8") as fh:
             self.assertEqual(json.load(fh), {"v": 1, "head_sha": fx.saved})
 
-    def test_record_reads_the_state_not_head(self):
+    def test_record_gsd_pass_writes_the_private_copy(self):
+        fx = ScopeRepo(self, "head")
+        self.assertEqual(cli_record(fx.repo, fx.state_path, mode="gsd"),
+                         (0, RECORD_WRITTEN, ""))
+        self.assertEqual(cli_check(fx.repo, fx.state_path),
+                         (0, TRUSTED % fx.saved, ""))
+
+    def test_record_refuses_pr_range_and_all_passes(self):
+        self.assertEqual(scenario_record_route(self), [])
+
+    def test_record_refuses_missing_or_unknown_mode(self):
+        fx = ScopeRepo(self, "head")
+        for mode in ("", "DEFAULT", "default ", "review"):
+            with self.subTest(mode=mode):
+                self.assertEqual(
+                    cli_record(fx.repo, fx.state_path, mode=mode),
+                    (0, RECORD_NOT_WRITTEN, NOTE_ROUTE))
+        got = _triple(run_cli(["record", "--root", fx.repo, "--state",
+                               fx.state_path, "--expect", fx.saved],
+                              fx.repo))
+        self.assertEqual(got, (0, RECORD_NOT_WRITTEN, NOTE_ROUTE))
+        self.assertTrue(_no_store(fx))
+
+    def test_record_refuses_expect_other_than_saved(self):
+        self.assertEqual(scenario_record_expect(self), [])
+
+    def test_record_refuses_bad_or_missing_expect(self):
+        fx = ScopeRepo(self, "head")
+        for expect in ("", "HEAD", fx.saved.upper(), fx.saved[:7],
+                       fx.saved + "\n"):
+            with self.subTest(expect=expect):
+                self.assertEqual(
+                    cli_record(fx.repo, fx.state_path, expect=expect),
+                    (0, RECORD_NOT_WRITTEN, NOTE_EXPECT))
+        got = _triple(run_cli(["record", "--root", fx.repo, "--state",
+                               fx.state_path, "--mode", "default"],
+                              fx.repo))
+        self.assertEqual(got, (0, RECORD_NOT_WRITTEN, NOTE_EXPECT))
+        self.assertTrue(_no_store(fx))
+
+    def test_record_refuses_when_head_moved_on(self):
+        self.assertEqual(scenario_record_stale(self), [])
+
+    def test_record_refuses_when_this_pass_did_not_write_the_state(self):
+        # The pass reviewed HEAD, but its state write did not land: the
+        # state still holds an older commit, which is never vouched for.
         fx = ScopeRepo(self, "committed-state")
         self.assertNotEqual(fx.saved, fx.head)
-        self.assertEqual(cli_record(fx.repo, fx.state_path),
-                         (0, RECORD_WRITTEN, ""))
-        path = expected_record_path(os.path.join(fx.repo, ".git"),
-                                    fx.state_path)
-        with open(path, encoding="utf-8") as fh:
-            self.assertEqual(json.load(fh)["head_sha"], fx.saved)
+        self.assertEqual(cli_record(fx.repo, fx.state_path, expect=fx.head),
+                         (0, RECORD_NOT_WRITTEN, NOTE_EXPECT))
+        self.assertTrue(_no_store(fx))
+        self.assertEqual(cli_check(fx.repo, fx.state_path),
+                         (3, UNCONFIRMED % (fx.saved, "no-record"), ""))
 
     def test_record_invalid_state_is_not_written_and_exits_0(self):
         fx = ScopeRepo(self, "head")
@@ -1008,8 +1129,11 @@ class NoRecord(unittest.TestCase):
 
     def test_no_record_wording_fresh_clone(self):
         origin = ScopeRepo(self, "committed-state")
-        self.assertEqual(cli_record(origin.repo, origin.state_path),
-                         (0, RECORD_WRITTEN, ""))
+        # The origin's owner confirmed the saved commit: the private copy
+        # exists there, and the clone still never carries it.
+        self.assertEqual(cli_confirm(origin.repo, origin.state_path,
+                                     origin.saved),
+                         (0, CONFIRMED % origin.saved, ""))
         self.assertEqual(cli_check(origin.repo, origin.state_path),
                          (0, TRUSTED % origin.saved, ""))
         clone = os.path.join(origin.tmp, "clone")
@@ -1214,6 +1338,18 @@ class Mutants(unittest.TestCase):
     def test_mutant_6_confirm_does_not_write_asks_twice(self):
         self._breaks(scenario_confirm_once, MUTANT_CONFIRM_OLD,
                      MUTANT_CONFIRM_NEW)
+
+    def test_mutant_r1_record_any_route_breaks_route_refusal(self):
+        self._breaks(scenario_record_route, MUTANT_ROUTE_OLD,
+                     MUTANT_GUARD_OFF)
+
+    def test_mutant_r2_record_ignores_expect_breaks_expect_refusal(self):
+        self._breaks(scenario_record_expect, MUTANT_EXPECT_OLD,
+                     MUTANT_GUARD_OFF)
+
+    def test_mutant_r3_record_ignores_head_breaks_stale_refusal(self):
+        self._breaks(scenario_record_stale, MUTANT_HEAD_OLD,
+                     MUTANT_GUARD_OFF)
 
     def test_mutant_r_refusal_reason_collapse(self):
         old_root, _fence, _collect = materialize_v215_review(self)

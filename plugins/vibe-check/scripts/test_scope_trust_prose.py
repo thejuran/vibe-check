@@ -35,10 +35,16 @@ DEEP_MD = os.path.join(PLUGIN_ROOT, "commands", "deep-review.md")
 
 RECORD_CALL = 'scope_trust.py" record'
 RECORD_LINE = ('python3 "$VC_ROOT/scripts/scope_trust.py" record --root '
-               '"$(git rev-parse --show-toplevel)" --state "$STATE_FILE"')
+               '"$(git rev-parse --show-toplevel)" --state "$STATE_FILE" '
+               '--mode "<default|gsd>" --expect "<head-sha>"')
 APPEND_SENTENCE = "Append to `state.passes`, write to state file."
 SNAPSHOT_PARAGRAPH = "Optional: snapshot this run"
-RULE_NEEDLES = ("never fails the pass", "printed after `STATE_FILE=`")
+RULE_NEEDLES = ("never fails the pass", "printed after `STATE_FILE=`",
+                "Run it only after a default or GSD pass",
+                "never after a PR, range or `--all` pass",
+                "the value this pass entry's `head_sha` holds")
+RECORD_MODE_PH = "<default|gsd>"
+RECORD_HEAD_PH = "<head-sha>"
 TIMEOUT = 60
 
 # Phase 0.5 (05-state.md): fence needles and the placeholders the prose
@@ -111,6 +117,22 @@ def persist_record_holds(text):
             problems.append("the paragraph after the record fence lacks %r"
                             % needle)
     return problems
+
+
+def record_fence(text, mode, head):
+    """45-persist.md's record fence with the route word and the head_sha the
+    pass wrote substituted for their placeholders (each asserted present),
+    as the prose directs."""
+    fence = tdr._fence_holding(text, RECORD_CALL)
+    if fence is None:
+        raise AssertionError("45-persist.md has no record fence")
+    for placeholder, value in ((RECORD_MODE_PH, mode),
+                               (RECORD_HEAD_PH, head)):
+        if fence.count(placeholder) != 1:
+            raise AssertionError("placeholder %r not once in the record "
+                                 "fence" % placeholder)
+        fence = fence.replace(placeholder, value)
+    return fence
 
 
 def run_fence(fence, repo, state_path, vc_root=PLUGIN_ROOT, env_extra=None):
@@ -186,7 +208,8 @@ class PersistRecordFence(unittest.TestCase):
         fx = _clean_repo(self)
         before = check(fx.repo, fx.state_path)
         self.assertEqual(before[0], 3, before)
-        proc = run_fence(self.fence, fx.repo, fx.state_path)
+        proc = run_fence(record_fence(self.text, "default", fx.saved),
+                         fx.repo, fx.state_path)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(printed(proc.stdout, "SCOPE_RECORD"), "written")
         self.assertEqual(check(fx.repo, fx.state_path),
@@ -198,7 +221,8 @@ class PersistRecordFence(unittest.TestCase):
         with open(os.path.join(fx.repo, ".git", "vibe-check"), "w",
                   encoding="utf-8") as fh:
             fh.write("a file where the store directory should be")
-        proc = run_fence(self.fence, fx.repo, fx.state_path)
+        proc = run_fence(record_fence(self.text, "default", fx.saved),
+                         fx.repo, fx.state_path)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(printed(proc.stdout, "SCOPE_RECORD"), "not-written")
         self.assertEqual(check(fx.repo, fx.state_path)[0], 3)
@@ -234,6 +258,103 @@ class PersistRecordFence(unittest.TestCase):
         self.assertNotEqual(persist_record_holds(mutant), [])
 
 
+def append_pass(state_path, head):
+    """The next pass entry, with `head` as its head_sha, appended to the
+    state file the way Phase 4.5 persists it on every route."""
+    with open(state_path, encoding="utf-8") as fh:
+        state = json.load(fh)
+    number = state["passes"][-1]["pass_number"] + 1
+    state["passes"].append({"pass_number": number, "head_sha": head,
+                            "findings": []})
+    with open(state_path, "w", encoding="utf-8") as fh:
+        json.dump(state, fh)
+
+
+class PersistRecordRoutes(unittest.TestCase):
+    """Only a default or GSD pass records. A PR or range pass shares the
+    default route's state file and persists head_sha = HEAD, but it reviewed
+    a fixed range, not everything up to HEAD: the next default pass must not
+    trust HEAD silently."""
+
+    def setUp(self):
+        self.text = _read(PERSIST_MD)
+        self.assertIsNotNone(tdr._fence_holding(self.text, RECORD_CALL),
+                             "45-persist.md has no record fence")
+
+    def record(self, fx, mode, head):
+        proc = run_fence(record_fence(self.text, mode, head), fx.repo,
+                         fx.state_path)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return printed(proc.stdout, "SCOPE_RECORD")
+
+    def _commit(self, fx, line, value):
+        with open(os.path.join(fx.repo, "f.txt"), encoding="utf-8") as fh:
+            lines = fh.read().split("\n")
+        lines[line - 1] = value
+        with open(os.path.join(fx.repo, "f.txt"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines))
+        git(fx.repo, "commit", "-q", "-a", "-m", "unreviewed %d" % line)
+        return git(fx.repo, "rev-parse", "HEAD").stdout.strip()
+
+    def _range_then_default(self, mode, recorded_first):
+        fx = _clean_repo(self)
+        if recorded_first:
+            # Pass 1 was a default pass at the saved commit: recorded.
+            self.assertEqual(self.record(fx, "default", fx.saved), "written")
+        self._commit(fx, 2, "TWO")
+        head = self._commit(fx, 4, "FOUR")
+        # A PR or range pass reviews one fixed range and persists HEAD.
+        append_pass(fx.state_path, head)
+        self.assertEqual(self.record(fx, mode, head), "not-written")
+        # The next default pass: HEAD is never trusted silently.
+        rc, out = bind(fx.repo, fx.state_path)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(_lines(out, "LAST_REVIEWED_SHA"), [])
+        self.assertEqual(printed(out, "SAVED_SHA"), head)
+        self.assertEqual(printed(out, "SCOPE_STATUS"),
+                         "mismatch" if recorded_first else "no-record")
+
+    def test_range_pass_then_default_pass_is_not_trusted(self):
+        for recorded_first in (False, True):
+            with self.subTest(recorded_first=recorded_first):
+                self._range_then_default("range", recorded_first)
+
+    def test_pr_pass_then_default_pass_is_not_trusted(self):
+        for recorded_first in (False, True):
+            with self.subTest(recorded_first=recorded_first):
+                self._range_then_default("pr", recorded_first)
+
+    def test_all_pass_never_records(self):
+        fx = _clean_repo(self)
+        self.assertEqual(self.record(fx, "all", fx.saved), "not-written")
+        self.assertEqual(check(fx.repo, fx.state_path)[0], 3)
+
+    def test_gsd_pass_records(self):
+        fx = _clean_repo(self)
+        self.assertEqual(self.record(fx, "gsd", fx.saved), "written")
+        self.assertEqual(bind(fx.repo, fx.state_path),
+                         (0, tst.TRUSTED % fx.saved))
+
+    def test_state_write_that_did_not_land_is_not_recorded(self):
+        # The pass reviewed a new HEAD but its state write did not land:
+        # the state still holds the older commit, and nothing vouches for
+        # it.
+        fx = _clean_repo(self)
+        head = self._commit(fx, 2, "TWO")
+        self.assertEqual(self.record(fx, "default", head), "not-written")
+        rc, out = bind(fx.repo, fx.state_path)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(printed(out, "SAVED_SHA"), fx.saved)
+        self.assertEqual(printed(out, "SCOPE_STATUS"), "no-record")
+
+    def test_route_rule_mutant_fence_admits_any_route(self):
+        self.assertEqual(persist_record_holds(self.text), [])
+        mutant = self.text.replace('--mode "<default|gsd>" --expect',
+                                   '--mode "<default|gsd|range|pr|all>" '
+                                   '--expect')
+        self.assertNotEqual(persist_record_holds(mutant), [])
+
+
 class LegitResumeChain(unittest.TestCase):
     """A pass persisted through the real fence, then a new commit: the next
     pass is trusted and its range holds only the new change."""
@@ -246,7 +367,8 @@ class LegitResumeChain(unittest.TestCase):
         self.range_fence = tdr.prose_range_fence(self.collect)
 
     def persist(self, fx):
-        proc = run_fence(self.fence, fx.repo, fx.state_path)
+        proc = run_fence(record_fence(self.text, "default", fx.saved),
+                         fx.repo, fx.state_path)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(printed(proc.stdout, "SCOPE_RECORD"), "written")
 
@@ -1019,9 +1141,11 @@ def render_holds(render_text, template_text):
         problems.append("expected two Summary lines in output-format.md, "
                         "found %d" % len(tsummary))
     for i in tsummary:
-        if i + 1 >= len(tlines) or tlines[i + 1] != TEMPLATE_TOKEN:
-            problems.append("output-format.md line %d has no %s under it"
-                            % (i + 1, TEMPLATE_TOKEN))
+        # One blank line between, as in 40-render.md: without it Markdown
+        # joins the range line onto the Summary paragraph.
+        if tlines[i + 1:i + 3] != ["", TEMPLATE_TOKEN]:
+            problems.append("output-format.md line %d has no blank line and "
+                            "%s under it" % (i + 1, TEMPLATE_TOKEN))
     return problems
 
 
@@ -1063,6 +1187,17 @@ class RenderRangeLine(unittest.TestCase):
                     at = self.template.index(TEMPLATE_TOKEN + "\n", at + 1)
                 mutant = (self.template[:at]
                           + self.template[at + len(TEMPLATE_TOKEN) + 1:])
+                self.assertNotEqual(render_holds(self.render, mutant), [])
+
+    def test_render_lock_mutant_template_blank_line_dropped(self):
+        self.assertEqual(render_holds(self.render, self.template), [])
+        for nth in (1, 2):
+            with self.subTest(nth=nth):
+                at = -1
+                for _ in range(nth):
+                    at = self.template.index("\n\n" + TEMPLATE_TOKEN + "\n",
+                                             at + 1)
+                mutant = self.template[:at] + self.template[at + 1:]
                 self.assertNotEqual(render_holds(self.render, mutant), [])
 
     def test_render_lock_mutant_needles(self):
