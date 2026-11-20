@@ -22,7 +22,8 @@ sys.path.insert(0, SCRIPTS_DIR)
 
 import test_diff_ranges as tdr  # noqa: E402  (fence cutters, range rows)
 import test_scope_trust as tst  # noqa: E402  (ScopeRepo, run_cli)
-from gitfixture import git  # noqa: E402
+import gitfixture  # noqa: E402
+from gitfixture import git, write  # noqa: E402
 
 PLUGIN_ROOT = tdr.PLUGIN_ROOT
 PERSIST_MD = os.path.join(PLUGIN_ROOT, "phases", "review", "45-persist.md")
@@ -37,6 +38,28 @@ APPEND_SENTENCE = "Append to `state.passes`, write to state file."
 SNAPSHOT_PARAGRAPH = "Optional: snapshot this run"
 RULE_NEEDLES = ("never fails the pass", "printed after `STATE_FILE=`")
 TIMEOUT = 60
+
+# Phase 0.5 (05-state.md): fence needles and the placeholders the prose
+# names; the tests substitute printed literals for them as the prose directs.
+STATE_MD = tdr.STATE_MD
+BIND_CALL = 'scope_trust.py" check --root'
+WIDER_CALL = 'scope_trust.py" wider --root'
+CONFIRM_CALL = 'scope_trust.py" confirm --root'
+STOP_CALL = "--form stop"
+SAVED_PH = "<saved-sha>"
+MODE_PH = "<default|gsd>"
+PHASE_START_PH = "<phase-start-sha>"
+CHOICE_PH = "<saved|wider>"
+PASS_PH = "<pass-number>"
+BASIS_PH = "<scope-basis>"
+BASE_PH = "<last-reviewed-sha>"
+FINALIZE_REF = tdr.FINALIZE_MODE_REF
+FINALIZE_ARM_IF = 'if [ "$FINALIZE_MODE" = "1" ]; then'
+FINALIZE_ARM = (":  # Finalize reads the state file, not the diff; "
+                "LAST_REVIEWED_SHA is never consumed on this run.")
+BOUND_HALT = ("Review halted — the starting point could not be bound (the "
+              "line above says why); nothing was scored. Run the review "
+              "again.")
 
 
 def _read(path):
@@ -88,15 +111,17 @@ def persist_record_holds(text):
     return problems
 
 
-def run_fence(fence, repo, state_path):
+def run_fence(fence, repo, state_path, vc_root=PLUGIN_ROOT, env_extra=None):
     """The fence in a fresh `bash -s` in `repo`: nothing from an earlier
     Bash call survives; STATE_FILE is the printed literal."""
     env = tst.clean_env()
     env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(os.path.realpath(repo))
-    env["VC_ROOT"] = PLUGIN_ROOT
-    for key in ("LAST_REVIEWED_SHA", "PHASE_START"):
+    env["VC_ROOT"] = vc_root
+    for key in ("LAST_REVIEWED_SHA", "PHASE_START", "FINALIZE_MODE",
+                "TURINGMIND_NONINTERACTIVE"):
         env.pop(key, None)
     env["STATE_FILE"] = state_path
+    env.update(env_extra or {})
     return subprocess.run(["bash", "-s"], input=fence, cwd=repo, env=env,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           text=True, timeout=TIMEOUT)
@@ -108,10 +133,21 @@ def check(repo, state_path):
     return proc.returncode, proc.stdout
 
 
+def bind_fence_text(mode="0"):
+    """The 05-state.md step-2 bind fence with the literal Phase 0 printed
+    after `FINALIZE_MODE=` substituted, as the prose directs."""
+    fence = tdr._fence_holding(_read(STATE_MD), BIND_CALL)
+    if fence is None:
+        raise AssertionError("05-state.md has no fence holding %r" % BIND_CALL)
+    if FINALIZE_REF not in fence:
+        raise AssertionError("the bind fence lost %r" % FINALIZE_REF)
+    return fence.replace(FINALIZE_REF, '"%s"' % mode)
+
+
 def bind(repo, state_path):
-    """How Phase 0.5 learns where the pass >= 2 diff starts:
-    (returncode, stdout)."""
-    proc = tst.run_cli(["check", "--root", repo, "--state", state_path], repo)
+    """How Phase 0.5 learns where the pass >= 2 diff starts: the real bind
+    fence in a fresh shell -> (returncode, stdout)."""
+    proc = run_fence(bind_fence_text(), repo, state_path)
     return proc.returncode, proc.stdout
 
 
@@ -346,6 +382,547 @@ class WriteContract(unittest.TestCase):
                 self.assertNotEqual(contract_holds(
                     contract, review.replace(needle, "x"),
                     deep.replace(needle, "x")), [])
+
+
+# --------------------------------------------------------------------------- #
+# Phase 0.5: the resume base is bound through the trust check. Every fence is
+# read from 05-state.md and run in a fresh shell with printed literals
+# substituted for its placeholders.
+# --------------------------------------------------------------------------- #
+def step_fence(needle, substitutions):
+    """The 05-state.md fence holding `needle`, every placeholder in
+    `substitutions` (each asserted present) replaced by its literal."""
+    fence = tdr._fence_holding(_read(STATE_MD), needle)
+    if fence is None:
+        raise AssertionError("05-state.md has no fence holding %r" % needle)
+    for placeholder, value in substitutions.items():
+        if placeholder not in fence:
+            raise AssertionError("placeholder %r not in the fence holding %r"
+                                 % (placeholder, needle))
+        fence = fence.replace(placeholder, value)
+    return fence
+
+
+def run_step_fence(needle, substitutions, repo, state_path):
+    return run_fence(step_fence(needle, substitutions), repo, state_path)
+
+
+def incremental_ranges(case, repo, sha):
+    """The current "default or GSD, pass >= 2" range source with `sha`
+    substituted, through the 30-collect-score.md range fence."""
+    collect = tdr._collect_text()
+    source = tdr.prose_range_source(collect, "default or GSD")
+    case.assertEqual(source.count(tdr.INCR_PLACEHOLDER), 1, source)
+    source = source.replace(tdr.INCR_PLACEHOLDER, '"%s"' % sha)
+    fence = tdr.prose_range_fence(collect).replace("<range source>", source)
+    proc = run_fence(fence, repo, "")
+    case.assertEqual(proc.returncode, 0, proc.stderr)
+    return json.loads(proc.stdout)
+
+
+def _lines(stdout, key):
+    return [ln for ln in stdout.splitlines() if ln.startswith(key + "=")]
+
+
+# Routes for the 999.27 repro: (test-name part, --mode, phase start, label).
+# "base" stands for the fixture's B0 commit (the phase's first commit).
+REPRO_ROUTES = (
+    ("default", "default", "", "branch-point"),
+    ("gsd_phase_start", "gsd", "base", "phase-start"),
+    ("gsd_empty_phase_start", "gsd", "", "branch-point"),
+)
+
+
+def main_only_repo(case):
+    """A review made on main itself: B0, a committed change to line 3 (the
+    saved commit, HEAD), an uncommitted edit to line 5. No branch point with
+    the main branch exists. -> (repo, state_path, saved)."""
+    tmp = tst._temp_dir(case, "scope-main-")
+    repo = gitfixture.make_repo(tmp)
+    lines = list(tst.LINES)
+    write(repo, "f.txt", "".join(ln + "\n" for ln in lines))
+    git(repo, "add", "f.txt")
+    git(repo, "commit", "-q", "-m", "B0")
+    lines[2] = "THREE"
+    write(repo, "f.txt", "".join(ln + "\n" for ln in lines))
+    git(repo, "commit", "-q", "-a", "-m", "change line 3")
+    saved = git(repo, "rev-parse", "HEAD").stdout.strip()
+    state_path = write(repo, tst.STATE_REL, tst._state_text(saved))
+    lines[4] = "FIVE"
+    write(repo, "f.txt", "".join(ln + "\n" for ln in lines))
+    case.assertEqual(git(repo, "branch", "--show-current").stdout.strip(),
+                     "main")
+    return repo, state_path, saved
+
+
+class Repro999_27Fences(unittest.TestCase):
+    """999.27 through the real Phase 0.5 fences: the crafted saved commit is
+    never bound silently; choosing the wider start reviews the committed
+    change 2.15.0 hid."""
+
+    def _unconfirmed(self, fx_repo, state_path, saved):
+        rc, out = bind(fx_repo, state_path)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(_lines(out, "LAST_REVIEWED_SHA"), [])
+        self.assertEqual(printed(out, "SAVED_SHA"), saved)
+        return printed(out, "SAVED_SHA")
+
+    def _widen(self, shape, route):
+        _name, mode, phase_start, label = route
+        fx = tst.ScopeRepo(self, shape)
+        saved = self._unconfirmed(fx.repo, fx.state_path, fx.saved)
+        start = fx.base if phase_start == "base" else phase_start
+        subs = {SAVED_PH: saved, MODE_PH: mode, PHASE_START_PH: start}
+        wider = run_step_fence(WIDER_CALL, subs, fx.repo, fx.state_path)
+        self.assertEqual(wider.returncode, 0, wider.stderr)
+        self.assertEqual(printed(wider.stdout, "WIDER_START"), fx.base)
+        self.assertEqual(printed(wider.stdout, "WIDER_LABEL"), label)
+        subs[CHOICE_PH] = "wider"
+        conf = run_step_fence(CONFIRM_CALL, subs, fx.repo, fx.state_path)
+        self.assertEqual(conf.returncode, 0, conf.stderr)
+        bound = printed(conf.stdout, "LAST_REVIEWED_SHA")
+        self.assertEqual(bound, fx.base)
+        self.assertNotEqual(bound, fx.head)
+        self.assertEqual(printed(conf.stdout, "SCOPE_BASIS"), "widened")
+        self.assertEqual(printed(conf.stdout, "WIDER_LABEL"), label)
+        ranges = incremental_ranges(self, fx.repo, bound)
+        self.assertIn([3, 3], ranges["f.txt"])
+
+    def test_repro_999_27_candidate_head_default(self):
+        self._widen("head", REPRO_ROUTES[0])
+
+    def test_repro_999_27_candidate_head_gsd_phase_start(self):
+        self._widen("head", REPRO_ROUTES[1])
+
+    def test_repro_999_27_candidate_head_gsd_empty_phase_start(self):
+        self._widen("head", REPRO_ROUTES[2])
+
+    def test_repro_999_27_candidate_committed_state_default(self):
+        self._widen("committed-state", REPRO_ROUTES[0])
+
+    def test_repro_999_27_candidate_committed_state_gsd_phase_start(self):
+        self._widen("committed-state", REPRO_ROUTES[1])
+
+    def test_repro_999_27_candidate_committed_state_gsd_empty_phase_start(
+            self):
+        self._widen("committed-state", REPRO_ROUTES[2])
+
+    def test_repro_999_27_candidate_stop_writes_nothing(self):
+        for shape in ("head", "committed-state"):
+            with self.subTest(shape=shape):
+                fx = tst.ScopeRepo(self, shape)
+                with open(fx.state_path, "rb") as fh:
+                    state_before = fh.read()
+                paths_before, facts_before = tst._git_dir_snapshot(fx.repo)
+                saved = self._unconfirmed(fx.repo, fx.state_path, fx.saved)
+                wider = run_step_fence(
+                    WIDER_CALL, {SAVED_PH: saved, MODE_PH: "default",
+                                 PHASE_START_PH: ""},
+                    fx.repo, fx.state_path)
+                self.assertEqual(wider.returncode, 0, wider.stderr)
+                with open(fx.state_path, "rb") as fh:
+                    self.assertEqual(fh.read(), state_before)
+                self.assertFalse(os.path.exists(tst.expected_record_path(
+                    os.path.join(fx.repo, ".git"), fx.state_path)))
+                self.assertFalse(os.path.exists(
+                    os.path.join(fx.repo, ".git", "vibe-check")))
+                paths_after, facts_after = tst._git_dir_snapshot(fx.repo)
+                self.assertEqual(paths_after, paths_before)
+                self.assertEqual(facts_after, facts_before)
+
+    def test_repro_999_27_candidate_confirm_once(self):
+        fx = tst.ScopeRepo(self, "head")
+        saved = self._unconfirmed(fx.repo, fx.state_path, fx.saved)
+        conf = run_step_fence(
+            CONFIRM_CALL, {CHOICE_PH: "saved", SAVED_PH: saved,
+                           MODE_PH: "default", PHASE_START_PH: ""},
+            fx.repo, fx.state_path)
+        self.assertEqual(conf.returncode, 0, conf.stderr)
+        self.assertEqual(conf.stdout, tst.CONFIRMED % saved)
+        self.assertEqual(bind(fx.repo, fx.state_path),
+                         (0, tst.TRUSTED % saved))
+
+    def _no_wider(self, mode):
+        repo, state_path, saved = main_only_repo(self)
+        saved = self._unconfirmed(repo, state_path, saved)
+        subs = {SAVED_PH: saved, MODE_PH: mode, PHASE_START_PH: ""}
+        wider = run_step_fence(WIDER_CALL, subs, repo, state_path)
+        self.assertEqual(wider.returncode, 0, wider.stderr)
+        self.assertEqual(printed(wider.stdout, "WIDER_START"), "")
+        self.assertEqual(printed(wider.stdout, "WIDER_LABEL"), "none")
+        conf = run_step_fence(CONFIRM_CALL, dict(subs, **{CHOICE_PH: "wider"}),
+                              repo, state_path)
+        self.assertEqual(conf.returncode, 1, conf.stdout)
+        self.assertEqual(_lines(conf.stdout, "LAST_REVIEWED_SHA"), [])
+        self.assertEqual(conf.stderr.strip().splitlines()[-1], BOUND_HALT)
+        conf = run_step_fence(CONFIRM_CALL, dict(subs, **{CHOICE_PH: "saved"}),
+                              repo, state_path)
+        self.assertEqual(conf.returncode, 0, conf.stderr)
+        self.assertEqual(conf.stdout, tst.CONFIRMED % saved)
+
+    def test_no_wider_default_on_main(self):
+        self._no_wider("default")
+
+    def test_no_wider_gsd_empty_phase_start_on_main(self):
+        self._no_wider("gsd")
+
+    def test_range_line_stop_fence_prints_one_stop_line(self):
+        fx = tst.ScopeRepo(self, "head")
+        proc = run_step_fence(
+            STOP_CALL, {MODE_PH: "default", PASS_PH: "2",
+                        BASIS_PH: "trusted", BASE_PH: fx.saved},
+            fx.repo, fx.state_path)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stderr, "")
+        self.assertEqual(proc.stdout,
+                         "STOP_LINE=No new changes since pass 1 (compared "
+                         "%s..%s + uncommitted changes).\n"
+                         % (fx.saved[:7], fx.head[:7]))
+
+
+# --------------------------------------------------------------------------- #
+# The new bind against the literal 2.15.0 bind fence: what may differ, and
+# what must stay byte for byte.
+# --------------------------------------------------------------------------- #
+RAW_STATE_CASES = (("invalid JSON", b"not json"),
+                   ("empty object", b"{}"),
+                   ("empty passes", b'{"passes": []}'))
+# The only cases where the new bind may (and must) differ from 2.15.0.
+LISTED_DIFFERENCES = ("trusted resume", "no private copy",
+                      "missing state file")
+
+
+def _triple(proc):
+    return (proc.returncode, proc.stdout, proc.stderr)
+
+
+def bind_differences(case, new_vc_root):
+    """Old literal d5acc19 bind fence vs the current one (VC_ROOT at
+    `new_vc_root`), same repo, state and env. Returns every problem: an
+    unlisted case that differs, or a listed case that does not differ the
+    named way. [] when only the listed differences exist."""
+    old_root, old_fence, old_collect = tst.materialize_v215_review(case)
+    if FINALIZE_REF not in old_fence:
+        return ["the 2.15.0 bind fence has no %r" % FINALIZE_REF]
+    new_fence_text = {m: bind_fence_text(m) for m in ("0", "1")}
+    problems = []
+
+    def both(repo, state_path, mode="0", env_extra=None):
+        old = run_fence(old_fence.replace(FINALIZE_REF, '"%s"' % mode), repo,
+                        state_path, old_root, env_extra)
+        new = run_fence(new_fence_text[mode], repo, state_path, new_vc_root,
+                        env_extra)
+        return _triple(old), _triple(new)
+
+    fx = tst.ScopeRepo(case, "head")  # no private copy is ever written here
+    store = os.path.join(fx.repo, ".git", "vibe-check")
+
+    def same(name, old, new):
+        if old != new:
+            problems.append("%s: old %r != new %r" % (name, old, new))
+
+    # MUST NOT DIFFER: CR-01 bad values (and nothing they carry runs).
+    for head in tst.BAD_HEADS:
+        marker = tst._temp_dir(case, "scope-marker-")
+        path = tdr._write_state(tst._temp_dir(case, "scope-bad-"), head)
+        old, new = both(fx.repo, path, env_extra={"T": marker})
+        same("bad head_sha %r" % (head,), old, new)
+        if os.path.exists(os.path.join(marker, "pwned")):
+            problems.append("bad head_sha %r: the payload ran" % (head,))
+    # MUST NOT DIFFER: the refusal reasons, from raw state-file text.
+    for name, data in RAW_STATE_CASES:
+        path = os.path.join(tst._temp_dir(case, "scope-raw-"), "state.json")
+        with open(path, "wb") as fh:
+            fh.write(data)
+        old, new = both(fx.repo, path)
+        same(name, old, new)
+    # MUST NOT DIFFER: Finalize binds nothing and runs nothing.
+    for label, head in (("finalize valid sha", fx.saved),
+                        ("finalize HEAD", "HEAD"),
+                        ("finalize injection payload",
+                         tdr.INJECTION_PAYLOAD)):
+        marker = tst._temp_dir(case, "scope-marker-")
+        path = tdr._write_state(tst._temp_dir(case, "scope-fin-"), head)
+        old, new = both(fx.repo, path, mode="1", env_extra={"T": marker})
+        same(label, old, new)
+        if new != (0, "", ""):
+            problems.append("%s: new side printed or failed: %r"
+                            % (label, new))
+        if os.path.exists(store):
+            problems.append("%s: the new side created the store" % label)
+        if os.path.exists(os.path.join(marker, "pwned")):
+            problems.append("%s: the payload ran" % label)
+
+    # LISTED: no private copy. 2.15.0 binds the crafted commit; now unconfirmed.
+    old, new = both(fx.repo, fx.state_path)
+    if old == new:
+        problems.append("no private copy: did not differ")
+    if old != (0, "LAST_REVIEWED_SHA=%s\n" % fx.saved, ""):
+        problems.append("no private copy: old side %r" % (old,))
+    if new != (0, tst.UNCONFIRMED % (fx.saved, "no-record"), ""):
+        problems.append("no private copy: new side %r" % (new,))
+
+    # LISTED: missing state file. Same exit and halt line; the line before
+    # it (the shell's redirect error vs the helper's reason) differs.
+    absent = os.path.join(tst._temp_dir(case, "scope-absent-"), "absent.json")
+    old, new = both(fx.repo, absent)
+    old_err, new_err = old[2].strip().splitlines(), new[2].strip().splitlines()
+    if old == new:
+        problems.append("missing state file: did not differ")
+    if (old[0], old[1]) != (new[0], new[1]) or old[0] != 1:
+        problems.append("missing state file: exit or stdout differ: %r %r"
+                        % (old, new))
+    if not old_err or not new_err or old_err[-1] != new_err[-1] \
+            or new_err[-1] != tst.OLD_HEAD_SHA_HALT:
+        problems.append("missing state file: halt lines differ: %r %r"
+                        % (old_err, new_err))
+    elif old_err[:-1] == new_err[:-1]:
+        problems.append("missing state file: earlier stderr lines equal")
+
+    # LISTED: trusted resume. Same first line and range; one more line.
+    tr = tst.ScopeRepo(case, "head")
+    if tst.cli_record(tr.repo, tr.state_path)[1] != tst.RECORD_WRITTEN:
+        problems.append("trusted resume: record not written")
+    old, new = both(tr.repo, tr.state_path)
+    if old == new:
+        problems.append("trusted resume: did not differ")
+    if new != (old[0], old[1] + "SCOPE_BASIS=trusted\n", old[2]) \
+            or old[0] != 0:
+        problems.append("trusted resume: new %r is not old %r plus the "
+                        "basis line" % (new, old))
+    else:
+        sha = printed(old[1], "LAST_REVIEWED_SHA")
+        if printed(new[1], "LAST_REVIEWED_SHA") != sha:
+            problems.append("trusted resume: first lines differ")
+        old_r = tst.old_ranges(case, old_root, old_collect, tr.repo, sha)
+        if incremental_ranges(case, tr.repo, sha) != old_r:
+            problems.append("trusted resume: ranges differ")
+    return problems
+
+
+class TestOnlyIntendedDifferences67(unittest.TestCase):
+    """Both directions: every listed case differs the named way; no
+    unlisted case differs."""
+
+    def test_only_intended_differences_from_2_15_0(self):
+        self.assertEqual(bind_differences(self, PLUGIN_ROOT), [])
+
+    def test_only_intended_mutant_collapsed_reasons_are_reported(self):
+        helper = tst.mutated_helper(self, tst.REASON_COLLAPSE_OLD,
+                                    tst.REASON_COLLAPSE_NEW)
+        root = os.path.dirname(os.path.dirname(helper))
+        problems = bind_differences(self, root)
+        for name, _data in RAW_STATE_CASES:
+            with self.subTest(case=name):
+                self.assertTrue(
+                    any(p.startswith(name + ":") for p in problems),
+                    problems)
+
+
+# --------------------------------------------------------------------------- #
+# Prose locks on the owner decisions in 05-state.md, each with a mutant.
+# --------------------------------------------------------------------------- #
+NONINTERACTIVE = "$TURINGMIND_NONINTERACTIVE"
+NONINTERACTIVE_NEEDLES = ("no one can be asked", "no reviewer was started",
+                          "run the review once interactively",
+                          "/vibe-check:review <commit>..HEAD")
+PR_RANGE_NEEDLES = ("Steps 3-5 apply to default and GSD modes only",
+                    "PR and range modes never use the saved commit",
+                    "no prompt")
+NO_RECORD_WORDING = ("this review started before vibe-check could confirm "
+                     "its starting point")
+NOT_ANSWERED = "is treated as Stop: nothing is bound"
+NO_WIDER = "No wider start exists"
+PROMPT_NEEDLES = (NO_RECORD_WORDING, "Use the saved commit anyway",
+                  "Stop — review nothing", "Review from",
+                  "before any reviewer starts", NOT_ANSWERED,
+                  "Drop the saved option when `SAVED_PRESENT=0`",
+                  NO_WIDER, "offers only")
+RETIRED_WIDER_TEXT = ("no earlier branch point to widen to",
+                      "uncommitted changes only")
+UNCONFIRMED_HEAD = "Saved starting point unconfirmed ("
+FINALIZE_NO_PROMPT = "never on a `FINALIZE_MODE=1` run"
+STOP_LINE_NEEDLES = ("No new changes since pass",
+                     "Phase 0 printed `FINALIZE_MODE=0`", "and stop",
+                     "`FINALIZE_MODE=1`", "STOP_LINE=")
+STEP_TWO = "2. If present: parse it."
+STEP_THREE = "\n3. Narrow diff"
+
+
+def _step_two(text):
+    start, end = text.find(STEP_TWO), text.find(STEP_THREE)
+    return text[start:end] if 0 <= start < end else ""
+
+
+def _unconfirmed_section(text):
+    region = _step_two(text)
+    at = region.find(UNCONFIRMED_HEAD)
+    if at < 0:
+        return None
+    end = region.find("`$CARRYFORWARD = ", at)
+    return region[at:end if end >= 0 else len(region)]
+
+
+def _ask_paragraph(text):
+    section = _unconfirmed_section(text)
+    if section is None:
+        return None
+    for para in section.split("\n\n"):
+        if "AskUserQuestion" in para and NONINTERACTIVE not in para:
+            return para
+    return None
+
+
+def noninteractive_stop_holds(text):
+    """D-11: problems with the non-interactive stop ([] when it holds)."""
+    paras = _step_two(text).split("\n\n")
+    hits = [i for i, p in enumerate(paras) if NONINTERACTIVE in p]
+    if len(hits) != 1:
+        return ["expected one step-2 paragraph naming %s, found %d"
+                % (NONINTERACTIVE, len(hits))]
+    problems = []
+    para = paras[hits[0]]
+    for needle in NONINTERACTIVE_NEEDLES:
+        if needle not in para:
+            problems.append("the non-interactive stop lacks %r" % needle)
+    asks = [i for i, p in enumerate(paras)
+            if "AskUserQuestion" in p and i != hits[0]]
+    if not asks or asks[0] < hits[0]:
+        problems.append("the non-interactive stop is not before the "
+                        "question")
+    return problems
+
+
+def pr_range_not_narrowed_holds(text):
+    """D-12: problems with the PR / range paragraph ([] when it holds)."""
+    problems = []
+    paras = [p for p in text.split("\n\n") if PR_RANGE_NEEDLES[0] in p]
+    if len(paras) != 1:
+        return ["expected one paragraph holding %r, found %d"
+                % (PR_RANGE_NEEDLES[0], len(paras))]
+    for needle in PR_RANGE_NEEDLES:
+        if needle not in paras[0]:
+            problems.append("the PR / range paragraph lacks %r" % needle)
+    at = text.index(paras[0])
+    start, end = text.find(STEP_TWO), text.find(STEP_THREE)
+    if not 0 <= start < at < end:
+        problems.append("the PR / range paragraph is not between step 2 and "
+                        "step 3")
+    stops = [ln for ln in text.split("\n") if "No new changes since pass" in ln]
+    if len(stops) != 1 or not stops[0].startswith("4. "):
+        problems.append("'No new changes since pass' is not on step 4 alone")
+    return problems
+
+
+def prompt_holds(text):
+    """D-04 / D-08 / D-11 / D-13: problems with the owner question."""
+    para = _ask_paragraph(text)
+    if para is None:
+        return ["no AskUserQuestion paragraph in the unconfirmed section"]
+    problems = ["the question lacks %r" % n for n in PROMPT_NEEDLES
+                if n not in para]
+    problems += ["05-state.md holds the retired text %r" % r
+                 for r in RETIRED_WIDER_TEXT if r in text]
+    return problems
+
+
+def finalize_no_prompt_holds(text):
+    """D-07: problems with the Finalize exemption."""
+    problems = []
+    section = _unconfirmed_section(text)
+    if section is None or FINALIZE_NO_PROMPT not in section:
+        problems.append("the unconfirmed section does not exempt Finalize")
+    fence = tdr._fence_holding(text, BIND_CALL)
+    lines = [ln.strip() for ln in (fence or "").split("\n")]
+    if FINALIZE_ARM_IF not in lines or \
+            lines.index(FINALIZE_ARM_IF) + 1 >= len(lines) or \
+            lines[lines.index(FINALIZE_ARM_IF) + 1] != FINALIZE_ARM:
+        problems.append("the bind fence's Finalize arm is not the bare `:`")
+    return problems
+
+
+def stop_line_holds(text):
+    """D-09: problems with step 4's stop line."""
+    lines = [ln for ln in text.split("\n") if ln.startswith("4. ")]
+    if len(lines) != 1:
+        return ["expected one step-4 line, found %d" % len(lines)]
+    problems = ["step 4 lacks %r" % n for n in STOP_LINE_NEEDLES
+                if n not in lines[0]]
+    start = text.index(lines[0])
+    end = text.find("\n5. ", start)
+    block = text[start:end if end >= 0 else len(text)]
+    if tdr._fence_holding(block, STOP_CALL) is None:
+        problems.append("step 4 has no stop-line fence")
+    return problems
+
+
+class StateProseLocks(unittest.TestCase):
+
+    def setUp(self):
+        self.text = _read(STATE_MD)
+
+    def _drop(self, needle):
+        self.assertIn(needle, self.text)
+        return self.text.replace(needle, "")
+
+    def test_noninteractive_stop_holds(self):
+        self.assertEqual(noninteractive_stop_holds(self.text), [])
+
+    def test_noninteractive_stop_mutant(self):
+        self.assertNotEqual(noninteractive_stop_holds(
+            self._drop("no one can be asked")), [])
+
+    def test_pr_range_not_narrowed_holds(self):
+        self.assertEqual(pr_range_not_narrowed_holds(self.text), [])
+
+    def test_pr_range_not_narrowed_mutant(self):
+        self.assertNotEqual(pr_range_not_narrowed_holds(
+            self._drop(PR_RANGE_NEEDLES[0])), [])
+
+    def test_prompt_holds_no_record_wording(self):
+        self.assertEqual(prompt_holds(self.text), [])
+
+    def test_prompt_mutant_no_record_wording(self):
+        self.assertNotEqual(prompt_holds(self._drop(NO_RECORD_WORDING)), [])
+
+    def test_prompt_mutant_options(self):
+        for needle in ("Use the saved commit anyway", "Stop — review nothing",
+                       "Review from"):
+            with self.subTest(needle=needle):
+                self.assertNotEqual(prompt_holds(self._drop(needle)), [])
+
+    def test_prompt_no_wider_mutant_sentence_removed(self):
+        self.assertNotEqual(prompt_holds(self._drop(NO_WIDER)), [])
+
+    def test_prompt_no_wider_mutant_retired_text_inserted(self):
+        self.assertEqual(prompt_holds(self.text), [])
+        self.assertIn(NO_WIDER, self.text)
+        mutant = self.text.replace(
+            NO_WIDER, NO_WIDER + " (no earlier branch point to widen to)", 1)
+        self.assertNotEqual(prompt_holds(mutant), [])
+
+    def test_prompt_not_answered_mutant(self):
+        self.assertNotEqual(prompt_holds(self._drop(NOT_ANSWERED)), [])
+
+    def test_finalize_no_prompt_holds(self):
+        self.assertEqual(finalize_no_prompt_holds(self.text), [])
+
+    def test_finalize_no_prompt_mutant(self):
+        self.assertNotEqual(finalize_no_prompt_holds(
+            self._drop(FINALIZE_NO_PROMPT)), [])
+
+    def test_finalize_no_prompt_mutant_arm_runs_the_check(self):
+        self.assertNotEqual(finalize_no_prompt_holds(
+            self._drop(FINALIZE_ARM)), [])
+
+    def test_range_line_stop_holds(self):
+        self.assertEqual(stop_line_holds(self.text), [])
+
+    def test_range_line_stop_mutant(self):
+        self.assertNotEqual(stop_line_holds(self._drop("STOP_LINE=")), [])
+
+    def test_range_line_stop_mutant_fence_removed(self):
+        self.assertNotEqual(stop_line_holds(self._drop(STOP_CALL)), [])
 
 
 if __name__ == "__main__":
