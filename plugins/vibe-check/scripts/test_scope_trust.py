@@ -1873,6 +1873,16 @@ class RangeLine(unittest.TestCase):
             ("chosen without label", ["--mode", "default", "--pass", "2",
                                       "--basis", "chosen", "--base", b]),
             ("default without basis", ["--mode", "default", "--pass", "2"]),
+            # The stop line exists only for a resumed default or GSD pass
+            # (PR and range modes never stop on the saved commit, D-12).
+            ("stop on first pass", ["--mode", "default", "--pass", "1",
+                                    "--basis", "first-pass", "--form",
+                                    "stop"]),
+            ("stop in pr mode", ["--mode", "pr", "--pass", "2", "--form",
+                                 "stop"]),
+            ("stop in range mode", ["--mode", "range", "--pass", "2",
+                                    "--range", "HEAD~1..HEAD", "--form",
+                                    "stop"]),
         )
         for name, args in rows:
             with self.subTest(row=name):

@@ -56,10 +56,24 @@ wider --root R --mode default|gsd --saved SHA [--phase-start SHA|""]
         SAVED_ON_BRANCH=0|1
         SKIP_COMMITS=<int|empty>
         SKIP_FILES=<int|empty>
+    The wider start: in gsd mode with a --phase-start, that commit when it
+    is a commit here other than HEAD, else none. Otherwise (default, or gsd
+    with an empty --phase-start) the merge-base of HEAD with the first of
+    origin/HEAD's target and MAIN_REFS that resolves, or none when HEAD is
+    unborn, no main-like ref resolves, or that merge-base is HEAD. It is
+    never HEAD and is never taken from the saved commit. Skip counts are
+    filled only when SAVED_ON_BRANCH=1 (the saved commit lies between the
+    wider start and HEAD); file counts are NUL-terminated name entries.
 
 range-line --root R --mode M --pass N [--basis B] [--base SHA|""] [--wider-label L] [--range TEXT] [--form report|stop]
     report: RANGE_LINE=Reviewed: ...   (plus DIFF_RANGE=<base>..<head> for default/gsd)
     stop:   STOP_LINE=No new changes since pass <N-1> (compared ...).
+    default and gsd need --basis; any basis but first-pass needs --base;
+    widened and chosen need --wider-label (branch-point|phase-start). The
+    stop form exists only for a default or gsd pass with a base. Range text
+    is never echoed: both ends are resolved to short commit ids, or the line
+    says "the range you gave". An unreadable HEAD prints "range could not be
+    read" (exit 0).
 
 Any other argv prints `refused: scope_trust arguments` on stderr and exits 2.
 stdout carries only `KEY=value` lines; a refusal is one fixed line on stderr.
@@ -267,15 +281,112 @@ def record(root, state_path):
     return EXIT_OK, "SCOPE_RECORD=not-written\n", NOTE_NOT_WRITTEN
 
 
+def _head(root):
+    """HEAD's commit id, or None when HEAD is unborn or unreadable."""
+    out = _git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+    sha = os.fsdecode(out).strip() if out is not None else ""
+    return sha if carry_state._commit_sha(sha) else None
+
+
+def _present(root, sha):
+    """True when `sha` (already a full commit id) is a commit here."""
+    return _git(root, ["cat-file", "-e", sha + "^{commit}"]) is not None
+
+
+def _main_ref(root):
+    """The first main-like ref that resolves to a commit, or None. Candidates
+    in order: the target of refs/remotes/origin/HEAD (only when it is under
+    refs/remotes/origin/), then MAIN_REFS. Nothing is fetched."""
+    candidates = []
+    out = _git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
+    if out is not None:
+        target = os.fsdecode(out).strip()
+        if target.startswith("refs/remotes/origin/"):
+            candidates.append(target)
+    candidates.extend(MAIN_REFS)
+    for ref in candidates:
+        if _git(root, ["rev-parse", "--verify", "--quiet",
+                       ref + "^{commit}"]) is not None:
+            return ref
+    return None
+
+
+def _branch_point(root, head):
+    """(merge-base of HEAD with the main branch, "branch-point"), or
+    ("", "none") when there is no main-like ref or the branch point is HEAD
+    itself (reviewing on main). Never HEAD."""
+    ref = _main_ref(root)
+    if ref is None:
+        return "", "none"
+    out = _git(root, ["merge-base", "HEAD", ref])
+    base = os.fsdecode(out).strip() if out is not None else ""
+    if not carry_state._commit_sha(base) or base == head:
+        return "", "none"
+    return base, "branch-point"
+
+
+def wider_start(root, mode, phase_start):
+    """-> (sha, label) for the wider start of `mode`, or ("", "none").
+
+    gsd with a phase start commit present here: that commit. gsd with an
+    empty phase start, and default: the branch point with the main branch.
+    The answer is never HEAD (a phase start equal to HEAD is no wider start)
+    and is never taken from the saved commit."""
+    head = _head(root)
+    if head is None:
+        return "", "none"
+    if mode == "gsd" and phase_start:
+        if (carry_state._commit_sha(phase_start) and phase_start != head
+                and _present(root, phase_start)):
+            return phase_start, "phase-start"
+        return "", "none"
+    return _branch_point(root, head)
+
+
+def _count_names(out):
+    """Number of NUL-terminated entries in `git diff --name-only -z` output
+    (names are never decoded), or None when git failed."""
+    return None if out is None else out.count(b"\0")
+
+
+def _saved_on_branch(root, wider_sha, saved):
+    """True when the saved commit lies on the branch after the wider start:
+    the wider start is an ancestor of it and it is an ancestor of HEAD.
+
+    Display information only: it decides whether the prompt can state skip
+    counts and whether a chosen start may be called "widened". Trust never
+    rests on it (HEAD itself passes this test)."""
+    if not wider_sha or not _present(root, saved):
+        return False
+    return (_git(root, ["merge-base", "--is-ancestor", wider_sha,
+                        saved]) is not None
+            and _git(root, ["merge-base", "--is-ancestor", saved,
+                            "HEAD"]) is not None)
+
+
+def _phase_start_ok(phase_start):
+    return phase_start is None or phase_start == "" or \
+        carry_state._commit_sha(phase_start)
+
+
+WIDER_CHOICE = "LAST_REVIEWED_SHA=%s\nSCOPE_BASIS=%s\nWIDER_LABEL=%s\n"
+
+
 def confirm(root, state_path, choice, saved, mode, phase_start):
     """-> (code, stdout_text, stderr_text).
 
     choice "saved": the owner chose to resume from the saved commit. It must
     still be the state's last head_sha (the value the owner was shown) and a
     commit present here; the private copy is then written so later passes
-    on this machine resume without asking."""
-    if (choice != "saved" or mode not in ("default", "gsd")
-            or state_path is None or saved is None):
+    on this machine resume without asking.
+
+    choice "wider": the owner chose the offered wider start. The saved
+    commit must still be the state's last head_sha; the start is recomputed
+    here (never taken from argv) and printed. Nothing is written: the pass's
+    own persist records what it reviewed."""
+    if (choice not in ("saved", "wider") or mode not in ("default", "gsd")
+            or state_path is None or saved is None
+            or not _phase_start_ok(phase_start)):
         return EXIT_REFUSED, "", REASON_ARGS
     if not carry_state._commit_sha(saved):
         return EXIT_REFUSED, "", REASON_CHANGED
@@ -285,6 +396,16 @@ def confirm(root, state_path, choice, saved, mode, phase_start):
     current = carry_state.last_head_sha(state)
     if current != saved:
         return EXIT_REFUSED, "", REASON_CHANGED
+    if choice == "wider":
+        start, label = wider_start(root, mode, phase_start)
+        if not start:
+            return EXIT_REFUSED, "", REASON_NO_WIDER
+        # "widened" only when the start really reaches further back than
+        # the saved commit (D-13).
+        reaches_back = (start != saved
+                        and _saved_on_branch(root, start, saved))
+        basis = "widened" if reaches_back else "chosen"
+        return EXIT_OK, WIDER_CHOICE % (start, basis, label), ""
     if _git(root, ["cat-file", "-e", saved + "^{commit}"]) is None:
         return EXIT_REFUSED, "", REASON_CHANGED
     written = write_record(record_path(root, state_path), saved)
@@ -293,16 +414,151 @@ def confirm(root, state_path, choice, saved, mode, phase_start):
 
 
 def wider(root, mode, phase_start, saved):
-    """-> (code, stdout_text, stderr_text)."""
-    # Not implemented yet: refuses every call.
-    return EXIT_REFUSED, "", REASON_ARGS
+    """-> (code, stdout_text, stderr_text): the seven facts the prompt shows
+    (see the module docstring). Counts are empty when they cannot be
+    stated."""
+    if (mode not in ("default", "gsd") or not carry_state._commit_sha(saved)
+            or not _phase_start_ok(phase_start)):
+        return EXIT_REFUSED, "", REASON_ARGS
+    start, label = wider_start(root, mode, phase_start)
+    files = commits = skip_files = None
+    if start:
+        files = _count_names(_git(root, [
+            "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z",
+            start]))
+    present = _present(root, saved)
+    on_branch = bool(start) and present and _saved_on_branch(root, start,
+                                                             saved)
+    if on_branch:
+        out = _git(root, ["rev-list", "--count", start + ".." + saved])
+        text = os.fsdecode(out).strip() if out is not None else ""
+        commits = int(text) if text.isdigit() else None
+        skip_files = _count_names(_git(root, [
+            "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z",
+            start, saved]))
+        if commits is None or skip_files is None:
+            on_branch = False
+            commits = skip_files = None
+
+    def num(value):
+        return "" if value is None else str(value)
+
+    lines = (("WIDER_START", start), ("WIDER_LABEL", label),
+             ("WIDER_FILES", num(files)),
+             ("SAVED_PRESENT", "1" if present else "0"),
+             ("SAVED_ON_BRANCH", "1" if on_branch else "0"),
+             ("SKIP_COMMITS", num(commits)), ("SKIP_FILES", num(skip_files)))
+    return EXIT_OK, "".join("%s=%s\n" % kv for kv in lines), ""
+
+
+_LABEL_TEXT = {"branch-point": "the branch point with the main branch",
+               "phase-start": "the phase's first commit"}
+
+
+def _reason(basis, label):
+    """The parenthesised reason for a pass >= 2 range, by basis."""
+    if basis == "trusted":
+        return "since your last review"
+    if basis == "confirmed":
+        return "saved starting point confirmed by you"
+    chose = "saved starting point unconfirmed; you chose " + _LABEL_TEXT[label]
+    return "widened: " + chose if basis == "widened" else chose
+
+
+def _range_end(root, end):
+    """A range end resolved to a commit id, or None. An empty end is HEAD;
+    an end that starts with `-` is never passed to git as a revision."""
+    end = end or "HEAD"
+    if end.startswith("-"):
+        return None
+    out = _git(root, ["rev-parse", "--verify", "--quiet", "--end-of-options",
+                      end + "^{commit}"])
+    sha = os.fsdecode(out).strip() if out is not None else ""
+    return sha if carry_state._commit_sha(sha) else None
+
+
+def _range_ends(root, range_text):
+    """(start, end) commit ids of an `a..b` or `a...b` range, or None."""
+    if not isinstance(range_text, str) or ".." not in range_text:
+        return None
+    sep = "..." if "..." in range_text else ".."
+    first, last = range_text.split(sep, 1)
+    a, b = _range_end(root, first), _range_end(root, last)
+    return (a, b) if a and b else None
+
+
+def _positive(text):
+    return (isinstance(text, str) and text.isdigit() and text.isascii()
+            and str(int(text)) == text and int(text) > 0)
 
 
 def range_line(root, mode, pass_number, basis, base, wider_label,
                range_text, form):
-    """-> (code, stdout_text, stderr_text)."""
-    # Not implemented yet: refuses every call.
-    return EXIT_REFUSED, "", REASON_ARGS
+    """-> (code, stdout_text, stderr_text): the effective-range line (see the
+    module docstring). Only fixed fragments, short commit ids and the pass
+    number are printed; range text and file names never are."""
+    form = "report" if form is None else form
+    base = "" if base is None else base
+    if (mode not in MODES or not _positive(pass_number)
+            or form not in ("report", "stop")
+            or (basis is not None and basis not in BASES)
+            or (wider_label is not None
+                and wider_label not in _LABEL_TEXT)
+            or (base and not carry_state._commit_sha(base))):
+        return EXIT_REFUSED, "", REASON_ARGS
+    resumed = mode in ("default", "gsd") and basis not in (None,
+                                                           "first-pass")
+    if mode in ("default", "gsd"):
+        if basis is None or (resumed and not base):
+            return EXIT_REFUSED, "", REASON_ARGS
+        if basis in ("widened", "chosen") and wider_label is None:
+            return EXIT_REFUSED, "", REASON_ARGS
+    if form == "stop" and not resumed:
+        return EXIT_REFUSED, "", REASON_ARGS
+    n = int(pass_number)
+    if mode == "pr":
+        return (EXIT_OK, "RANGE_LINE=Reviewed: the whole pull request "
+                "(pass %d, every change in it)\n" % n, "")
+    if mode == "range":
+        ends = _range_ends(root, range_text)
+        if ends is None:
+            return (EXIT_OK, "RANGE_LINE=Reviewed: the range you gave "
+                    "(pass %d)\n" % n, "")
+        return (EXIT_OK, "RANGE_LINE=Reviewed: %s..%s (pass %d, the range "
+                "you gave)\n" % (ends[0][:SHORT], ends[1][:SHORT], n), "")
+    head = _head(root)
+    if head is None:
+        if form == "stop":
+            return (EXIT_OK, "STOP_LINE=No new changes since pass %d (the "
+                    "compared range could not be read).\n" % (n - 1), "")
+        return (EXIT_OK, "RANGE_LINE=Reviewed: range could not be read "
+                "(pass %d)\n" % n, "")
+    h7 = head[:SHORT]
+    if mode == "all":
+        return (EXIT_OK, "RANGE_LINE=Reviewed: all tracked files at %s "
+                "(--all)\n" % h7, "")
+    if resumed:
+        compared = "%s..%s + uncommitted changes" % (base[:SHORT], h7)
+        reason = _reason(basis, wider_label)
+        if form == "stop":
+            tail = "" if basis == "trusted" else "; " + reason
+            return (EXIT_OK, "STOP_LINE=No new changes since pass %d "
+                    "(compared %s%s).\n" % (n - 1, compared, tail), "")
+        line = "Reviewed: %s (pass %d, %s)" % (compared, n, reason)
+        diff_base = base
+    elif mode == "gsd" and base:
+        line = ("Reviewed: %s..%s + uncommitted changes (pass %d, from the "
+                "phase's first commit)" % (base[:SHORT], h7, n))
+        diff_base = base
+    elif mode == "gsd":
+        line = ("Reviewed: uncommitted changes on %s (pass %d, the phase has "
+                "no commits yet)" % (h7, n))
+        diff_base = head
+    else:
+        line = "Reviewed: uncommitted changes on %s (pass %d)" % (h7, n)
+        diff_base = head
+    return (EXIT_OK, "RANGE_LINE=%s\nDIFF_RANGE=%s..%s\n"
+            % (line, diff_base, head), "")
 
 
 def _parse(argv):
