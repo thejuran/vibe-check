@@ -419,7 +419,8 @@ HELPER_IMPORTS = {"carry_state", "hashlib", "json", "os", "subprocess", "sys",
                   "tempfile"}
 
 # Mutant anchors: each source line occurs exactly once in scope_trust.py.
-MUTANT_RECORD_OLD = "written = write_record(record_path(root, state_path), sha)"
+MUTANT_RECORD_OLD = ("written = write_record(record_path(root, state_path), "
+                     "sha)")
 MUTANT_RECORD_NEW = "written = False"
 MUTANT_COMPARE_OLD = "if recorded == saved:"
 MUTANT_COMPARE_TRUE = "if True:"
@@ -602,7 +603,8 @@ def _imported(tree):
 def import_problems(source):
     tree = ast.parse(source)
     got = _imported(tree)
-    problems = ["unexpected import %s" % n for n in sorted(got - HELPER_IMPORTS)]
+    problems = ["unexpected import %s" % n
+                for n in sorted(got - HELPER_IMPORTS)]
     problems += ["missing import %s" % n for n in sorted(HELPER_IMPORTS - got)]
     for node in ast.walk(tree):
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
@@ -978,7 +980,8 @@ class NoRecord(unittest.TestCase):
                                              "head_sha": fx.saved})),
                 ("version string", json.dumps({"v": "1",
                                                "head_sha": fx.saved})),
-                ("head_sha not hex", json.dumps({"v": 1, "head_sha": "HEAD"})),
+                ("head_sha not hex", json.dumps({"v": 1,
+                                                 "head_sha": "HEAD"})),
                 ("head_sha uppercase", json.dumps(
                     {"v": 1, "head_sha": fx.saved.upper()})))
         for name, data in rows:

@@ -5,8 +5,8 @@ since the last pass's `head_sha`, read from the state file under
 `.turingmind/state/format-53/`. That file lives inside the reviewed repo and
 can be committed, so the repository itself chose where the review resumed: a
 crafted but valid commit id (current HEAD, say) emptied the incremental diff
-and hid a committed change, and HEAD also passes `merge-base --is-ancestor`,
-so ancestry is no answer. The answer is a private copy of the reviewed commit
+and hid a committed change, and HEAD also passes git's merge-base ancestor
+test, so ancestry is no answer. The answer is a private copy of the reviewed commit
 under the repository's git directory (`git rev-parse --git-path
 vibe-check/scope-trust`), which commits, PRs and clones never carry. A saved
 `head_sha` is trusted only when it equals that private copy for the same
@@ -73,8 +73,12 @@ raises on bad input; the only write is the private copy.
 I/O: stdlib imports exactly {hashlib, json, os, subprocess, sys, tempfile} plus the sibling carry_state
 """
 
+import hashlib
+import json
 import os
+import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -97,6 +101,8 @@ MAIN_REFS = ("refs/heads/main", "refs/heads/master",
 REASON_ARGS = "refused: scope_trust arguments\n"
 REASON_CHANGED = "refused: saved starting point changed or is not available\n"
 REASON_NO_WIDER = "refused: no wider starting point\n"
+NOTE_NOT_WRITTEN = ("note: starting point not remembered (private copy could "
+                    "not be written)\n")
 
 _OPTIONS = {
     "check": ("--root", "--state"),
@@ -140,29 +146,150 @@ def read_state(state_path):
     return state, None
 
 
+def _git(root, args):
+    """stdout bytes of `git <args>` run in `root`, or None when git cannot
+    run, times out or exits non-zero. Never raises."""
+    try:
+        proc = subprocess.run(
+            ["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
+             *args],
+            cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, timeout=GIT_TIMEOUT)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def record_path(root, state_path):
+    """The private copy for `state_path` in the worktree at `root`, or None.
+
+    The store is `git rev-parse --git-path vibe-check/scope-trust`: inside
+    the main worktree's `.git`, or `.git/worktrees/<name>` for a linked
+    worktree. The file name is the sha256 of the --state argument exactly as
+    given, so the path itself is never stored and any bytes are safe."""
+    out = _git(root, ["rev-parse", "--git-path", STORE_NAME])
+    if out is None:
+        return None
+    store = os.fsdecode(out.rstrip(b"\n"))
+    if not store:
+        return None
+    try:
+        name = hashlib.sha256(os.fsencode(state_path)).hexdigest() + ".json"
+    except (TypeError, ValueError):
+        return None
+    return os.path.join(root, store, name)
+
+
+def read_record(path):
+    """The commit id in the private copy at `path`, or None when there is no
+    usable copy (absent, unreadable, not JSON, wrong shape or version, or a
+    head_sha that is not a full commit id)."""
+    if path is None:
+        return None
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+        rec = json.loads(data.decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+        return None
+    if not isinstance(rec, dict):
+        return None
+    version = rec.get("v")
+    if type(version) is not int or version != RECORD_VERSION:
+        return None
+    sha = rec.get("head_sha")
+    return sha if carry_state._commit_sha(sha) else None
+
+
+def write_record(path, sha):
+    """Atomically write the private copy holding `sha` -> True, or False when
+    it could not be written. The only function in this helper that writes a
+    file: a temp file in the store directory, fsync, then os.replace."""
+    if path is None or not carry_state._commit_sha(sha):
+        return False
+    store = os.path.dirname(path)
+    tmp = None
+    try:
+        os.makedirs(store, mode=0o700, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=store, prefix=".tmp-")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"v": RECORD_VERSION, "head_sha": sha}))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+        tmp = None
+        return True
+    except (OSError, ValueError):
+        return False
+    finally:
+        if tmp is not None:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
 def check(root, state_path):
     """-> (code, stdout_text, stderr_text). See the module docstring."""
     state, reason = read_state(state_path)
     if reason is not None:
         return EXIT_REFUSED, "", reason
-    sha = carry_state.last_head_sha(state)
-    if sha is None:
+    saved = carry_state.last_head_sha(state)
+    if saved is None:
         return EXIT_REFUSED, "", carry_state.REASON_HEAD_SHA
-    # Answers as 2.15.0 does for now: the saved head_sha is not yet compared
-    # with a private copy, so every valid id is reported trusted.
-    return EXIT_OK, "LAST_REVIEWED_SHA=%s\nSCOPE_BASIS=trusted\n" % sha, ""
+    recorded = read_record(record_path(root, state_path))
+    # Trust is string equality with this machine's private copy and nothing
+    # else: no ancestry or reachability test takes part (HEAD itself passes
+    # git's merge-base ancestor test), and an absent store is never a reason to
+    # trust (a fresh clone carrying a planted state has no store either).
+    if recorded == saved:
+        return (EXIT_OK,
+                "LAST_REVIEWED_SHA=%s\nSCOPE_BASIS=trusted\n" % saved, "")
+    status = "mismatch" if recorded is not None else "no-record"
+    return (EXIT_UNCONFIRMED,
+            "SAVED_SHA=%s\nSCOPE_STATUS=%s\n" % (saved, status), "")
 
 
 def record(root, state_path):
-    """-> (code, stdout_text, stderr_text)."""
-    # Not implemented yet: refuses every call.
-    return EXIT_REFUSED, "", REASON_ARGS
+    """-> (code, stdout_text, stderr_text). Advisory: always exit 0.
+
+    The sha recorded is the state file's own last head_sha (the value the
+    next check reads), never a fresh HEAD."""
+    state, reason = read_state(state_path)
+    sha = carry_state.last_head_sha(state) if reason is None else None
+    written = False
+    if sha is not None:
+        written = write_record(record_path(root, state_path), sha)
+    if written:
+        return EXIT_OK, "SCOPE_RECORD=written\n", ""
+    return EXIT_OK, "SCOPE_RECORD=not-written\n", NOTE_NOT_WRITTEN
 
 
 def confirm(root, state_path, choice, saved, mode, phase_start):
-    """-> (code, stdout_text, stderr_text)."""
-    # Not implemented yet: refuses every call.
-    return EXIT_REFUSED, "", REASON_ARGS
+    """-> (code, stdout_text, stderr_text).
+
+    choice "saved": the owner chose to resume from the saved commit. It must
+    still be the state's last head_sha (the value the owner was shown) and a
+    commit present here; the private copy is then written so later passes
+    on this machine resume without asking."""
+    if (choice != "saved" or mode not in ("default", "gsd")
+            or state_path is None or saved is None):
+        return EXIT_REFUSED, "", REASON_ARGS
+    if not carry_state._commit_sha(saved):
+        return EXIT_REFUSED, "", REASON_CHANGED
+    state, reason = read_state(state_path)
+    if reason is not None:
+        return EXIT_REFUSED, "", REASON_CHANGED
+    current = carry_state.last_head_sha(state)
+    if current != saved:
+        return EXIT_REFUSED, "", REASON_CHANGED
+    if _git(root, ["cat-file", "-e", saved + "^{commit}"]) is None:
+        return EXIT_REFUSED, "", REASON_CHANGED
+    written = write_record(record_path(root, state_path), saved)
+    out = "LAST_REVIEWED_SHA=%s\nSCOPE_BASIS=confirmed\n" % saved
+    return EXIT_OK, out, ("" if written else NOTE_NOT_WRITTEN)
 
 
 def wider(root, mode, phase_start, saved):
