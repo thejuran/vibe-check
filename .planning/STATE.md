@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
-status: "Phase 67 planned — 7 plans ready to execute"
-last_updated: "2026-11-20T04:17:25.000Z"
-stopped_at: "Phase 67 planned; next /bm:execute-phase 67"
-last_activity: 2026-11-19 — Phase 67 planned (7 plans, 7 waves; plan-check 3 iterations + 2 orchestrator edits)
+status: ready_to_plan
+last_updated: 2026-11-29T19:31:55.337Z
+last_activity: "2026-11-29 -- Phase 67 complete (owner-approved; offline 12/12, full suite 4993 passed/3 skipped on 5b875d22; 3 live checks in 67-HUMAN-UAT.md owned by Phase 71; backlog 999.48 -> Phase 68, 999.49 carried); next: discuss Phase 68"
 progress:
   total_phases: 6
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 19
-  completed_plans: 12
-  percent: 17
+  completed_plans: 19
+  percent: 33
+stopped_at: Phase 67 complete (7/7) — ready to discuss Phase 68
 ---
 
 # Project State
@@ -21,19 +21,19 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-16)
 
 **Core value:** Catch real defects in a developer's changes before they ship — with high coverage and low noise — so a reviewer who can't manually audit the code can trust the agent's output as their safety net.
-**Current focus:** Phase 67 — trusted incremental scope
+**Current focus:** Phase 68 — unambiguous phase and scope binding
 
 ## Current Position
 
-Phase: 67
-Plan: 0 of 7 (67-01 … 67-07, sequential waves 1–7)
-Status: Ready to execute
-Last activity: 2026-11-19 — Phase 67 planned
+Phase: 68
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-29
 
 ## Operator Next Steps
 
 - Phase 66 merged to `main` via PR #13 (squash `a2f86b7`, CI green; includes the Linux non-UTF-8 folder fix `07df668d`); branch deleted. Phase 67 branch `feat/v2.16-phase-67` cut from `main`
-- Phase 67 planned: 7 plans in .planning/phases/67-trusted-incremental-scope/ (owner decisions D-11 non-interactive stop, D-12 PR/range never narrowed, D-13 GSD no-phase-start → branch point). Next: `/bm:execute-phase 67`
+- Phase 67 planned: 7 plans in .planning/phases/67-trusted-incremental-scope/ (owner decisions D-11 non-interactive stop, D-12 PR/range never narrowed, D-13 GSD no-phase-start → branch point). 67-01..67-04 executed (scope_trust check/record/confirm saved+wider, wider, range-line implemented; a GSD phase start equal to HEAD is no wider start; range-line stop form only for a resumed default/GSD pass; 45-persist.md now runs the advisory record fence and 00-contract.md + both spines name the scope-trust record). 67-05 executed: Phase 0.5 binds through scope_trust.py check; an unconfirmed saved start asks once (wider / saved / stop) or stops when non-interactive; PR and range never narrowed; step-4 stop names the compared range. 67-06 executed: every report (all routes, pass 1, zero findings) shows the helper's `Reviewed:` line under the Summary; the persisted diff_range holds the effective range (no schema change); README explains the resume question. 67-07 executed: offline phase gate PASSED on 16fc0472 (67-REPLAY.md: replay 170/0, Finalize differential unchanged, bind differential only the 3 listed cases, changed-file set exact, no unexplained difference). Code review: CR-01/WR-01/IN-03 fixed (263a42ab..5b875d22); full suite 4993 passed, 3 skipped. Verification human_needed 12/12 offline; owner approved 2026-11-29 with the 3 live checks moved to Phase 71 (67-HUMAN-UAT.md). SCOPE-01/02 complete. Backlog 999.48 (range allowlist) folded into Phase 68; 999.49 carried. Next: push branch + PR #14 (CI Linux run confirms the skip set), then /bm:discuss-phase 68
 - Live check of the D-04 prompt / D-11 stop recorded as pending (needs a separately approved bounded proposal; Phase 71)
 - Fully relaunch Claude Code so the installed 2.15.0 plugin loads, then confirm installed_plugins.json shows 2.15.0 at origin/main (runbook step 9)
 - Paid checks and portal submission require separate approval
@@ -92,6 +92,10 @@ Carried from earlier:
 - [v2.12 archived roadmap](milestones/v2.12-ROADMAP.md): shipped scope and incomplete measurement.
 
 ## Session Continuity
+
+2026-11-20: 67-06 complete (3df8b497, cac3ebfb, ebac01d0, 16fc0472). 40-render.md runs `scope_trust.py range-line` once per report (route table: PR/range/--all pass no basis or base) and renders the RANGE_LINE= literal as inert text under the Summary and in the zero-findings block; output-format.md carries {{range_line}} under both Summary lines; 45-persist.md diff_range row (DIFF_RANGE= literal / range text / pr:<ref> / --all; schema unchanged); README resume note. Full suite 4977 passed, 3 skipped. Next: 67-07.
+
+2026-11-20: 67-04 complete (fa71685d, 082439ee). 45-persist.md runs `scope_trust.py record` after the state write (advisory: SCOPE_RECORD=not-written never fails a pass); 00-contract.md keeps the WRITE-only-to-.turingmind rule and adds one bullet naming `<git dir>/vibe-check/scope-trust/` (written only by scope_trust.py, never a ref/object/index entry/config); both spines carry the identical amended write line. The chain harness (_Chain.persist, _CommittedChain.save) runs the record fence from the prose. New test_scope_trust_prose.py (locks + mutants; bind() seam for 67-05). Full suite 4933 passed, 3 skipped. Next: 67-05.
 
 2026-11-16: v2.16 roadmap written: Phase 66 Close out freshness (FRESH-01..03; 999.40, 999.44), Phase 67 Trusted incremental scope (SCOPE-01..02; 999.27), Phase 68 Unambiguous phase and scope binding (BIND-01..03; 999.39 SA-01/WR-01, 999.45), Phase 69 Safe helper invocation (HELP-01..02; 999.43), Phase 70 Submission packaging and truthful claims (PKG-01..05; 999.41), Phase 71 Release gate — publication readiness (GATE-07..09). 18/18 mapped. Planning files only; no code changed; portal submission not part of any phase. Awaiting owner approval; uncommitted.
 
