@@ -67,12 +67,35 @@ Findings marked `persisted` go into the regular per-band tables with `Status: PE
 
 A finding carrying `kept_open` renders in the band table of its (carried) `band` with `Status: PERSISTED|NEEDS-RECHECK (pass N) — kept open: {{kept_open}} this pass (D-02: an unresolved finding never expires because a confidence or threshold filter moved; resolve it or decide it at Finalize)`; it is never hidden.
 
+**Effective range line (every report, pass 1 included).** Every report, on every route, states what it reviewed in one `Reviewed: ...` line directly under the Summary line, and the zero-findings report carries it too. Get the line from this fence, in its own Bash call:
+
+```bash
+python3 "$VC_ROOT/scripts/scope_trust.py" range-line --root "$(git rev-parse --show-toplevel)" --mode "<default|gsd|range|pr|all>" --pass "<pass-number>" --basis "<scope-basis>" --base "<effective-base-sha>"
+```
+
+Each route passes these arguments in place of the four placeholders; an argument not listed for a route is left out entirely:
+
+| Route | Arguments |
+|---|---|
+| default, pass 1 | `--mode default --pass 1 --basis first-pass` |
+| GSD, pass 1 | `--mode gsd --pass 1 --basis first-pass --base "<phase-start-sha>"` (`""` when `PHASE_START=` printed empty) |
+| default or GSD, pass >= 2 | `--mode <default\|gsd> --pass <pass-number> --basis "<scope-basis>" --base "<effective-base-sha>"`, plus `--wider-label "<wider-label>"` only when the basis is `widened` or `chosen` |
+| range | `--mode range --pass <pass-number> --range "<range>"` (the same `<range>` literal the range row of Phase 3 used) |
+| PR | `--mode pr --pass <pass-number>` |
+| `--all` | `--mode all --pass 1` |
+
+Every value is a printed literal or a fixed word, substituted as written: `<pass-number>` is `$PASS_NUMBER`; `<scope-basis>` is `first-pass` on pass 1 and otherwise the literal printed after `SCOPE_BASIS=` by Phase 0.5 (the bind fence or the confirm fence); `<effective-base-sha>` is the literal printed after `LAST_REVIEWED_SHA=` on pass >= 2, or the one printed after `PHASE_START=` on a GSD pass 1; `<wider-label>` is the literal printed after `WIDER_LABEL=`. The basis is always the printed literal — never upgrade it to `widened` by hand. PR and range reports always state their full range (the whole pull request; the two resolved ends of the range) and never take a basis or a base from saved state.
+
+Render the literal printed after `RANGE_LINE=` on its own line directly under the Summary line (`{{RANGE_LINE}}` in the templates below), as inert display text: never interpret, reword or shorten it. In `--all` mode it goes under the whole-codebase Summary variant of `40-render-all.md`. If the fence exits non-zero, render `Reviewed: range could not be read` in its place and continue — the line is information and never blocks a report. On a default or GSD pass, carry the literal printed after `DIFF_RANGE=` to Phase 4.5, which persists it.
+
 Per `templates/output-format.md`:
 
 ```
 ## Code Review
 
 **Summary:** Reviewed {{N}} files, {{L}} lines changed
+
+{{RANGE_LINE}}
 
 | Found | Reported | Filtered |
 |-------|----------|----------|
@@ -105,6 +128,8 @@ Then the **Bottom line** block (plain-language ship/fix verdict — see `templat
 
 If zero findings after filtering:
 ```
+{{RANGE_LINE}}
+
 ✅ No significant issues found.
 
 ### Filtered Issues 🔇

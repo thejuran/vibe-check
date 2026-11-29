@@ -15,8 +15,8 @@ Requirements for this milestone. Each maps to one roadmap phase. Baseline: plugi
 
 ### Trusted incremental scope (SCOPE) — 999.27
 
-- [ ] **SCOPE-01**: Repository-controlled state cannot silently choose a narrower review base: a crafted valid commit ID in saved state, including the current HEAD, cannot hide a committed change from an incremental review. An ancestor check alone is insufficient; existing command-injection refusal is preserved.
-- [ ] **SCOPE-02**: The user sees the effective review range for an incremental review, and a legitimate incremental resume still reviews only the new changes.
+- [x] **SCOPE-01**: Repository-controlled state cannot silently choose a narrower review base: a crafted valid commit ID in saved state, including the current HEAD, cannot hide a committed change from an incremental review. An ancestor check alone is insufficient; existing command-injection refusal is preserved.
+- [x] **SCOPE-02**: The user sees the effective review range for an incremental review, and a legitimate incremental resume still reviews only the new changes.
 
 ### Phase and scope binding (BIND) — 999.39 SA-01/WR-01, 999.45
 
@@ -80,8 +80,8 @@ Which phases cover which requirements. Updated during roadmap creation (2026-11-
 | FRESH-01 | Phase 66 | Complete |
 | FRESH-02 | Phase 66 | Complete |
 | FRESH-03 | Phase 66 | Complete |
-| SCOPE-01 | Phase 67 | Pending |
-| SCOPE-02 | Phase 67 | Pending |
+| SCOPE-01 | Phase 67 | Complete |
+| SCOPE-02 | Phase 67 | Complete |
 | BIND-01 | Phase 68 | Pending |
 | BIND-02 | Phase 68 | Pending |
 | BIND-03 | Phase 68 | Pending |

@@ -13,6 +13,8 @@ Use this template for presenting review results. Always show what was filtered t
 
 **Summary:** Reviewed {{file_count}} files, {{line_count}} lines changed
 
+{{range_line}}
+
 | Found | Reported | Filtered |
 |-------|----------|----------|
 | {{total_issues}} | {{reported_issues}} | {{filtered_issues}} |
@@ -186,6 +188,8 @@ Assert-by-reading: Y is present, at `low` band, OUTSIDE the Suppression section;
 ## {{review_type}} Review
 
 **Summary:** Reviewed {{file_count}} files, {{line_count}} lines changed
+
+{{range_line}}
 
 ✅ **No significant issues found. Code looks good for commit.**
 
