@@ -150,7 +150,42 @@ Plans:
   2. Unique phases still resolve in both supported layouts (fixtures for each), and the `05-state.md` state-isolation sentence claims only what the check enforces.
   3. Narrowed `--all` (narrow-A vs narrow-B vs whole tree), colliding branch names (`feat/a` vs `feat-a`) and distinct PR/range identities each have a recorded outcome through resume and Close out: existing protection proven by a journey fixture, a concrete wrong-target failure repaired, or a conservative refusal. No general state-format migration; existing state and archives are preserved.
 
-**Plans**: TBD
+**Plans:** 10 plans
+
+Plans:
+**Wave 1**
+
+- [ ] 68-01-PLAN.md — TDD: 999.39 reproduction on literal 2.15.0 (d5acc19) + scope_bind.py contract + phase lookup that refuses duplicates, ambiguous prefixes and container names
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 68-02-PLAN.md — Lookup fence calls the helper; both-layout fixtures; differential vs literal 2.15.0; state-isolation wording corrected (WR-01)
+- [ ] 68-03-PLAN.md — TDD: range-text allowlist (999.48) and PR-reference allowlist in the helper
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 68-04-PLAN.md — Typed arguments reach Phase 0 and Phase 0.6 only through a quoted here-document (two-sided test vs 2.15.0)
+- [ ] 68-05-PLAN.md — TDD: saved-progress owner (schema key, superseded archive name, owner check and single-writer stamp)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 68-06-PLAN.md — Range and PR reference checked once before any command, reused as printed literals at every site
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 68-07-PLAN.md — Narrowed `--all` binds the printed narrow literal for its selection and its state key
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [ ] 68-08-PLAN.md — Phase 0.5 checks the saved-progress owner, Phase 4.5 records it, Close out stops before Finalize on a different owner
+
+**Wave 7** *(blocked on Wave 6 completion)*
+
+- [ ] 68-09-PLAN.md — Journeys: range identity, narrowed `--all`, saved progress without an owner; every refusal clears by its named commands; state keys unchanged vs 2.15.0
+
+**Wave 8** *(blocked on Wave 7 completion)*
+
+- [ ] 68-10-PLAN.md — README changes and upgrade note; gate: full suite, stdlib, replay vs 2.15.0, intended-difference record (68-REPLAY.md), validation and backlog records
 
 ### Phase 69: Safe helper invocation
 
