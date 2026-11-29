@@ -27,6 +27,7 @@ phase lookup (`find .planning/phases .planning/milestones -maxdepth 2
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,7 @@ SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS_DIR)
 
 import gitfixture  # noqa: E402  (shared temp-repo helper)
+import scope_bind  # noqa: E402  (the refusal messages, never re-typed)
 import test_cross_call_vars as tccv  # noqa: E402  (fence extraction)
 import test_pasted_name_guard as tpng  # noqa: E402  (bash runner, markers)
 import test_scope_bind as tsb  # noqa: E402  (layout table)
@@ -221,6 +223,404 @@ class Repro999_39(unittest.TestCase):
                 repo, _result = self.old_lookup("flat", payload)
                 self.assertEqual(tpng.markers(repo),
                                  [os.path.join(repo, tpng.MARKER)])
+
+
+# --------------------------------------------------------------------------- #
+# The candidate lookup fence (00-scope.md mode 4) run as extracted.
+# --------------------------------------------------------------------------- #
+LOOKUP_NEEDLE = 'scope_bind.py" phase'
+SCOPE_REL = tccv.SCOPE_REL
+STATE_REL = tccv.STATE_REL
+STATE_KEY_NEEDLE = "the phase id is empty"
+PHASES_DIR = os.path.join(tccv.PLUGIN_ROOT, "phases")
+HEREDOC_OPENER = "<<'VC_TYPED_"
+ZSH = "/bin/zsh"
+
+# Extra layouts for the differential: names the 2.15.0 lookup resolves and
+# the candidate must resolve the same way.
+EXTRA_LAYOUTS = {
+    "space": ("phases/02-my phase",),
+    "punctuation": ("milestones/v1.2_(a)-phases/02-x+y,z",),
+}
+
+
+def layout_dirs(case_name):
+    return EXTRA_LAYOUTS.get(case_name) or LAYOUTS[case_name]
+
+
+def lookup_fence_text():
+    """The live lookup fence, exactly as extracted."""
+    return tccv.fence_holding(SCOPE_REL, LOOKUP_NEEDLE)
+
+
+def new_lookup(arg):
+    """The live lookup fence with `<arg>` replaced by the typed id."""
+    return tccv.substitute(lookup_fence_text(), [(OLD_ARG, arg)])
+
+
+def old_lookup(root, arg):
+    """The literal 2.15.0 lookup fence with `<arg>` replaced."""
+    return tccv.substitute(
+        old_fence(root, "phases/review/00-scope.md", OLD_LOOKUP_NEEDLE),
+        [(OLD_ARG, arg)])
+
+
+def run_shell(shell, script, cwd):
+    """`script` on stdin of `shell` with the same environment as
+    test_pasted_name_guard.run_bash (zsh with -f, so no startup file runs)
+    -> (rc, stdout, stderr)."""
+    tmpdir = tempfile.mkdtemp(dir=os.path.dirname(os.path.dirname(cwd)))
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+           "VC_ROOT": tccv.PLUGIN_ROOT, "TMPDIR": tmpdir,
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    argv = [shell, "-f", "-s"] if shell == ZSH else [shell, "-s"]
+    proc = subprocess.run(argv, input=(script + "\n").encode(), cwd=cwd,
+                          env=env, capture_output=True, timeout=CALL_TIMEOUT)
+    return (proc.returncode, proc.stdout.decode("utf-8", "replace"),
+            proc.stderr.decode("utf-8", "replace"))
+
+
+def phases_texts():
+    """{path relative to the plugin root: text} for every `*.md` under
+    phases/."""
+    texts = {}
+    for dirpath, _dirs, files in os.walk(PHASES_DIR):
+        for name in sorted(files):
+            if name.endswith(".md"):
+                path = os.path.join(dirpath, name)
+                with open(path, encoding="utf-8") as fh:
+                    texts[os.path.relpath(path, tccv.PLUGIN_ROOT)] = fh.read()
+    return texts
+
+
+def heredoc_column_problems(texts):
+    """Every `<<'VC_TYPED_...'` here-document under phases/ must be closed
+    where the shell sees it: the line after the opener and the terminator
+    start at column 0 (inside an indented list-item fence too). [] when
+    every one holds."""
+    problems = []
+    openers = 0
+    for rel in sorted(texts):
+        lines = texts[rel].split("\n")
+        for i, line in enumerate(lines):
+            at = line.find(HEREDOC_OPENER)
+            if at < 0:
+                continue
+            openers += 1
+            start = at + len("<<'")
+            end = line.find("'", start)
+            if end < 0:
+                problems.append("%s:%d: unterminated delimiter quote"
+                                % (rel, i + 1))
+                continue
+            delim = line[start:end]
+            later = lines[i + 1:]
+            if later and later[0][:1] in (" ", "\t"):
+                problems.append("%s:%d: the line after the opener is "
+                                "indented" % (rel, i + 2))
+            if delim not in later:
+                problems.append("%s:%d: no line equals the terminator %s"
+                                % (rel, i + 1, delim))
+            for j, other in enumerate(later):
+                if other.strip() == delim and other != delim:
+                    problems.append("%s:%d: terminator %s has leading or "
+                                    "trailing whitespace"
+                                    % (rel, i + j + 2, delim))
+    if not openers:
+        problems.append("no VC_TYPED_ here-document found (lock is vacuous)")
+    return problems
+
+
+# (relative prose path, the literal its fence prints) for every fence whose
+# prose must say STOP when the fence prints nothing.
+SILENT_FENCE_SITES = [
+    (SCOPE_REL, "PHASE_DIR="),
+]
+
+
+def _sentences(text):
+    return re.split(r"(?<=[.!?])\s+", text)
+
+
+def silent_fence_problems(texts, sites=SILENT_FENCE_SITES):
+    """One problem per site whose file holds no sentence with both
+    "neither a `<literal>` line nor" and "STOP"."""
+    problems = []
+    for rel, literal in sites:
+        text = texts.get(rel)
+        if text is None:
+            problems.append("%s: file not found" % rel)
+            continue
+        phrase = "neither a `%s` line nor" % literal
+        if not any(phrase in s and "STOP" in s for s in _sentences(text)):
+            problems.append("%s: no STOP sentence for a fence printing "
+                            "neither a `%s` line nor a halt" % (rel, literal))
+    return problems
+
+
+def lookup_state_path_problems(fence_text):
+    """The lookup fence reads no review state: it names neither the state
+    folder nor STATE_FILE."""
+    if not fence_text:
+        return ["lookup fence not found (lock is vacuous)"]
+    return ["lookup fence names %s" % word
+            for word in (".turingmind", "STATE_FILE") if word in fence_text]
+
+
+WR01_OLD = "so two GSD phases never share one state file"
+WR01_NEW = "refused at lookup"
+README_OLD = "let two GSD phases share one saved-progress file"
+
+
+def wr01_problems(state_text, readme_text):
+    problems = []
+    if WR01_OLD in state_text:
+        problems.append("05-state.md still claims %r" % WR01_OLD)
+    if WR01_NEW not in state_text:
+        problems.append("05-state.md lacks %r" % WR01_NEW)
+    if README_OLD in readme_text:
+        problems.append("README.md still holds %r" % README_OLD)
+    return problems
+
+
+def _read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def state_key_fence(phase_id):
+    """The live 05-state.md GSD key fence with the printed id pasted in."""
+    return tccv.substitute(tccv.fence_holding(STATE_REL, STATE_KEY_NEEDLE),
+                           [("${PHASE_ID}", phase_id)])
+
+
+class LookupFence(unittest.TestCase):
+    """The candidate lookup fence refuses before printing anything, lists
+    every candidate, and resolves unique phases in both layouts."""
+
+    def run_new(self, case_name, arg, repo=None):
+        repo = repo or planning_layout(self, layout_dirs(case_name))
+        return repo, tpng.run_bash(new_lookup(arg), repo)
+
+    def assert_refused(self, result, err):
+        rc, out, stderr = result
+        self.assertEqual(rc, 1, result)
+        self.assertEqual(tpng.printed(out, "PHASE_DIR"), [], out)
+        self.assertEqual(tpng.printed(out, "PHASE_ID"), [], out)
+        self.assertEqual(stderr, err)
+
+    def test_duplicate_exact_fence_refuses_and_lists_both(self):
+        _repo, result = self.run_new("duplicate", "01-setup")
+        self.assert_refused(result, tsb.duplicate_halt(
+            tsb.line(".planning/milestones/v1-phases/01-setup",
+                     "archive v1-phases"),
+            tsb.line(".planning/phases/01-setup", "active")))
+
+    def test_prefix_ambiguous_fence_lists_with_location(self):
+        _repo, result = self.run_new("prefix", "01")
+        self.assert_refused(
+            result,
+            scope_bind.HALT_PREFIX_HEAD
+            + tsb.line(".planning/milestones/v1-phases/01-setup",
+                       "archive v1-phases")
+            + tsb.line(".planning/phases/01-auth", "active")
+            + scope_bind.HALT_PREFIX_TAIL % ("01-auth", "01-setup"))
+        self.assertIn("Retry with the full folder name, for example",
+                      result[2])
+
+    def test_container_ids_fence_refused(self):
+        for case_name, phase_id in tsb.CONTAINER_IDS:
+            with self.subTest(id=phase_id):
+                _repo, result = self.run_new(case_name, phase_id)
+                self.assert_refused(result, scope_bind.HALT_CONTAINER)
+
+    def test_typed_id_payload_runs_nothing(self):
+        ids = (tpng.DOLLAR, tpng.BACKTICK, tpng.QUOTE,
+               "x$(touch %s)" % tpng.MARKER, "a/b", "..")
+        for phase_id in ids:
+            with self.subTest(id=phase_id):
+                repo, result = self.run_new("flat", phase_id)
+                self.assert_refused(result, scope_bind.HALT_PHASE_ID)
+                self.assertEqual(
+                    tpng.markers(os.path.dirname(os.path.dirname(repo))), [])
+
+    def test_heredoc_fence_lines_start_at_column_0(self):
+        self.assertEqual(heredoc_column_problems(phases_texts()), [])
+
+    def test_heredoc_lock_reports_vacuity(self):
+        self.assertEqual(heredoc_column_problems({"x.md": "no fence\n"}),
+                         ["no VC_TYPED_ here-document found (lock is "
+                          "vacuous)"])
+
+    def test_lookup_fence_prose_stops_on_a_silent_fence(self):
+        self.assertEqual(silent_fence_problems(phases_texts()), [])
+
+    def test_before_state_fence_refuses_with_unreadable_state(self):
+        repo = planning_layout(self, LAYOUTS["duplicate"])
+        plain = tpng.run_bash(new_lookup("01-setup"), repo)
+        self.assertEqual(plain[0], 1, plain)
+        state = os.path.join(repo, ".turingmind", "state", "format-53",
+                             "01-setup.json")
+        os.makedirs(os.path.dirname(state))
+        with open(state, "w") as fh:
+            fh.write('{"passes": []}')
+        os.chmod(state, 0)
+        self.addCleanup(os.chmod, state, 0o600)
+        before = os.stat(state)
+        planted = tpng.run_bash(new_lookup("01-setup"), repo)
+        after = os.stat(state)
+        self.assertEqual(planted, plain)
+        self.assertEqual((after.st_size, after.st_mtime_ns, after.st_mode),
+                         (before.st_size, before.st_mtime_ns, before.st_mode))
+
+    def test_before_state_fence_names_no_state_path(self):
+        self.assertEqual(lookup_state_path_problems(lookup_fence_text()), [])
+
+    def test_lookup_state_path_lock_reports_vacuity(self):
+        self.assertEqual(lookup_state_path_problems(""),
+                         ["lookup fence not found (lock is vacuous)"])
+
+    def test_both_layouts_resolve_same_id_and_state_key(self):
+        rows = (("flat", "01-setup", ".planning/phases/01-setup"),
+                ("flat", "01", ".planning/phases/01-setup"),
+                ("flat", "02", ".planning/phases/02-auth"),
+                ("nested", "01-setup",
+                 ".planning/milestones/v1-phases/01-setup"),
+                ("nested", "01", ".planning/milestones/v1-phases/01-setup"),
+                ("nested", "02", ".planning/milestones/v1-phases/02-db"))
+        keys = {}
+        for case_name, arg, want in rows:
+            with self.subTest(layout=case_name, id=arg):
+                repo, (rc, out, err) = self.run_new(case_name, arg)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(tpng.printed(out, "PHASE_DIR"), [want])
+                phase_id = os.path.basename(want)
+                self.assertEqual(tpng.printed(out, "PHASE_ID"), [phase_id])
+                rc, sout, serr = tpng.run_bash(state_key_fence(phase_id), repo)
+                self.assertEqual(rc, 0, serr)
+                files = tpng.printed(sout, "STATE_FILE")
+                self.assertEqual(len(files), 1, sout)
+                keys.setdefault(phase_id, set()).add(files[0])
+        self.assertEqual(keys.get("01-setup"),
+                         {".turingmind/state/format-53/01-setup.json"})
+
+    def test_both_shells_resolve_the_fence_as_extracted(self):
+        repo = planning_layout(self, LAYOUTS["flat"])
+        for shell in (tpng.BASH, ZSH):
+            with self.subTest(shell=shell):
+                rc, out, err = run_shell(shell, new_lookup("01"), repo)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(tpng.printed(out, "PHASE_DIR"),
+                                 [".planning/phases/01-setup"])
+                self.assertEqual(tpng.printed(out, "PHASE_ID"), ["01-setup"])
+
+
+# The differential grid against the literal 2.15.0 lookup fence. Each case
+# is (layout, typed id); a result is (rc, PHASE_DIR values, PHASE_ID
+# values).
+MUST_NOT_DIFFER = (
+    ("flat", "01-setup"), ("flat", "01"), ("flat", "02"),
+    ("nested", "01-setup"), ("nested", "01"), ("nested", "02-db"),
+    ("space", "02"), ("punctuation", "02"),
+)
+# Listed differences: (layout, id) -> what 2.15.0 does. The candidate
+# always stops: rc 1 and no PHASE_DIR= or PHASE_ID= line.
+#   ("picks", n)       rc 0 and n non-empty PHASE_DIR= values
+#   ("resolves", path) rc 0 and PHASE_DIR=<path>
+#   ("empty", None)    rc 0 and one empty PHASE_DIR= value
+LISTED_LOOKUP = {
+    ("duplicate", "01-setup"): ("picks", 1),           # duplicate exact
+    ("two-archives", "01"): ("empty", None),           # duplicate by prefix
+    ("flat", "phases"): ("resolves", ".planning/phases"),
+    ("nested", "milestones"): ("resolves", ".planning/milestones"),
+    ("nested", "v1-phases"): ("resolves", ".planning/milestones/v1-phases"),
+    ("nested", "v1"): ("resolves", ".planning/milestones/v1-phases"),
+    ("prefix", "01"): ("empty", None),                 # ambiguous prefix
+    ("flat", "99"): ("empty", None),                   # no match
+    ("subfolder", "research"):
+        ("resolves", ".planning/phases/01-setup/research"),
+    ("odd-milestone", "03-x"): ("resolves", ".planning/milestones/v2.0/03-x"),
+    ("flat", "a/b"): ("empty", None),                  # invalid id
+}
+LOOKUP_GRID = (
+    ("flat", "01-setup"), ("flat", "01"), ("flat", "02"),
+    ("nested", "01-setup"), ("nested", "01"), ("nested", "02-db"),
+    ("space", "02"), ("punctuation", "02"),
+    ("duplicate", "01-setup"), ("two-archives", "01"),
+    ("flat", "phases"), ("nested", "milestones"), ("nested", "v1-phases"),
+    ("nested", "v1"), ("prefix", "01"), ("flat", "99"),
+    ("subfolder", "research"), ("odd-milestone", "03-x"), ("flat", "a/b"),
+)
+
+
+def _lookup_result(result):
+    rc, out, _err = result
+    return (rc, tpng.printed(out, "PHASE_DIR"), tpng.printed(out, "PHASE_ID"))
+
+
+def _old_matches(kind, arg, got):
+    rc, dirs, _ids = got
+    if rc != 0:
+        return False
+    if kind == "picks":
+        return len(dirs) == arg and all(dirs)
+    if kind == "resolves":
+        return dirs == [arg]
+    return dirs == [""]
+
+
+def lookup_differences(case, old_root):
+    """Every problem with the candidate fence against the literal 2.15.0
+    fence over LOOKUP_GRID: a MUST_NOT_DIFFER case that differs (or does
+    not resolve), or a LISTED case that does not differ the named way.
+    [] when only the listed differences exist."""
+    problems = []
+    for case_name, arg in LOOKUP_GRID:
+        repo = planning_layout(case, layout_dirs(case_name))
+        old = _lookup_result(tpng.run_bash(old_lookup(old_root, arg), repo))
+        new = _lookup_result(tpng.run_bash(new_lookup(arg), repo))
+        label = "%s %r" % (case_name, arg)
+        if (case_name, arg) in LISTED_LOOKUP:
+            kind, want = LISTED_LOOKUP[(case_name, arg)]
+            if not _old_matches(kind, want, old):
+                problems.append("%s: 2.15.0 gave %r, not %s %r"
+                                % (label, old, kind, want))
+            if new != (1, [], []):
+                problems.append("%s: not refused (%r)" % (label, new))
+        elif old != new:
+            problems.append("%s: old %r != new %r" % (label, old, new))
+        elif old[0] != 0 or not all(old[1]) or not old[1]:
+            problems.append("%s: did not resolve (%r)" % (label, old))
+    return problems
+
+
+class OnlyIntendedLookup(unittest.TestCase):
+    """Both directions: every listed case differs the named way; no
+    unlisted case differs."""
+
+    def test_only_intended_lookup_differences_from_2_15_0(self):
+        old_root = materialize_v215_scope(self)
+        self.assertEqual(lookup_differences(self, old_root), [])
+
+    def test_only_intended_lookup_list_is_exhaustive(self):
+        listed = list(LISTED_LOOKUP)
+        both = list(MUST_NOT_DIFFER) + listed
+        self.assertEqual(len(both), len(set(both)))
+        self.assertEqual(sorted(both), sorted(LOOKUP_GRID))
+        self.assertEqual(len(LOOKUP_GRID), len(set(LOOKUP_GRID)))
+        self.assertFalse(set(MUST_NOT_DIFFER) & set(listed))
+        # The live fence is the one the grid runs.
+        self.assertIn(LOOKUP_NEEDLE, lookup_fence_text())
+
+
+class Wr01Lock(unittest.TestCase):
+    """05-state.md and README.md claim only what the checks enforce."""
+
+    def test_wr01_sentence_claims_only_what_is_enforced(self):
+        self.assertEqual(
+            wr01_problems(tccv.read_rel(STATE_REL),
+                          _read(os.path.join(tccv.REPO_ROOT, "README.md"))),
+            [])
 
 
 if __name__ == "__main__":
