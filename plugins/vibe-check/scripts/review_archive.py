@@ -4,7 +4,10 @@ Rule: archive names are unique, keep the phase, and never overwrite. A second
 close-out on the same day gets a `-N` suffix instead of replacing the first
 archive, for the prior REVIEW.md report (`REVIEW-<phase>-<date>[-N].md`), an
 unstamped report (`REVIEW-unstamped-<date>[-N].md`) and the review state file
-(`<state>.json.archived-<date>[-N]`).
+(`<state>.json.archived-<date>[-N]`). The same no-clobber move also keeps
+a state file set aside because it belongs to a different review
+(`<state>.json.superseded-<date>[-N]`), which is not a close-out and never
+marks the key closed; it is produced only in-process by scope_bind.py.
 
 The move is os.link (which fails when the target exists) followed by
 os.unlink of the source, so an existing archive can never be replaced even if
@@ -56,6 +59,8 @@ UNKNOWN_PHASE = "unknown"
 MAX_ATTEMPTS = 1000
 # Equals ".migrated-" + statepath.FORMAT_SUBDIR (a test pins the two together).
 MIGRATED_SUFFIX = ".migrated-format-53"
+# A state set aside for a different review; never read as a close-out.
+SUPERSEDED_INFIX = ".superseded-"
 
 
 def safe_phase(raw):
@@ -63,6 +68,12 @@ def safe_phase(raw):
     if isinstance(raw, str) and raw and all(c in PHASE_CHARS for c in raw):
         return raw
     return UNKNOWN_PHASE
+
+
+def superseded_base(state_file, date):
+    """The archive base name for a state set aside because it belongs to a
+    different review: `<basename>.superseded-<date>` (archive adds -N)."""
+    return os.path.basename(state_file) + SUPERSEDED_INFIX + date
 
 
 def archive_name(dir_, base, suffix):

@@ -298,6 +298,51 @@ class TestSchemasAreDistinct(unittest.TestCase):
         self.assertIn("recheck_settled", FUTURE["_purpose"])
 
 
+class TestPhase68Target(unittest.TestCase):
+    """v2.16 Phase 68 (D-04): the optional root key `target` names the review
+    that owns the saved progress. A state without it stays valid; nothing is
+    migrated; archive-compat is untouched."""
+
+    TARGET = {"kind": "default", "value": "feat/a"}
+
+    def test_target_root_key_accepted_by_future_schema(self):
+        self.assertEqual(state_shape.check_state(make_state(target=self.TARGET),
+                                                 FUTURE), [])
+        pre68 = dict(FUTURE, root_optional=[
+            k for k in FUTURE["root_optional"] if k != "target"])
+        self.assertIn("unknown root key: target",
+                      state_shape.check_state(make_state(target=self.TARGET), pre68))
+
+    def test_target_absent_still_accepted(self):
+        self.assertEqual(state_shape.check_state(make_state(), FUTURE), [])
+        self.assertNotIn("target", FUTURE["root_required"])
+
+    def test_target_misspelling_and_unknown_root_key_still_refused(self):
+        self.assertIn("unknown root key: targte",
+                      state_shape.check_state(make_state(targte=self.TARGET), FUTURE))
+        self.assertIn("unknown root key: owner",
+                      state_shape.check_state(make_state(owner=self.TARGET), FUTURE))
+
+    def test_phase68_added_lists_exactly_the_new_key(self):
+        self.assertEqual(FUTURE["_rollback"].get("phase68_added"),
+                         {"root": ["target"]})
+        self.assertIn("phase68_added", FUTURE["_rollback"]["procedure"])
+        self.assertIn("target-stamp", FUTURE["_purpose"])
+
+    def test_target_not_added_to_archive_compat(self):
+        self.assertNotIn("target", ARCHIVE.get("root_optional", []))
+
+    def test_archive_compat_schema_unchanged_since_d5acc19(self):
+        rel = "plugins/vibe-check/scripts/fixtures/archive-compat-schema.json"
+        pinned = _git("rev-parse", "d5acc19:" + rel)
+        self.assertEqual(pinned.returncode, 0,
+                         "d5acc19 (the 2.15.0 release) must be in history: %s"
+                         % pinned.stderr)
+        now = _git("hash-object", rel)
+        self.assertEqual(now.returncode, 0, now.stderr)
+        self.assertEqual(now.stdout.strip(), pinned.stdout.strip())
+
+
 class TestCensusAll37(unittest.TestCase):
     """F13 -- every sealed state validates clean under archive-compat."""
 
