@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
 status: executing
-last_updated: "2026-11-29T22:53:45.000Z"
-last_activity: "2026-11-29 -- 68-03 executed (scope_bind.py range and pr allowlists; PR number and same-repository address share one identity; 10 mutants; commits 0286254a, d3617118)"
+last_updated: "2026-11-29T23:10:11.744Z"
+last_activity: "2026-11-29 -- 68-04 executed (typed arguments reach the Phase 0 normalizer and Phase 0.6 flag fence only through a quoted here-document; parity with 2.15.0 on 61 rows x bash/zsh; 4 mutants; commits fbe74e57, c6c8ac39)"
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 29
-  completed_plans: 22
+  completed_plans: 23
   percent: 33
 ---
 
@@ -25,15 +25,15 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 ## Current Position
 
 Phase: 68 (unambiguous-phase-and-scope-binding) — EXECUTING
-Plan: 4 of 10
+Plan: 5 of 10
 Status: Executing Phase 68
-Last activity: 2026-11-29 -- 68-03 executed (scope_bind.py range and pr allowlists; PR number and same-repository address share one identity; 10 mutants; commits 0286254a, d3617118)
+Last activity: 2026-11-29 -- 68-04 executed (typed arguments reach the Phase 0 normalizer and Phase 0.6 flag fence only through a quoted here-document; parity with 2.15.0 on 61 rows x bash/zsh; 4 mutants; commits fbe74e57, c6c8ac39)
 
 ## Operator Next Steps
 
 - Phase 66 merged to `main` via PR #13 (squash `a2f86b7`, CI green; includes the Linux non-UTF-8 folder fix `07df668d`); branch deleted. Phase 67 branch `feat/v2.16-phase-67` cut from `main`
 - Phase 67 planned: 7 plans in .planning/phases/67-trusted-incremental-scope/ (owner decisions D-11 non-interactive stop, D-12 PR/range never narrowed, D-13 GSD no-phase-start → branch point). 67-01..67-04 executed (scope_trust check/record/confirm saved+wider, wider, range-line implemented; a GSD phase start equal to HEAD is no wider start; range-line stop form only for a resumed default/GSD pass; 45-persist.md now runs the advisory record fence and 00-contract.md + both spines name the scope-trust record). 67-05 executed: Phase 0.5 binds through scope_trust.py check; an unconfirmed saved start asks once (wider / saved / stop) or stops when non-interactive; PR and range never narrowed; step-4 stop names the compared range. 67-06 executed: every report (all routes, pass 1, zero findings) shows the helper's `Reviewed:` line under the Summary; the persisted diff_range holds the effective range (no schema change); README explains the resume question. 67-07 executed: offline phase gate PASSED on 16fc0472 (67-REPLAY.md: replay 170/0, Finalize differential unchanged, bind differential only the 3 listed cases, changed-file set exact, no unexplained difference). Code review: CR-01/WR-01/IN-03 fixed (263a42ab..5b875d22); full suite 4993 passed, 3 skipped. Verification human_needed 12/12 offline; owner approved 2026-11-29 with the 3 live checks moved to Phase 71 (67-HUMAN-UAT.md). SCOPE-01/02 complete. Backlog 999.48 (range allowlist) folded into Phase 68; 999.49 carried. Next: push branch + PR #14 (CI Linux run confirms the skip set), then /bm:discuss-phase 68
-- Phase 68 planned 2026-11-29: 10 plans in .planning/phases/68-unambiguous-phase-and-scope-binding/ (RESEARCH, PATTERNS, VALIDATION). Rulings: OQ-1/OQ-2/OQ-4 included (typed-args heredoc, PR-ref allowlist, narrowed --all binding); D-09 kept strict (in-flight 2.15.0 default/PR/range/--all reviews archived and restart at pass 1 after upgrade). Owner decision: a PR number and a same-repo PR URL are the same review (host/owner/repo case-insensitive, local origin only). 68-01 executed 2026-11-29: scope_bind.py contract + `phase` lookup (refuses duplicate names, ambiguous prefixes, container names; opens no file; 7 mutants), 999.39 reproduced on literal d5acc19 fence; stdlib pin 37. 68-02 executed 2026-11-29: the mode-4 lookup fence runs scope_bind.py phase (typed id in a quoted here-document, body and terminator at column 0, tree-wide lock); duplicates, ambiguous prefixes, containers and bad ids stop before any state is read; both layouts resolve to the same state key; two-sided differential vs d5acc19 (8 unchanged, 11 listed); 05-state.md/README WR-01 wording corrected; 6 fence mutants. 68-03 executed 2026-11-29: scope_bind.py range (D-10 allowlist, text printed unchanged, fixed HALT_RANGE) and pr (number or one anchored pull-request address, tab/query/fragment validated then trimmed; PR_TARGET = number for a number or same-repository address, else lower-case host/owner/repo#n; --remote required, never printed); 10 mutants + no-filesystem AST lock; not yet wired into prose (68-06). Next: 68-04 (wave 3)
+- Phase 68 planned 2026-11-29: 10 plans in .planning/phases/68-unambiguous-phase-and-scope-binding/ (RESEARCH, PATTERNS, VALIDATION). Rulings: OQ-1/OQ-2/OQ-4 included (typed-args heredoc, PR-ref allowlist, narrowed --all binding); D-09 kept strict (in-flight 2.15.0 default/PR/range/--all reviews archived and restart at pass 1 after upgrade). Owner decision: a PR number and a same-repo PR URL are the same review (host/owner/repo case-insensitive, local origin only). 68-01 executed 2026-11-29: scope_bind.py contract + `phase` lookup (refuses duplicate names, ambiguous prefixes, container names; opens no file; 7 mutants), 999.39 reproduced on literal d5acc19 fence; stdlib pin 37. 68-02 executed 2026-11-29: the mode-4 lookup fence runs scope_bind.py phase (typed id in a quoted here-document, body and terminator at column 0, tree-wide lock); duplicates, ambiguous prefixes, containers and bad ids stop before any state is read; both layouts resolve to the same state key; two-sided differential vs d5acc19 (8 unchanged, 11 listed); 05-state.md/README WR-01 wording corrected; 6 fence mutants. 68-03 executed 2026-11-29: scope_bind.py range (D-10 allowlist, text printed unchanged, fixed HALT_RANGE) and pr (number or one anchored pull-request address, tab/query/fragment validated then trimmed; PR_TARGET = number for a number or same-repository address, else lower-case host/owner/repo#n; --remote required, never printed); 10 mutants + no-filesystem AST lock; not yet wired into prose (68-06). 68-04 executed 2026-11-29: the 00-scope.md normalizer and the 06-config.md flag fence read the typed arguments from a quoted here-document (OQ-1); `$(...)`, backtick and quote-break payloads ran on the literal d5acc19 fences and run nothing on the candidate; a line break halts; SCOPE_ARGS/FINALIZE_MODE/CLOSE_OUT_AFTER_RERUN identical to 2.15.0 for every test_scope_args row under bash and zsh; no test_scope_args lock loosened. Next: 68-05 (wave 3)
 - Live check of the D-04 prompt / D-11 stop recorded as pending (needs a separately approved bounded proposal; Phase 71)
 - Fully relaunch Claude Code so the installed 2.15.0 plugin loads, then confirm installed_plugins.json shows 2.15.0 at origin/main (runbook step 9)
 - Paid checks and portal submission require separate approval

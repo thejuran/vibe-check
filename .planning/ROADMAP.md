@@ -164,7 +164,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 68-04-PLAN.md — Typed arguments reach Phase 0 and Phase 0.6 only through a quoted here-document (two-sided test vs 2.15.0)
+- [x] 68-04-PLAN.md — Typed arguments reach Phase 0 and Phase 0.6 only through a quoted here-document (two-sided test vs 2.15.0)
 - [ ] 68-05-PLAN.md — TDD: saved-progress owner (schema key, superseded archive name, owner check and single-writer stamp)
 
 **Wave 4** *(blocked on Wave 3 completion)*
