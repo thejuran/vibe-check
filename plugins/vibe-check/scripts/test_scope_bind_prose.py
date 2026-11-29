@@ -265,14 +265,15 @@ def old_lookup(root, arg):
         [(OLD_ARG, arg)])
 
 
-def run_shell(shell, script, cwd):
+def run_shell(shell, script, cwd, extra_env=None):
     """`script` on stdin of `shell` with the same environment as
-    test_pasted_name_guard.run_bash (zsh with -f, so no startup file runs)
-    -> (rc, stdout, stderr)."""
+    test_pasted_name_guard.run_bash (zsh with -f, so no startup file runs),
+    plus `extra_env` -> (rc, stdout, stderr)."""
     tmpdir = tempfile.mkdtemp(dir=os.path.dirname(os.path.dirname(cwd)))
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
            "VC_ROOT": tccv.PLUGIN_ROOT, "TMPDIR": tmpdir,
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    env.update(extra_env or {})
     argv = [shell, "-f", "-s"] if shell == ZSH else [shell, "-s"]
     proc = subprocess.run(argv, input=(script + "\n").encode(), cwd=cwd,
                           env=env, capture_output=True, timeout=CALL_TIMEOUT)
@@ -333,10 +334,14 @@ def heredoc_column_problems(texts):
 
 # (relative prose path, the literal its fence prints) for every fence whose
 # prose must say STOP when the fence prints nothing.
+RANGE_SILENT_SITE = (SCOPE_REL, "RANGE=")
+PR_SILENT_SITE = (SCOPE_REL, "PR_REF=")
 SILENT_FENCE_SITES = [
     (SCOPE_REL, "PHASE_DIR="),
     (SCOPE_REL, "FINALIZE_MODE="),
     ("phases/review/06-config.md", "ARGS_READ=1"),
+    RANGE_SILENT_SITE,
+    PR_SILENT_SITE,
 ]
 
 
@@ -1027,6 +1032,569 @@ class TypedArgumentsMutants(unittest.TestCase):
                 self.assertEqual(
                     silent_fence_problems(mutant, [(SCOPE_REL, "PHASE_DIR=")]),
                     [])
+
+
+
+# --------------------------------------------------------------------------- #
+# The typed range (999.48) and the typed PR reference.
+#
+# OLD SIDE (d5acc19): range mode ran `git diff <range>`, Phase 1 ran
+# `git diff --stat <range>`, Phase 3's range row ran `git diff ... <range>`
+# and PR mode ran `gh pr view <ref>` / `gh pr diff <ref>`, each with the
+# typed text pasted where the placeholder stands.
+# CANDIDATE: one check fence per mode (`scope_bind.py range` / `pr`) reads
+# the typed text from a quoted here-document and prints RANGE= (or PR_REF=
+# and PR_TARGET=); every later site substitutes that printed literal inside
+# double quotes.
+# No test here reaches the network: every PR fence runs with a stub `gh`
+# first on PATH, and the only remote-related git command any test runs is
+# `git remote add origin` (a config write).
+# --------------------------------------------------------------------------- #
+RANGE_NEEDLE = 'scope_bind.py" range'
+PR_NEEDLE = 'scope_bind.py" pr'
+RANGE_PLACEHOLDER = "<range as typed>"
+PR_PLACEHOLDER = "<PR reference as typed>"
+RANGE_TERMINATOR = "VC_TYPED_RANGE_7f3a"
+PR_TERMINATOR = "VC_TYPED_PR_c41d"
+NEW_RANGE_DIFF = 'git diff "<range>"'
+OLD_RANGE_SNAPSHOT = '--range "<range>"'
+OLD_PR_HEAD = "PR_HEAD=$(gh pr view <ref> --json headRefOid"
+OLD_PR_DIFF = "gh pr diff <ref> --patch"
+OLD_COLLECT_RANGE_ROW = "| range (mode 3) |"
+RANGE_TOKEN = "<range>"
+REF_TOKEN = "<ref>"
+PR_REF_TOKEN = "<pr-ref>"
+TRIAGE_REL = "phases/review/10-triage.md"
+COLLECT_REL = "phases/review/30-collect-score.md"
+FINALIZE_REL = "phases/shared/90-finalize.md"
+FIX_LOOP_REL = "phases/review/50-fix-loop.md"
+RANGE_LITERAL_PHRASE = "printed after `RANGE=`"
+PR_LITERAL_PHRASE = "printed after `PR_REF=`"
+PR_MODE_HEAD = "2. **PR mode**"
+RANGE_MODE_HEAD = "3. **Range mode**"
+GSD_MODE_HEAD = "4. **GSD phase mode**"
+SAME_REPO_ORIGIN = "git@github.com:Owner/repo.git"
+PR_ADDRESS = "https://github.com/owner/repo/pull/13"
+# Typed text the shell would run on 2.15.0. `; :` ends the payload cleanly
+# whatever flags the prose puts after the placeholder.
+RANGE_PAYLOADS = (("dollar", "main..$(touch %s)" % tpng.MARKER),
+                  ("backtick", "main..`touch %s`" % tpng.MARKER),
+                  ("separator", "main..feat; touch %s; :" % tpng.MARKER))
+RANGE_QUOTE_BREAK = 'main..x"; touch %s; "' % tpng.MARKER
+PR_PAYLOADS = (("separator", "1; touch %s; :" % tpng.MARKER),
+               ("address", "https://x/o/r/pull/1$(touch %s)" % tpng.MARKER))
+RANGE_ACCEPT_ROWS = ("main..feat", "origin/main...HEAD", "main~3..main",
+                     "HEAD^..HEAD", "a1b2c3d..e4f5a6b")
+RANGE_REFUSE_ROWS = (
+    ("dollar", "main..$(touch %s)" % tpng.MARKER),
+    ("backtick", "main..`touch %s`" % tpng.MARKER),
+    ("quote-break", RANGE_QUOTE_BREAK),
+    ("reflog", "HEAD@{1}..HEAD"),
+    ("upstream", "main..@{upstream}"),
+    ("one-sided", "main.."),
+    ("leading-dash", "-x..main"),
+    ("two-line", "main..feat\ntouch %s" % tpng.MARKER),
+)
+PR_REFUSE_ROWS = (
+    ("separator", "1; touch %s; :" % tpng.MARKER),
+    ("address-dollar", "https://x/o/r/pull/1$(touch %s)" % tpng.MARKER),
+    ("path", "https://github.com/o/$(touch %s)/pull/1" % tpng.MARKER),
+    ("query", PR_ADDRESS + "?x=$(touch %s)" % tpng.MARKER),
+    ("fragment", PR_ADDRESS + "#`touch %s`" % tpng.MARKER),
+    ("quote-break", '13"; touch %s; "' % tpng.MARKER),
+    ("two-line", "13\ntouch %s" % tpng.MARKER),
+)
+PR_TAB_ROWS = ("/files", "/commits", "/", "?diff=split", "#diff-0a1b")
+# (token, exact text, files it lives in): user-facing messages and a JSON
+# example, never a command; exempt from the site locks by exact text.
+EXEMPT_TEXTS = (
+    (RANGE_TOKEN, "Run `/review <range>` again, then Close out.",
+     (FINALIZE_REL,)),
+    (REF_TOKEN, "Run `/review <ref>` again, then Close out.",
+     (FINALIZE_REL,)),
+    (REF_TOKEN, '{"refs": [<ref>,', (FINALIZE_REL, FIX_LOOP_REL)),
+)
+
+
+def _fixture_base(case, prefix):
+    """(case-owned temp dir, its `c` subdir): a repo made in `c` sits two
+    levels below the temp dir, where run_bash puts its TMPDIR."""
+    base = _temp_dir(case, prefix)
+    work = os.path.join(base, "c")
+    os.makedirs(work)
+    return base, work
+
+
+def range_repo(case):
+    """A temp git repo with branches main and feat one commit apart."""
+    _base, work = _fixture_base(case, "range-repo-")
+    repo = gitfixture.make_repo(work)
+    gitfixture.write(repo, "a.txt", "a\n")
+    gitfixture.git(repo, "add", "-A")
+    gitfixture.git(repo, "commit", "-qm", "base")
+    gitfixture.git(repo, "checkout", "-qb", "feat")
+    gitfixture.write(repo, "a.txt", "a\nb\n")
+    gitfixture.write(repo, "b.txt", "new\n")
+    gitfixture.git(repo, "add", "-A")
+    gitfixture.git(repo, "commit", "-qm", "feat")
+    gitfixture.git(repo, "checkout", "-q", "main")
+    return repo
+
+
+def pr_repo(case, origin):
+    """A temp git repo; when `origin` is not None, `git remote add origin
+    <origin>` (a config write only; nothing is fetched)."""
+    _base, work = _fixture_base(case, "pr-repo-")
+    repo = gitfixture.make_repo(work)
+    if origin is not None:
+        gitfixture.git(repo, "remote", "add", "origin", origin)
+    return repo
+
+
+def _stub_dir(case, prefix):
+    return _temp_dir(case, prefix)
+
+
+def _write_exec(path, text):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.chmod(path, 0o755)
+
+
+def stub_gh(case):
+    """A PATH value whose first directory holds a `gh` that prints nothing
+    and exits 0."""
+    d = _stub_dir(case, "stub-gh-")
+    _write_exec(os.path.join(d, "gh"), "#!/bin/sh\nexit 0\n")
+    return d + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin")
+
+
+def recording_stubs(case, names, origin=""):
+    """A directory holding one executable per name that appends its
+    arguments to `<name>.log` beside it and exits 0; the `git` stub answers
+    `remote get-url origin` with `origin`. -> (PATH value, {name: log})."""
+    d = _stub_dir(case, "stub-rec-")
+    with open(os.path.join(d, "origin.txt"), "w", encoding="utf-8") as fh:
+        fh.write(origin + "\n")
+    logs = {}
+    for name in names:
+        script = ('#!/bin/sh\n'
+                  'here=$(dirname "$0")\n'
+                  'printf \'%%s\\n\' "$*" >> "$here/%s.log"\n' % name)
+        if name == "git":
+            script += ('if [ "$*" = "remote get-url origin" ]; then '
+                       'cat "$here/origin.txt"; fi\n')
+        script += "exit 0\n"
+        _write_exec(os.path.join(d, name), script)
+        logs[name] = os.path.join(d, name + ".log")
+    return d + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"), logs
+
+
+def log_lines(path):
+    """The lines a recording stub logged ([] when it never ran)."""
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as fh:
+        return fh.read().splitlines()
+
+
+def paste_line(fence, placeholder, typed):
+    """`fence` with its one line equal to `placeholder` replaced by the
+    typed text (a typed line break stays a line break)."""
+    lines = fence.split("\n")
+    hits = [i for i, l in enumerate(lines) if l == placeholder]
+    if len(hits) != 1:
+        raise AssertionError("want exactly one %r line in the fence, found %d"
+                             % (placeholder, len(hits)))
+    lines[hits[0]] = typed
+    return "\n".join(lines)
+
+
+def range_fence_text():
+    """The live range-check fence, exactly as extracted."""
+    return tccv.fence_holding(SCOPE_REL, RANGE_NEEDLE)
+
+
+def pr_fence_text():
+    """The live PR-check fence, exactly as extracted."""
+    return tccv.fence_holding(SCOPE_REL, PR_NEEDLE)
+
+
+def new_range(typed, fence=None):
+    return paste_line(fence if fence is not None else range_fence_text(),
+                      RANGE_PLACEHOLDER, typed)
+
+
+def new_pr(typed, fence=None):
+    return paste_line(fence if fence is not None else pr_fence_text(),
+                      PR_PLACEHOLDER, typed)
+
+
+def mode_section(text, head, next_head):
+    """The prose of one mode of 00-scope.md: from `head` to `next_head`."""
+    if text.count(head) != 1 or text.count(next_head) != 1:
+        raise AssertionError("want one %r and one %r" % (head, next_head))
+    return text[text.index(head):text.index(next_head)]
+
+
+def mode_journey(section, placeholder, literal_name, tokens, typed, cwd,
+                 extra_env=None):
+    """Run every Bash fence of one mode section in order, each in its own
+    shell, as the model would: the check fence (the one holding the
+    `placeholder` line) gets the typed text; every later fence gets the
+    literal the check printed after `<literal_name>=` (the typed text when
+    no check fence ran) in place of each of `tokens`. Stops at the first
+    non-zero exit. -> {"refused_at": index or None, "ran": n, "literal":
+    printed literal or None, "results": [...]}"""
+    literal = None
+    results = []
+    for i, (_, body) in enumerate(tccv.bash_fences(section)):
+        if placeholder in body.split("\n"):
+            script = paste_line(body, placeholder, typed)
+        else:
+            script = body
+            for token in tokens:
+                script = script.replace(
+                    token, literal if literal is not None else typed)
+        result = tpng.run_bash(script, cwd, extra_env)
+        results.append(result)
+        if placeholder in body.split("\n"):
+            found = tpng.printed(result[1], literal_name)
+            literal = found[0] if len(found) == 1 else None
+        if result[0] != 0:
+            return {"refused_at": i, "ran": i + 1, "literal": literal,
+                    "results": results}
+    return {"refused_at": None, "ran": len(results), "literal": literal,
+            "results": results}
+
+
+def journey_refusal_problems(journey):
+    """[] when the journey stopped at its first fence."""
+    if journey["refused_at"] == 0:
+        return []
+    return ["not refused (stopped at %r after %d fences)"
+            % (journey["refused_at"], journey["ran"])]
+
+
+def range_journey(text, typed, cwd):
+    return mode_journey(mode_section(text, RANGE_MODE_HEAD, GSD_MODE_HEAD),
+                        RANGE_PLACEHOLDER, "RANGE", (RANGE_TOKEN,), typed, cwd)
+
+
+def pr_journey(text, typed, cwd, path):
+    return mode_journey(mode_section(text, PR_MODE_HEAD, RANGE_MODE_HEAD),
+                        PR_PLACEHOLDER, "PR_REF", (PR_REF_TOKEN, REF_TOKEN),
+                        typed, cwd, {"PATH": path})
+
+
+def without_fence(text, needle):
+    """`text` with the one ``` fence holding `needle` removed (a mutant)."""
+    lines = text.split("\n")
+    hits = [i for i, l in enumerate(lines) if needle in l]
+    if len(hits) != 1:
+        raise AssertionError("want one line holding %r" % needle)
+    start = hits[0]
+    while not lines[start].lstrip().startswith("```"):
+        start -= 1
+    end = hits[0]
+    while not lines[end].lstrip().startswith("```"):
+        end += 1
+    return "\n".join(lines[:start] + lines[end + 1:])
+
+
+def _placeholder_lines(texts, token):
+    """(problems, [(rel, line number, line)]) for every line under phases/
+    holding `token` once the exempt texts listed for it are removed from
+    lines of their own files. A listed exempt text its file no longer holds
+    is a problem, so an exemption cannot outlive its text."""
+    exempts = [(text, files) for tok, text, files in EXEMPT_TEXTS
+               if tok == token]
+    problems = []
+    for text, files in exempts:
+        for rel in files:
+            if text not in texts.get(rel, ""):
+                problems.append("exempt text not found: %s" % rel)
+    found = []
+    for rel in sorted(texts):
+        for n, line in enumerate(texts[rel].split("\n"), 1):
+            for text, files in exempts:
+                if rel in files:
+                    line = line.replace(text, "")
+            if token in line:
+                found.append((rel, n, line))
+    return problems, found
+
+
+def _unquoted(line, token):
+    """True when some `token` in `line` is not immediately wrapped in
+    double quotes."""
+    at = line.find(token)
+    while at >= 0:
+        if (line[at - 1:at] != '"'
+                or line[at + len(token):at + len(token) + 1] != '"'):
+            return True
+        at = line.find(token, at + 1)
+    return False
+
+
+def _literal_phrase_problems(texts, token, phrase):
+    problems = []
+    quoted = '"%s"' % token
+    if not any(quoted in t for t in texts.values()):
+        problems.append("no %s site found (lock is vacuous)" % quoted)
+    for rel in sorted(texts):
+        if quoted in texts[rel] and phrase not in texts[rel]:
+            problems.append("%s: holds %s but never says it is the literal "
+                            "%s" % (rel, quoted, phrase))
+    return problems
+
+
+def range_site_problems(texts):
+    """Every `<range>` under phases/ is a quoted printed literal: each one
+    sits inside double quotes and each file using it says it is the literal
+    printed after `RANGE=`. Looks at `<range>` only."""
+    problems, found = _placeholder_lines(texts, RANGE_TOKEN)
+    for rel, n, line in found:
+        if _unquoted(line, RANGE_TOKEN):
+            problems.append("%s:%d: <range> not inside double quotes"
+                            % (rel, n))
+    return problems + _literal_phrase_problems(texts, RANGE_TOKEN,
+                                               RANGE_LITERAL_PHRASE)
+
+
+def pr_site_problems(texts):
+    """No bare `<ref>` placeholder is left under phases/ and every
+    `<pr-ref>` sits inside double quotes in a file that says it is the
+    literal printed after `PR_REF=`. Looks at `<ref>` and `<pr-ref>`
+    only."""
+    problems, found = _placeholder_lines(texts, REF_TOKEN)
+    for rel, n, _line in found:
+        problems.append("%s:%d: bare <ref> placeholder" % (rel, n))
+    _none, found = _placeholder_lines(texts, PR_REF_TOKEN)
+    for rel, n, line in found:
+        if _unquoted(line, PR_REF_TOKEN):
+            problems.append("%s:%d: <pr-ref> not inside double quotes"
+                            % (rel, n))
+    return problems + _literal_phrase_problems(texts, PR_REF_TOKEN,
+                                               PR_LITERAL_PHRASE)
+
+
+def _old_command(text, needle, open_, close):
+    """The command between `open_` and `close` on the one line of `text`
+    holding `needle`."""
+    hits = [l for l in text.split("\n") if needle in l]
+    if len(hits) != 1:
+        raise AssertionError("want one line holding %r, found %d"
+                             % (needle, len(hits)))
+    line = hits[0]
+    start = line.index(open_) + len(open_)
+    return line[start:line.index(close, start)]
+
+
+class Repro999_48(unittest.TestCase):
+    """999.48 and the PR-reference exposure on the literal 2.15.0 prose.
+    These run only old code, so they pass before and after the repair."""
+
+    def setUp(self):
+        self.old_root = materialize_v215_scope(self)
+
+    def assert_marker(self, script, extra_env=None):
+        repo = range_repo(self)
+        tpng.run_bash(script, repo, extra_env)
+        base = os.path.dirname(os.path.dirname(repo))
+        self.assertTrue(tpng.markers(base), "no marker for %r" % script)
+
+    def test_repro_999_48_old_range_fence_runs_payload(self):
+        fence = old_fence(self.old_root, "phases/review/00-scope.md",
+                          OLD_RANGE_DIFF)
+        for label, payload in RANGE_PAYLOADS:
+            with self.subTest(payload=label):
+                self.assert_marker(
+                    tccv.substitute(fence, [(RANGE_TOKEN, payload)]))
+        # The snapshot fence's quoted `"<range>"` breaks on a quote.
+        snap = old_fence(self.old_root, "phases/review/00-scope.md",
+                         OLD_RANGE_SNAPSHOT)
+        with self.subTest(payload="quote-break"):
+            self.assert_marker(
+                tccv.substitute(snap, [(RANGE_TOKEN, RANGE_QUOTE_BREAK)]))
+
+    def test_repro_999_48_old_collect_row_runs_payload(self):
+        collect = _old_command(old_text(self.old_root, COLLECT_REL),
+                               OLD_COLLECT_RANGE_ROW, "`", "`")
+        triage = _old_command(old_text(self.old_root, TRIAGE_REL),
+                              RANGE_TOKEN, "{{", "}}")
+        self.assertTrue(collect.startswith("git diff --no-color"), collect)
+        self.assertEqual(triage, "git diff --stat <range>")
+        for name, command in (("collect", collect), ("triage", triage)):
+            for label, payload in RANGE_PAYLOADS:
+                with self.subTest(site=name, payload=label):
+                    self.assert_marker(
+                        tccv.substitute(command, [(RANGE_TOKEN, payload)]))
+
+    def test_repro_pr_ref_old_fences_run_payload(self):
+        path = stub_gh(self)
+        for needle in (OLD_PR_HEAD, OLD_PR_DIFF):
+            fence = old_fence(self.old_root, "phases/review/00-scope.md",
+                              needle)
+            for label, payload in PR_PAYLOADS:
+                with self.subTest(fence=needle, payload=label):
+                    self.assert_marker(
+                        tccv.substitute(fence, [(REF_TOKEN, payload)]),
+                        {"PATH": path})
+
+
+class RangeFence(unittest.TestCase):
+    """The candidate range check, run as extracted."""
+
+    def test_range_allowlist_fence_accepts_and_prints_literal(self):
+        for typed in RANGE_ACCEPT_ROWS:
+            with self.subTest(typed=typed):
+                work, _base = typed_workdir(self)
+                rc, out, err = tpng.run_bash(new_range(typed), work)
+                self.assertEqual((rc, err), (0, ""))
+                self.assertEqual(out, "RANGE=%s\n" % typed)
+
+    def test_range_allowlist_fence_refuses_and_runs_nothing(self):
+        text = tccv.read_rel(SCOPE_REL)
+        for label, typed in RANGE_REFUSE_ROWS:
+            with self.subTest(typed=label):
+                repo = range_repo(self)
+                journey = range_journey(text, typed, repo)
+                self.assertEqual(journey_refusal_problems(journey), [])
+                rc, out, err = journey["results"][0]
+                self.assertEqual(rc, 1)
+                self.assertEqual(tpng.printed(out, "RANGE"), [])
+                self.assertEqual(err, scope_bind.HALT_RANGE)
+                self.assertEqual(
+                    tpng.markers(os.path.dirname(os.path.dirname(repo))), [])
+
+    def test_range_allowlist_fence_runs_on_finalize_without_network(self):
+        path, logs = recording_stubs(self, ("gh", "git"))
+        work, _base = typed_workdir(self)
+        rc, out, err = tpng.run_bash(new_range("main..feat"), work,
+                                     {"PATH": path, "FINALIZE_MODE": "1"})
+        self.assertEqual((rc, out, err), (0, "RANGE=main..feat\n", ""))
+        self.assertEqual(log_lines(logs["gh"]), [])
+        self.assertEqual(log_lines(logs["git"]), [])
+
+    def test_range_and_pr_fences_print_their_literal_in_both_shells(self):
+        path = stub_gh(self)
+        for shell in (tpng.BASH, ZSH):
+            with self.subTest(shell=shell, fence="range"):
+                work, _base = typed_workdir(self)
+                rc, out, err = run_shell(shell, new_range("main..feat"), work)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(tpng.printed(out, "RANGE"), ["main..feat"])
+            with self.subTest(shell=shell, fence="pr"):
+                repo = pr_repo(self, SAME_REPO_ORIGIN)
+                rc, out, err = run_shell(shell, new_pr("13"), repo,
+                                         {"PATH": path})
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(tpng.printed(out, "PR_REF"), ["13"])
+                self.assertEqual(tpng.printed(out, "PR_TARGET"), ["13"])
+
+    def test_range_prose_stops_on_a_silent_fence(self):
+        self.assertIn(RANGE_SILENT_SITE, SILENT_FENCE_SITES)
+        self.assertEqual(
+            silent_fence_problems(phases_texts(), [RANGE_SILENT_SITE]), [])
+
+    def test_range_sites_are_quoted_printed_literals(self):
+        self.assertEqual(range_site_problems(phases_texts()), [])
+
+    def test_range_accepted_diff_equals_2_15_0(self):
+        old = old_fence(materialize_v215_scope(self),
+                        "phases/review/00-scope.md", OLD_RANGE_DIFF)
+        new = tccv.fence_holding(SCOPE_REL, NEW_RANGE_DIFF)
+        repo = range_repo(self)
+        for typed in ("main..feat", "main...feat", "feat...main"):
+            with self.subTest(range=typed):
+                want = tpng.run_bash(
+                    tccv.substitute(old, [(RANGE_TOKEN, typed)]), repo)
+                got = tpng.run_bash(
+                    tccv.substitute(new, [(RANGE_TOKEN, typed)]), repo)
+                self.assertEqual(want[0], 0, want)
+                self.assertTrue(want[1].strip() or typed == "feat...main",
+                                want)
+                self.assertEqual(got, want)
+
+
+class PrFence(unittest.TestCase):
+    """The candidate PR-reference check, run as extracted."""
+
+    def run_pr(self, typed, origin=SAME_REPO_ORIGIN, fence=None):
+        repo = pr_repo(self, origin)
+        return tpng.run_bash(new_pr(typed, fence), repo,
+                             {"PATH": stub_gh(self)})
+
+    def assert_pr(self, result, ref, target):
+        rc, out, err = result
+        self.assertEqual((rc, err), (0, ""), out)
+        self.assertEqual(out, "PR_REF=%s\nPR_TARGET=%s\n" % (ref, target))
+
+    def test_pr_ref_fence_accepts_and_prints_literal(self):
+        self.assert_pr(self.run_pr("13"), "13", "13")
+        self.assert_pr(self.run_pr(PR_ADDRESS), PR_ADDRESS, "13")
+
+    def test_pr_ref_fence_refuses_and_runs_nothing(self):
+        text = tccv.read_rel(SCOPE_REL)
+        path = stub_gh(self)
+        for label, typed in PR_REFUSE_ROWS:
+            with self.subTest(typed=label):
+                repo = pr_repo(self, SAME_REPO_ORIGIN)
+                journey = pr_journey(text, typed, repo, path)
+                self.assertEqual(journey_refusal_problems(journey), [])
+                rc, out, err = journey["results"][0]
+                self.assertEqual(rc, 1)
+                self.assertEqual(tpng.printed(out, "PR_REF"), [])
+                self.assertEqual(err, scope_bind.HALT_PR)
+                self.assertEqual(
+                    tpng.markers(os.path.dirname(os.path.dirname(repo))), [])
+
+    def test_pr_ref_fence_number_and_same_repo_address_print_one_identity(self):
+        for typed in ("13", PR_ADDRESS,
+                      "https://GitHub.com/OWNER/Repo/pull/13"):
+            with self.subTest(typed=typed):
+                _rc, out, err = self.run_pr(typed)
+                self.assertEqual(tpng.printed(out, "PR_TARGET"), ["13"], err)
+                self.assertEqual(tpng.printed(out, "PR_REF"), [typed])
+
+    def test_pr_ref_fence_tab_address_is_accepted_and_trimmed(self):
+        for tail in PR_TAB_ROWS:
+            with self.subTest(tail=tail):
+                self.assert_pr(self.run_pr(PR_ADDRESS + tail), PR_ADDRESS,
+                               "13")
+
+    def test_pr_ref_fence_other_repo_address_is_distinct(self):
+        result = self.run_pr(PR_ADDRESS, origin="git@github.com:other/thing.git")
+        self.assert_pr(result, PR_ADDRESS, "github.com/owner/repo#13")
+
+    def test_pr_ref_fence_no_origin_remote_is_distinct(self):
+        for label, origin in (("no remote", None),
+                              ("local path", "/srv/git/repo.git")):
+            with self.subTest(origin=label):
+                self.assert_pr(self.run_pr(PR_ADDRESS, origin=origin),
+                               PR_ADDRESS, "github.com/owner/repo#13")
+        # A number stays the number either way.
+        self.assert_pr(self.run_pr("13", origin=None), "13", "13")
+
+    def test_pr_ref_fence_same_repo_check_is_local(self):
+        path, logs = recording_stubs(self, ("gh", "git"),
+                                     origin="git@github.com:owner/repo.git")
+        work, _base = typed_workdir(self)
+        rc, out, err = tpng.run_bash(new_pr(PR_ADDRESS), work,
+                                     {"PATH": path})
+        self.assertEqual((rc, err), (0, ""))
+        self.assertEqual(tpng.printed(out, "PR_TARGET"), ["13"])
+        self.assertEqual(log_lines(logs["gh"]), [])
+        self.assertEqual(log_lines(logs["git"]), ["remote get-url origin"])
+
+    def test_pr_ref_prose_stops_on_a_silent_fence(self):
+        self.assertIn(PR_SILENT_SITE, SILENT_FENCE_SITES)
+        self.assertEqual(
+            silent_fence_problems(phases_texts(), [PR_SILENT_SITE]), [])
+
+    def test_pr_ref_sites_are_quoted_printed_literals(self):
+        self.assertEqual(pr_site_problems(phases_texts()), [])
 
 
 if __name__ == "__main__":
