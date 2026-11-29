@@ -731,5 +731,196 @@ class Wr01Lock(unittest.TestCase):
             [])
 
 
+# --------------------------------------------------------------------------- #
+# Typed arguments at the first shell fences (00-scope.md normalizer and the
+# 06-config.md flag fence).
+#
+# OLD paste model (d5acc19): nothing binds $ARGUMENTS in a Bash call, so the
+# model fills each `"$ARGUMENTS"` with `"` + typed text + `"`; the shell then
+# expands `$(...)`, backticks and a closing quote inside the typed text.
+# NEW paste model: the one line `<typed arguments>` (the body of a quoted
+# here-document) is replaced by the typed text; nothing else changes and no
+# ARGUMENTS variable comes in from the environment.
+# --------------------------------------------------------------------------- #
+import test_scope_args as tsa  # noqa: E402  (the normalizer needle, tables)
+
+TYPED_ARGS_PLACEHOLDER = "<typed arguments>"
+TYPED_ARGS_TERMINATOR = "VC_TYPED_ARGS_5e1b"
+NORMALIZER_NEEDLE = tsa.NEEDLE
+CONFIG_REL = "phases/review/06-config.md"
+CONFIG_NEEDLE = "MIN_CONFIDENCE_FLAG_VAL=$(printf"
+QUOTED_ARGUMENTS = '"$ARGUMENTS"'
+TYPED_PAYLOADS = (("range-dollar", "main..$(touch %s)" % tpng.MARKER),
+                  ("backtick", tpng.BACKTICK),
+                  ("quote-break", tpng.QUOTE))
+ARGUMENTS_PROBE = "printf 'ARGUMENTS=%s\\n' \"$ARGUMENTS\""
+SCOPE_ARGS_PROBE = "printf 'SCOPE_ARGS=%s\\n' \"$SCOPE_ARGS\""
+HALTED = "Review halted"
+
+
+def paste_old(fence, typed):
+    """The OLD paste model: every `"$ARGUMENTS"` becomes `"<typed>"`."""
+    if QUOTED_ARGUMENTS not in fence:
+        raise AssertionError("no %s in the fence" % QUOTED_ARGUMENTS)
+    return fence.replace(QUOTED_ARGUMENTS, '"' + typed + '"')
+
+
+def paste_new(fence, typed):
+    """The NEW paste model: the one `<typed arguments>` line becomes the
+    typed text."""
+    lines = fence.split("\n")
+    hits = [i for i, l in enumerate(lines) if l == TYPED_ARGS_PLACEHOLDER]
+    if len(hits) != 1:
+        raise AssertionError("want exactly one %r line in the fence, found %d"
+                             % (TYPED_ARGS_PLACEHOLDER, len(hits)))
+    lines[hits[0]] = typed
+    return "\n".join(lines)
+
+
+def run_typed(script, cwd, shell=tpng.BASH, arguments=None):
+    """`script` on stdin of `shell` with an explicit environment: no
+    ARGUMENTS variable unless `arguments` is given, CONFIG_PY empty so
+    config.py is never started -> (rc, stdout, stderr)."""
+    tmpdir = tempfile.mkdtemp(dir=os.path.dirname(os.path.dirname(cwd)))
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+           "VC_ROOT": tccv.PLUGIN_ROOT, "TMPDIR": tmpdir,
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+           "CONFIG_PY": ""}
+    if arguments is not None:
+        env["ARGUMENTS"] = arguments
+    argv = [shell, "-f", "-s"] if shell == ZSH else [shell, "-s"]
+    proc = subprocess.run(argv, input=(script + "\n").encode(), cwd=cwd,
+                          env=env, capture_output=True, timeout=CALL_TIMEOUT)
+    return (proc.returncode, proc.stdout.decode("utf-8", "replace"),
+            proc.stderr.decode("utf-8", "replace"))
+
+
+def typed_workdir(case):
+    """A fresh empty working dir two levels below a case-owned temp dir
+    -> (workdir, the temp dir that markers() must search)."""
+    base = _temp_dir(case, "typed-args-")
+    work = os.path.join(base, "c", "w")
+    os.makedirs(work)
+    return work, base
+
+
+def live_normalizer():
+    return tccv.fence_holding(SCOPE_REL, NORMALIZER_NEEDLE)
+
+
+def live_config_fence():
+    return tccv.fence_holding(CONFIG_REL, CONFIG_NEEDLE)
+
+
+# (label, fetch the live fence, the needle its 2.15.0 copy holds, the rel)
+TYPED_FENCES = (("normalizer", live_normalizer, OLD_NORMALIZER_NEEDLE,
+                 SCOPE_REL),
+                ("config", live_config_fence, CONFIG_NEEDLE, CONFIG_REL))
+
+
+def parity_rows():
+    """Every typed invocation test_scope_args iterates: FINALIZE_CASES,
+    WHOLE_TOKEN_NEGATIVES, REGRESSION_CASES, INVARIANCE_BASES (and the
+    `--finalize` suffix and prefix forms TestInvariance builds from them),
+    CARRIER_CASES, CARRIER_NEGATIVES, plus R1_INPUT, CARRIER_SANDBOX_INPUT
+    and MARKER. Deduplicated, order kept."""
+    rows = ([a for a, _ in tsa.FINALIZE_CASES] + list(tsa.WHOLE_TOKEN_NEGATIVES)
+            + [a for a, _ in tsa.REGRESSION_CASES]
+            + list(tsa.INVARIANCE_BASES)
+            + [(b + " --finalize").strip() for b in tsa.INVARIANCE_BASES]
+            + [("--finalize " + b).strip() for b in tsa.INVARIANCE_BASES]
+            + [a for a, _ in tsa.CARRIER_CASES] + list(tsa.CARRIER_NEGATIVES)
+            + [tsa.R1_INPUT, tsa.CARRIER_SANDBOX_INPUT, tsa.MARKER])
+    seen, out = set(), []
+    for row in rows:
+        if row not in seen:
+            seen.add(row)
+            out.append(row)
+    return out
+
+
+def _normalizer_values(result):
+    rc, out, _err = result
+    return (rc, tpng.printed(out, "SCOPE_ARGS"),
+            tpng.printed(out, "FINALIZE_MODE"),
+            tpng.printed(out, "CLOSE_OUT_AFTER_RERUN"))
+
+
+class TypedArguments(unittest.TestCase):
+    """The typed arguments ran as shell code on the 2.15.0 fences; on the
+    candidate they arrive as plain text and change nothing else."""
+
+    def old(self, rel, needle):
+        return old_fence(materialize_v215_scope(self), rel, needle)
+
+    def assert_old_runs_payload(self, rel, needle):
+        fence = self.old(rel, needle)
+        for label, payload in TYPED_PAYLOADS:
+            with self.subTest(payload=label):
+                work, base = typed_workdir(self)
+                run_typed(paste_old(fence, payload), work)
+                self.assertTrue(tpng.markers(base), "no marker for %s" % label)
+
+    def test_repro_typed_args_old_normalizer_runs_payload(self):
+        self.assert_old_runs_payload("phases/review/00-scope.md",
+                                     OLD_NORMALIZER_NEEDLE)
+
+    def test_repro_typed_args_old_config_fence_runs_payload(self):
+        self.assert_old_runs_payload(CONFIG_REL, CONFIG_NEEDLE)
+
+    def assert_candidate_runs_nothing(self, fence):
+        for shell in (tpng.BASH, ZSH):
+            for label, payload in TYPED_PAYLOADS:
+                with self.subTest(shell=shell, payload=label):
+                    work, base = typed_workdir(self)
+                    script = paste_new(fence, payload) + "\n" + ARGUMENTS_PROBE
+                    rc, out, err = run_typed(script, work, shell)
+                    self.assertEqual(tpng.markers(base), [])
+                    self.assertEqual(rc, 0, err)
+                    self.assertEqual(tpng.printed(out, "ARGUMENTS"), [payload])
+
+    def test_typed_args_candidate_normalizer_runs_nothing(self):
+        self.assert_candidate_runs_nothing(live_normalizer())
+
+    def test_typed_args_candidate_config_fence_runs_nothing(self):
+        self.assert_candidate_runs_nothing(live_config_fence())
+
+    def test_typed_args_line_break_is_refused(self):
+        for label, fetch, _needle, _rel in TYPED_FENCES:
+            for shell in (tpng.BASH, ZSH):
+                for body in ("main..feat\ntouch %s" % tpng.MARKER,
+                             "49 --finalize\r"):
+                    with self.subTest(fence=label, shell=shell, body=body):
+                        work, base = typed_workdir(self)
+                        script = (paste_new(fetch(), body) + "\n"
+                                  + ARGUMENTS_PROBE)
+                        rc, out, err = run_typed(script, work, shell)
+                        self.assertEqual(rc, 1, (out, err))
+                        self.assertIn(HALTED, err)
+                        self.assertEqual(out, "")
+                        self.assertEqual(tpng.markers(base), [])
+
+    def test_typed_args_parity_with_2_15_0(self):
+        """Every row test_scope_args iterates (parity_rows) gives the same
+        SCOPE_ARGS, FINALIZE_MODE and CLOSE_OUT_AFTER_RERUN on the d5acc19
+        fence (ARGUMENTS in the environment) and on the candidate fence
+        (the NEW paste model), under each shell in test_scope_args.SHELLS."""
+        old = self.old("phases/review/00-scope.md", OLD_NORMALIZER_NEEDLE)
+        old = old + "\n" + SCOPE_ARGS_PROBE
+        new = live_normalizer() + "\n" + SCOPE_ARGS_PROBE
+        work, _base = typed_workdir(self)
+        rows = parity_rows()
+        self.assertGreater(len(rows), 40)
+        for shell in tsa.SHELLS:
+            for typed in rows:
+                with self.subTest(shell=shell, typed=typed):
+                    want = _normalizer_values(
+                        run_typed(old, work, shell, arguments=typed))
+                    got = _normalizer_values(
+                        run_typed(paste_new(new, typed), work, shell))
+                    self.assertEqual(want[0], 0, want)
+                    self.assertEqual(got, want)
+
+
 if __name__ == "__main__":
     unittest.main()
