@@ -155,7 +155,7 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 68-01-PLAN.md — TDD: 999.39 reproduction on literal 2.15.0 (d5acc19) + scope_bind.py contract + phase lookup that refuses duplicates, ambiguous prefixes and container names
+- [x] 68-01-PLAN.md — TDD: 999.39 reproduction on literal 2.15.0 (d5acc19) + scope_bind.py contract + phase lookup that refuses duplicates, ambiguous prefixes and container names
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
