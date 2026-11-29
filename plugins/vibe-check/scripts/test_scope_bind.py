@@ -388,18 +388,27 @@ class Cli(unittest.TestCase):
                 self.assertEqual(run_cli(root, argv),
                                  (2, "", scope_bind.REASON_ARGS))
 
-    def test_other_subcommands_not_implemented(self):
+    def test_target_subcommands_bad_arguments(self):
         root = layout(self, LAYOUTS["flat"])
         cases = (
             ["target-check"],
             ["target-check", "--state", "s", "--kind", "pr", "--value", "13",
-             "--repo", "r", "--finalize", "0", "--command", "review"],
-            ["target-stamp", "--state", "s", "--kind", "pr", "--value", "13"],
+             "--repo", "r", "--finalize", "0"],
+            ["target-check", "--state", "s\nTARGET=match", "--kind", "pr",
+             "--value", "13", "--repo", "r", "--finalize", "0", "--command",
+             "review"],
+            ["target-stamp"],
+            ["target-stamp", "--state", "s", "--kind", "pr"],
+            ["target-stamp", "--state", "s", "--kind", "pr", "--value", "13",
+             "--date", "2026-01-02"],
         )
         for argv in cases:
             with self.subTest(argv=argv):
                 self.assertEqual(run_cli(root, argv),
-                                 (2, "", scope_bind.REASON_NOT_IMPLEMENTED))
+                                 (2, "", scope_bind.REASON_ARGS))
+
+    def test_no_subcommand_is_a_stub(self):
+        self.assertIsNone(getattr(scope_bind, "REASON_NOT_IMPLEMENTED", None))
 
     def test_cli_constants_are_the_contract(self):
         self.assertEqual((scope_bind.EXIT_OK, scope_bind.EXIT_HALT,
@@ -2070,6 +2079,352 @@ class TargetStamp(unittest.TestCase):
                 self.assertEqual(run_cli(os.path.dirname(state), argv),
                                  (2, "", scope_bind.REASON_ARGS))
                 self.assertEqual(read_bytes(state), before)
+
+
+# --- target-check / target-stamp: AST locks, named scenarios, mutants -------
+
+_WRITE_OS = {"replace", "rename", "renames", "remove", "unlink", "makedirs",
+             "mkdir", "rmdir", "removedirs", "chmod", "write", "truncate",
+             "symlink", "link", "fdopen"}
+
+
+def _module_call(node, module):
+    func = node.func
+    if (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+            and func.value.id == module):
+        return func.attr
+    return None
+
+
+def _mode_of(node, default="r"):
+    mode = node.args[1] if len(node.args) > 1 else None
+    for kw in node.keywords:
+        if kw.arg == "mode":
+            mode = kw.value
+    if mode is None:
+        return default
+    if isinstance(mode, ast.Constant) and isinstance(mode.value, str):
+        return mode.value
+    return "?"
+
+
+def _is_write_mode(mode):
+    return mode == "?" or any(c in mode for c in "wax+")
+
+
+def _write_call(node):
+    """A description when `node` can write or move a file, else None
+    (copied from test_scope_trust, plus the review_archive moves)."""
+    attr = _module_call(node, "os")
+    if attr == "fdopen":
+        return "os.fdopen" if _is_write_mode(_mode_of(node)) else None
+    if attr in _WRITE_OS:
+        return "os." + attr
+    attr = _module_call(node, "tempfile")
+    if attr is not None:
+        return "tempfile." + attr
+    attr = _module_call(node, "review_archive")
+    if attr is not None and attr != "superseded_base":
+        return "review_archive." + attr
+    if isinstance(node.func, ast.Name) and node.func.id == "open":
+        return "open" if _is_write_mode(_mode_of(node)) else None
+    func = node.func
+    if (isinstance(func, ast.Attribute) and func.attr in ("write", "dump")
+            and not (isinstance(func.value, ast.Attribute)
+                     and func.value.attr in ("stdout", "stderr")
+                     and getattr(func.value.value, "id", None) == "sys")):
+        return "." + func.attr
+    return None
+
+
+# The only writes allowed outside write_target: the one no-clobber set-aside
+# in target_check, and _emit's write of a standard stream's bytes.
+_WRITE_ALLOWED = {("review_archive.archive", "target_check"),
+                  (".write", "_emit")}
+
+
+def _walk_owned(source):
+    """(call node, name of the innermost enclosing function) pairs."""
+    pairs = []
+
+    def visit(node, owner):
+        for child in ast.iter_child_nodes(node):
+            inner = owner
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                inner = child.name
+            if isinstance(child, ast.Call):
+                pairs.append((child, inner))
+            visit(child, inner)
+
+    visit(ast.parse(source), "<module>")
+    return pairs
+
+
+def write_site_problems(source):
+    problems = []
+    replaces = archives = 0
+    for call, owner in _walk_owned(source):
+        what = _write_call(call)
+        if what is None:
+            continue
+        if what == "review_archive.archive" and owner == "target_check":
+            archives += 1
+        if owner != "write_target" and (what, owner) not in _WRITE_ALLOWED:
+            problems.append("line %d: %s outside write_target (in %s)"
+                            % (call.lineno, what, owner))
+        if what == "os.replace" and owner == "write_target":
+            replaces += 1
+    if not replaces:
+        problems.append("no os.replace in write_target (lock is vacuous)")
+    if archives != 1:
+        problems.append("%d review_archive.archive calls in target_check"
+                        % archives)
+    return problems
+
+
+def read_site_problems(source):
+    """Every open or read of a file sits in read_state_for_target."""
+    problems = []
+    reads = 0
+    for call, owner in _walk_owned(source):
+        what = _open_call(call)
+        if what is None:
+            continue
+        if owner == "read_state_for_target":
+            reads += 1
+        else:
+            problems.append("line %d: %s outside read_state_for_target (in "
+                            "%s)" % (call.lineno, what, owner))
+    if not reads:
+        problems.append("no read in read_state_for_target (lock is vacuous)")
+    return problems
+
+
+LOCK_WRITE_REPLACE = "\n\ndef _x(p):\n    os.replace(p, p)\n"
+LOCK_WRITE_OPEN = ("\n\ndef target_stamp(p):\n    with open(p, 'w') as fh:\n"
+                   "        fh.write('x')\n")
+LOCK_WRITE_ARCHIVE = ("\n\ndef _z(p):\n"
+                      "    return review_archive.archive(p, '.', 'b', '')\n")
+LOCK_WRITE_MIGRATE = ("\n\ndef target_check(p):\n"
+                      "    return review_archive.migrate(p, p)\n")
+LOCK_WRITE_TEMP = ("\n\ndef target_stamp(p):\n"
+                   "    return tempfile.mkstemp(dir=p)\n")
+LOCK_READ_OPEN = "\n\ndef _r(p):\n    return open(p, 'rb').read()\n"
+LOCK_READ_OS = "\n\ndef target_check(p):\n    return os.read(p, 1)\n"
+
+
+class TargetLocks(unittest.TestCase):
+    """T-68-23: one writer of the state (write_target), one reader
+    (read_state_for_target), one set-aside move; each lock can trip."""
+
+    def test_write_site_is_write_target_only(self):
+        self.assertEqual(write_site_problems(_helper_source()), [])
+
+    def test_write_site_lock_trips(self):
+        for snippet in (LOCK_WRITE_REPLACE, LOCK_WRITE_OPEN,
+                        LOCK_WRITE_ARCHIVE, LOCK_WRITE_MIGRATE,
+                        LOCK_WRITE_TEMP):
+            with self.subTest(snippet=snippet):
+                _trips(self, write_site_problems, snippet)
+
+    def test_write_site_lock_vacuous(self):
+        self.assertEqual(write_site_problems("def other():\n    pass\n"),
+                         ["no os.replace in write_target (lock is vacuous)",
+                          "0 review_archive.archive calls in target_check"])
+
+    def test_state_read_site_is_single(self):
+        self.assertEqual(read_site_problems(_helper_source()), [])
+
+    def test_state_read_site_lock_trips(self):
+        for snippet in (LOCK_READ_OPEN, LOCK_READ_OS):
+            with self.subTest(snippet=snippet):
+                _trips(self, read_site_problems, snippet)
+
+    def test_state_read_site_lock_vacuous(self):
+        self.assertEqual(read_site_problems("def other():\n    pass\n"),
+                         ["no read in read_state_for_target (lock is "
+                          "vacuous)"])
+
+
+def _expect_check(case, problems, label, owner, kind, value, helper,
+                  want_rc, want_first_line, **kw):
+    state = write_state(case, state_with(owner) if owner is not _LEGACY
+                        else state_with())
+    rc, out, err = run_check(state, kind, value, helper=helper, **kw)
+    first = (out or err).split("\n")[0]
+    if (rc, first) != (want_rc, want_first_line):
+        problems.append("%s: %r" % (label, (rc, out, err)))
+    return state
+
+
+_LEGACY = object()
+
+
+def scenario_slug_not_compared(case, helper=SCOPE_BIND_PY):
+    """D-05: feat/a and feat-a are different owners."""
+    problems = []
+    _expect_check(case, problems, "feat/a vs feat-a", tgt("default", "feat/a"),
+                  "default", "feat-a", helper, 0, "TARGET=set-aside")
+    return problems
+
+
+def scenario_kind_compared(case, helper=SCOPE_BIND_PY):
+    """D-04: the same text as a default and as a range target differs."""
+    problems = []
+    _expect_check(case, problems, "default vs range on one value",
+                  tgt("default", "main..x"), "range", "main..x", helper, 0,
+                  "TARGET=set-aside")
+    return problems
+
+
+def scenario_set_aside_never_closes(case, helper=SCOPE_BIND_PY):
+    """T-68-21: the set-aside name is not a close-out name."""
+    problems = []
+    state = _expect_check(case, problems, "set aside", tgt("pr", "12"), "pr",
+                          "13", helper, 0, "TARGET=set-aside")
+    if review_archive_closed(state):
+        problems.append("the set-aside marked the key closed")
+    return problems
+
+
+def review_archive_closed(state):
+    import review_archive
+    return review_archive._closed_under_current(state)
+
+
+def scenario_finalize_moves_nothing(case, helper=SCOPE_BIND_PY):
+    """D-08: a Close out run never archives."""
+    problems = []
+    state = _expect_check(case, problems, "finalize", tgt("pr", "12"), "pr",
+                          "13", helper, 1, "Saved progress belongs to PR "
+                          "#12, not PR #13. Nothing was written or archived. "
+                          "Run /review 12 --finalize to close out PR #12, or "
+                          "run /review 13 to archive that progress and start "
+                          "PR #13 at pass 1.", finalize="1")
+    if not os.path.exists(state) or superseded_files(state):
+        problems.append("the Close out run moved the state")
+    return problems
+
+
+def scenario_legacy_default_not_adopted(case, helper=SCOPE_BIND_PY):
+    """D-09: only a GSD file is adopted."""
+    problems = []
+    for kind, value in (("default", "feat/a"), ("pr", "12"),
+                        ("range", "main..feat"), ("all", "")):
+        _expect_check(case, problems, "legacy " + kind, _LEGACY, kind, value,
+                      helper, 0, "TARGET=set-aside")
+    return problems
+
+
+def scenario_legacy_gsd_repo_prefix(case, helper=SCOPE_BIND_PY):
+    """D-09 / OQ-3: a phase id that could be a <repo>-<branch> key is not
+    adopted."""
+    problems = []
+    _expect_check(case, problems, "legacy repo-feat", _LEGACY, "gsd",
+                  "repo-feat", helper, 0, "TARGET=set-aside")
+    return problems
+
+
+def scenario_stored_owner_validated(case, helper=SCOPE_BIND_PY):
+    """T-68-19: a stored owner that fails its rule is never echoed."""
+    problems = []
+    for finalize in ("0", "1"):
+        state = write_state(case, state_with(
+            tgt("default", "$(touch %s)" % MARKER)))
+        rc, out, err = run_check(state, "default", "main", finalize=finalize,
+                                 helper=helper)
+        if "touch" in out + err:
+            problems.append("finalize %s echoed the stored owner" % finalize)
+        if rc != int(finalize):
+            problems.append("finalize %s: rc %d" % (finalize, rc))
+    return problems
+
+
+def scenario_stamp_refuses_other_owner(case, helper=SCOPE_BIND_PY):
+    """T-68-23: target-stamp never overwrites a different owner."""
+    problems = []
+    state = write_state(case, state_with(tgt("pr", "12")))
+    before = read_bytes(state)
+    got = run_stamp(state, "pr", "13", helper=helper)
+    _expect(problems, "stamp pr 13 over pr 12", got,
+            (1, "", HALT_STAMP_OTHER_T))
+    if read_bytes(state) != before:
+        problems.append("the state was rewritten")
+    return problems
+
+
+TARGET_SCENARIOS = (scenario_slug_not_compared, scenario_kind_compared,
+                    scenario_set_aside_never_closes,
+                    scenario_finalize_moves_nothing,
+                    scenario_legacy_default_not_adopted,
+                    scenario_legacy_gsd_repo_prefix,
+                    scenario_stored_owner_validated,
+                    scenario_stamp_refuses_other_owner)
+
+MUTANT_SLUG_COMPARE = (
+    '    same_value = stored["value"] == value\n',
+    '    same_value = (stored["value"].replace("/", "-")\n'
+    '                  == value.replace("/", "-"))\n')
+MUTANT_KIND_IGNORED = ('    same_kind = stored["kind"] == kind\n',
+                       "    same_kind = True\n")
+MUTANT_ARCHIVED_SUFFIX = (
+    "review_archive.superseded_base(state_path, date)",
+    'os.path.basename(state_path) + ".archived-" + date')
+MUTANT_FINALIZE_SETS_ASIDE = ('    if finalize == "1":\n', "    if False:\n")
+MUTANT_LEGACY_ANY_KIND = ('    legacy_gsd = kind == "gsd" and repo != ""\n',
+                          '    legacy_gsd = repo != ""\n')
+MUTANT_REPO_PREFIX_DROPPED = (
+    '    could_be_branch_key = value.startswith(repo + "-")\n',
+    "    could_be_branch_key = False\n")
+MUTANT_OWNER_UNVALIDATED = ("    owner_known = valid_target(stored)\n",
+                            "    owner_known = isinstance(stored, dict)\n")
+MUTANT_STAMP_OVERWRITES = (
+    '        return (EXIT_HALT, "", HALT_STAMP_OTHER)\n', "        pass\n")
+
+
+class TargetMutants(unittest.TestCase):
+    """Each owner rule is proven by a one-anchor helper mutant that breaks
+    its named scenario."""
+
+    def test_mutant_target_scenarios_hold_on_the_real_helper(self):
+        for scenario in TARGET_SCENARIOS:
+            with self.subTest(scenario=scenario.__name__):
+                self.assertEqual(scenario(self), [])
+
+    def _breaks(self, scenario, old, new):
+        helper = mutated_helper(self, old, new)
+        self.assertNotEqual(scenario(self, helper=helper), [],
+                            "mutant %r -> %r did not break %s"
+                            % (old, new, scenario.__name__))
+
+    def test_mutant_slug_compare_trips(self):
+        self._breaks(scenario_slug_not_compared, *MUTANT_SLUG_COMPARE)
+
+    def test_mutant_kind_ignored_trips(self):
+        self._breaks(scenario_kind_compared, *MUTANT_KIND_IGNORED)
+
+    def test_mutant_archived_suffix_trips(self):
+        self._breaks(scenario_set_aside_never_closes, *MUTANT_ARCHIVED_SUFFIX)
+
+    def test_mutant_finalize_sets_aside_trips(self):
+        self._breaks(scenario_finalize_moves_nothing,
+                     *MUTANT_FINALIZE_SETS_ASIDE)
+
+    def test_mutant_legacy_default_adopted_trips(self):
+        self._breaks(scenario_legacy_default_not_adopted,
+                     *MUTANT_LEGACY_ANY_KIND)
+
+    def test_mutant_legacy_gsd_repo_prefix_rule_dropped_trips(self):
+        self._breaks(scenario_legacy_gsd_repo_prefix,
+                     *MUTANT_REPO_PREFIX_DROPPED)
+
+    def test_mutant_stored_owner_validation_dropped_trips(self):
+        self._breaks(scenario_stored_owner_validated,
+                     *MUTANT_OWNER_UNVALIDATED)
+
+    def test_mutant_stamp_overwrites_other_owner_trips(self):
+        self._breaks(scenario_stamp_refuses_other_owner,
+                     *MUTANT_STAMP_OVERWRITES)
 
 
 if __name__ == "__main__":

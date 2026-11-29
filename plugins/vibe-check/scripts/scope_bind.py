@@ -62,13 +62,42 @@ pr --text TEXT --remote URL
     is parsed only, never printed. --remote is required.)
 
 target-check --state S --kind K --value V --repo NAME --finalize 0|1 --command review|deep-review [--date YYYY-MM-DD]
+    Saved progress has one owner, the root key `target` = {kind, value}:
+    default the exact branch name ("" for a detached HEAD); pr the
+    PR_TARGET value printed by `pr`; range the RANGE= text; gsd the
+    resolved phase folder name; all the narrow path ("" = whole tree).
+    Kind and value are compared exactly (`feat/a` is not `feat-a`).
+    exit 0: stdout one of
+            "TARGET=new\n"     no state file at S
+            "TARGET=match\n"   S belongs to this target
+            "TARGET=adopt\n"   S has no recorded owner, K is gsd, NAME is
+                               non-empty and V does not start with NAME-
+                               (the phase id cannot also be a
+                               <repo>-<branch> key)
+            "TARGET=set-aside\nSUPERSEDED=<S>.superseded-<date>[-N]\n
+             NOTICE=<one line>\n"
+                               --finalize 0 and S is anything else: S was
+                               moved aside, no-clobber, bytes preserved
+    exit 1: --finalize 1 and S is not this target's: stderr names the owner
+            and both next steps, nothing is moved or written; or the
+            set-aside move failed (stderr: the reason, then HALT_SET_ASIDE;
+            S left in place).
+    A stored owner is shown only after it passed its kind's rule; an invalid
+    one gets a generic sentence and is never echoed.
 
 target-stamp --state S --kind K --value V
+    The only writer of the root `target`.
+    exit 0: "TARGET_RECORD=written\n" (the key was added; every other key
+            and pass unchanged; temp file + os.replace) or
+            "TARGET_RECORD=unchanged\n" (the same target was present).
+    exit 1: HALT_STAMP_OTHER (a different or invalid target is present) or
+            HALT_STAMP_STATE (S missing, unreadable, not a JSON object, or
+            the write failed); the file is left as it was.
 
 Exit codes: 0 done; 1 a user-facing refusal whose full message is already
-on stderr (the fence only exits 1); 2 bad arguments or a subcommand that is
-not implemented, printed as one fixed `refused: ...` line on stderr (the
-fence treats any non-zero exit as a halt).
+on stderr (the fence only exits 1); 2 bad arguments, printed as one fixed
+`refused: ...` line on stderr (the fence treats any non-zero exit as a
+halt).
 
 Nothing here runs a program or raises on bad input; reasons are fixed
 strings that never echo an untrusted value; the phase lookup lists
@@ -78,17 +107,17 @@ rewrite and target-check's no-clobber set-aside.
 I/O: stdlib imports exactly {datetime, json, os, re, sys, tempfile} plus the siblings carry_state and review_archive
 """
 
-import datetime  # noqa: F401  (target-check archive date)
-import json  # noqa: F401  (target records)
+import datetime
+import json
 import os
-import re  # noqa: F401  (id and range rules)
+import re
 import sys
-import tempfile  # noqa: F401  (target-stamp atomic rewrite)
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import carry_state  # noqa: E402,F401  (state parse for the target checks)
-import review_archive  # noqa: E402,F401  (no-clobber set-aside)
+import carry_state  # noqa: E402  (strict state parse)
+import review_archive  # noqa: E402  (no-clobber set-aside)
 
 EXIT_OK, EXIT_HALT, EXIT_USAGE = 0, 1, 2
 KINDS = ("default", "pr", "range", "gsd", "all")
@@ -96,7 +125,6 @@ CONTAINER_NAMES = ("phases", "milestones")
 CONTAINER_SUFFIX = "-phases"
 MAX_LISTED = 20
 REASON_ARGS = "refused: scope_bind arguments\n"
-REASON_NOT_IMPLEMENTED = "refused: scope_bind subcommand not implemented\n"
 HALT_PHASE_ID = ("Review halted — the phase id may hold only letters, digits, "
                  "dot, underscore and hyphen (no slashes), and cannot be . or "
                  "..; nothing was scored.\n")
@@ -124,6 +152,35 @@ HALT_RANGE = ("Review halted — the range is not in an accepted form; nothing w
 HALT_PR = ("Review halted — the pull request reference is not in an accepted form; nothing was scored. "
            "Give the PR number (for example 13) or its web address (for example "
            "https://github.com/owner/repo/pull/13).\n")
+HALT_SET_ASIDE = ("Review halted — the saved progress could not be archived (the line above "
+                  "says why); it was left in place and nothing was scored.\n")
+HALT_STAMP_OTHER = ("Review halted — the saved progress already belongs to a different review; "
+                    "nothing was recorded.\n")
+HALT_STAMP_STATE = ("Review halted — the saved progress file could not be read or written; "
+                    "nothing was recorded.\n")
+COMMANDS = ("review", "deep-review")
+MAX_BRANCH_BYTES = 255
+# %s = the command word. `<start>` is printed literally: it is advice to the
+# reader, and NOTICE text is never substituted into a command.
+NOTICE_TAIL = (" Open findings in the archived progress are not carried forward. A default "
+               "review's pass 1 covers only uncommitted changes: run /%s <start>..HEAD to "
+               "re-review committed work.")
+NOTICE_OWNER = "Saved progress for %s was archived (kept at %s). Starting %s at pass 1."
+NOTICE_LEGACY = ("Saved progress here was saved by an earlier version of vibe-check, which did "
+                 "not record which review it belongs to. It was archived (kept at %s). "
+                 "Starting %s at pass 1.")
+NOTICE_UNMATCHED = ("Saved progress here could not be matched to a review. It was archived "
+                    "(kept at %s). Starting %s at pass 1.")
+REFUSE_OWNER = ("Saved progress belongs to %s, not %s. Nothing was written or archived. %s to "
+                "close out %s, or run %s to archive that progress and start %s at pass 1.\n")
+REFUSE_LEGACY = ("Saved progress here was saved by an earlier version of vibe-check, which did "
+                 "not record which review it belongs to, so it cannot be closed out. Nothing "
+                 "was written or archived. Run %s to archive it (it is kept next to the state "
+                 "file under a .superseded-<date> name) and start %s at pass 1.\n")
+REFUSE_UNMATCHED = ("Saved progress here could not be matched to a review, so it cannot be "
+                    "closed out. Nothing was written or archived. Run %s to archive it (it is "
+                    "kept next to the state file under a .superseded-<date> name) and start %s "
+                    "at pass 1.\n")
 
 # The characters a range endpoint may hold (D-10). `*`, not `+`: the
 # empty-endpoint rule is its own statement in valid_range.
@@ -140,6 +197,8 @@ _PR_ADDRESS = re.compile(
     r"(?:\?" + _PR_TAIL + r")?(?:#" + _PR_TAIL + r")?")
 _PR_IDENTITY = re.compile(
     r"[a-z0-9.-]+(?::[0-9]+)?/[a-z0-9._-]+/[a-z0-9._-]+#[1-9][0-9]*")
+_ALL_PATH = re.compile(r"[A-Za-z0-9._*/-]*")
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # Remote forms. Groups: host, port, owner, repo (repo may end in .git).
 _USERINFO = r"(?:[A-Za-z0-9._~%:+-]*@)?"
 _REMOTE_PATH = r"/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/?"
@@ -383,6 +442,216 @@ def pr_ref(text, remote):
     return (EXIT_OK, "PR_REF=%s\nPR_TARGET=%s\n" % (ref, target), "")
 
 
+def _branch_like(value):
+    """The default-kind rule: a str of at most 255 UTF-8 bytes holding no
+    control character, no DEL and none of $ ` " \\ ("" = detached HEAD)."""
+    if not isinstance(value, str):
+        return False
+    try:
+        size = len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        return False
+    return size <= MAX_BRANCH_BYTES and not any(
+        ord(c) < 0x20 or c in '\x7f$`"\\' for c in value)
+
+
+def valid_target_value(kind, value):
+    """`value` is valid for `kind` (used for --value and for a stored
+    target). A gsd value is a phase folder NAME, which may hold a space,
+    +, , or parentheses, so the typed-id rule is not applied to it."""
+    if kind == "default":
+        return _branch_like(value)
+    if kind == "pr":
+        return valid_pr_target(value)
+    if kind == "range":
+        return valid_range(value)
+    if kind == "gsd":
+        return _branch_like(value) and value != "" and "/" not in value
+    if kind == "all":
+        return isinstance(value, str) and _ALL_PATH.fullmatch(value) is not None
+    return False
+
+
+def valid_target(target):
+    """A dict with exactly the keys kind and value, kind in KINDS and value
+    valid for that kind."""
+    if not isinstance(target, dict) or set(target) != {"kind", "value"}:
+        return False
+    kind = target["kind"]
+    return isinstance(kind, str) and kind in KINDS and valid_target_value(
+        kind, target["value"])
+
+
+def display(kind, value):
+    """How a (valid) target is named to the reader."""
+    if kind == "default":
+        return "branch " + value if value else "a detached HEAD"
+    if kind == "pr":
+        return "PR #" + value if _PR_NUMBER.fullmatch(value) else "PR " + value
+    if kind == "range":
+        return "range " + value
+    if kind == "gsd":
+        return "phase " + value
+    return "--all " + value if value else "--all (whole tree)"
+
+
+def review_command(command, kind, value):
+    """The command that reviews a (valid) target, with `command` as the
+    command word."""
+    if kind == "default":
+        return "/" + command
+    if kind == "pr" and _PR_NUMBER.fullmatch(value) is None:
+        where, number = value.split("#")
+        return "/%s https://%s/pull/%s" % (command, where, number)
+    if kind == "all":
+        return "/%s --all" % command + (" " + value if value else "")
+    return "/%s %s" % (command, value)
+
+
+def _close_out_step(command, kind, value):
+    """The next step that closes out an OWNER target."""
+    if kind == "default":
+        if not value:
+            return "Check out that commit and run /%s --finalize" % command
+        return "Switch to branch %s and run /%s --finalize" % (value, command)
+    return "Run %s --finalize" % review_command(command, kind, value)
+
+
+def _same_target(stored, kind, value):
+    """Exact equality on kind and value (never a sanitized name)."""
+    same_kind = stored["kind"] == kind
+    same_value = stored["value"] == value
+    return same_kind and same_value
+
+
+def read_state_for_target(state_path):
+    """("absent", None) when no regular file is at state_path;
+    ("unreadable", None) when it cannot be read, is not strict UTF-8 JSON,
+    or is not a JSON object; ("ok", state) otherwise. The one state read."""
+    if not os.path.isfile(state_path):
+        return "absent", None
+    try:
+        with open(state_path, "rb") as fh:
+            data = fh.read()
+        state = carry_state.load_json_text(data.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return "unreadable", None
+    if not isinstance(state, dict):
+        return "unreadable", None
+    return "ok", state
+
+
+def _valid_date(date):
+    if not isinstance(date, str) or _DATE.fullmatch(date) is None:
+        return False
+    try:
+        datetime.datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
+def _target_args_ok(state_path, kind, value):
+    """The state path is non-empty and one printable line (it is printed in
+    SUPERSEDED= and NOTICE=); the kind is known; the value obeys its rule."""
+    return (isinstance(state_path, str) and state_path != ""
+            and not any(ord(c) < 0x20 or c == "\x7f" for c in state_path)
+            and kind in KINDS and valid_target_value(kind, value))
+
+
+def target_check(state_path, kind, value, repo, finalize, command, date=None):
+    """(code, stdout text, stderr text) for `target-check`."""
+    if not (_target_args_ok(state_path, kind, value)
+            and isinstance(repo, str) and finalize in ("0", "1")
+            and command in COMMANDS
+            and (date is None or _valid_date(date))):
+        return (EXIT_USAGE, "", REASON_ARGS)
+    status, state = read_state_for_target(state_path)
+    if status == "absent":
+        return (EXIT_OK, "TARGET=new\n", "")
+    stored = state.get("target") if status == "ok" else None
+    owner_known = valid_target(stored)
+    if owner_known and _same_target(stored, kind, value):
+        return (EXIT_OK, "TARGET=match\n", "")
+    legacy = status == "ok" and "target" not in state
+    legacy_gsd = kind == "gsd" and repo != ""
+    could_be_branch_key = value.startswith(repo + "-")
+    if legacy and legacy_gsd and not could_be_branch_key:
+        return (EXIT_OK, "TARGET=adopt\n", "")
+    this = display(kind, value)
+    this_command = review_command(command, kind, value)
+    if finalize == "1":
+        if owner_known:
+            owner = display(stored["kind"], stored["value"])
+            step = _close_out_step(command, stored["kind"], stored["value"])
+            return (EXIT_HALT, "", REFUSE_OWNER % (owner, this, step, owner,
+                                                   this_command, this))
+        refusal = REFUSE_LEGACY if legacy else REFUSE_UNMATCHED
+        return (EXIT_HALT, "", refusal % (this_command, this))
+    date = date or datetime.date.today().strftime("%Y-%m-%d")
+    try:
+        archived = review_archive.archive(
+            state_path, os.path.dirname(state_path) or ".",
+            review_archive.superseded_base(state_path, date), "")
+    except OSError as exc:
+        reason = " ".join(str(exc).split())
+        return (EXIT_HALT, "", reason + "\n" + HALT_SET_ASIDE)
+    if owner_known:
+        head = NOTICE_OWNER % (display(stored["kind"], stored["value"]),
+                               archived, this)
+    elif legacy:
+        head = NOTICE_LEGACY % (archived, this)
+    else:
+        head = NOTICE_UNMATCHED % (archived, this)
+    return (EXIT_OK, "TARGET=set-aside\nSUPERSEDED=%s\nNOTICE=%s\n"
+            % (archived, head + NOTICE_TAIL % command), "")
+
+
+def write_target(state_path, state):
+    """Atomically rewrite the state file -> True, or False when it could not
+    be written. The one write site in this helper: a temp file in the
+    state's own directory, fsync, then os.replace."""
+    tmp = None
+    try:
+        data = json.dumps(state, allow_nan=False).encode("utf-8")
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(state_path) or ".",
+                                   prefix=".tmp-target-")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, state_path)
+        tmp = None
+        return True
+    except (OSError, ValueError):
+        return False
+    finally:
+        if tmp is not None:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def target_stamp(state_path, kind, value):
+    """(code, stdout text, stderr text) for `target-stamp`."""
+    if not _target_args_ok(state_path, kind, value):
+        return (EXIT_USAGE, "", REASON_ARGS)
+    status, state = read_state_for_target(state_path)
+    if status != "ok":
+        return (EXIT_HALT, "", HALT_STAMP_STATE)
+    if "target" in state:
+        stored = state["target"]
+        if valid_target(stored) and _same_target(stored, kind, value):
+            return (EXIT_OK, "TARGET_RECORD=unchanged\n", "")
+        return (EXIT_HALT, "", HALT_STAMP_OTHER)
+    new = json.loads(json.dumps(state, allow_nan=False))
+    new["target"] = {"kind": kind, "value": value}
+    if not write_target(state_path, new):
+        return (EXIT_HALT, "", HALT_STAMP_STATE)
+    return (EXIT_OK, "TARGET_RECORD=written\n", "")
+
+
 def _parse(argv):
     """(subcommand, {option: value}) or None. A value is taken as given,
     even when it is empty or starts with `-`."""
@@ -413,9 +682,6 @@ def _emit(stream, text):
 
 def run(argv):
     """CLI body: writes stdout/stderr itself, returns the exit code."""
-    if argv and argv[0] in ("target-check", "target-stamp"):
-        _emit(sys.stderr, REASON_NOT_IMPLEMENTED)
-        return EXIT_USAGE
     parsed = _parse(argv)
     if parsed is None:
         _emit(sys.stderr, REASON_ARGS)
@@ -427,6 +693,14 @@ def run(argv):
         code, out, err = pr_ref(opts["--text"], opts["--remote"])
     elif cmd == "phase" and opts.get("--planning") and "--id" in opts:
         code, out, err = phase(opts["--planning"], opts["--id"])
+    elif cmd == "target-check" and len(opts) >= 6 and all(
+            o in opts for o in _OPTIONS[cmd][:6]):
+        code, out, err = target_check(
+            opts["--state"], opts["--kind"], opts["--value"], opts["--repo"],
+            opts["--finalize"], opts["--command"], opts.get("--date"))
+    elif cmd == "target-stamp" and len(opts) == 3:
+        code, out, err = target_stamp(opts["--state"], opts["--kind"],
+                                      opts["--value"])
     else:
         _emit(sys.stderr, REASON_ARGS)
         return EXIT_USAGE
