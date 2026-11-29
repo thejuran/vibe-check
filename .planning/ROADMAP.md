@@ -160,7 +160,7 @@ Plans:
 **Wave 2** *(blocked on Wave 1 completion)*
 
 - [x] 68-02-PLAN.md — Lookup fence calls the helper; both-layout fixtures; differential vs literal 2.15.0; state-isolation wording corrected (WR-01)
-- [ ] 68-03-PLAN.md — TDD: range-text allowlist (999.48) and PR-reference allowlist in the helper
+- [x] 68-03-PLAN.md — TDD: range-text allowlist (999.48) and PR-reference allowlist in the helper
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
