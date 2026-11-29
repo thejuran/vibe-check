@@ -4323,5 +4323,52 @@ class TestNeedsVerificationDecisionEvidence(unittest.TestCase):
             self.assertEqual(carry_state.decision_state(nv_row(s), s), "current")
 
 
+class TestRootTargetTolerated(TempDirCase):
+    """v2.16 Phase 68 (D-04, BIND-03): the optional root key `target`, written
+    only by `scope_bind.py target-stamp`, survives both writers and changes no
+    read, so no existing state needs a migration."""
+
+    TARGET = {"kind": "default", "value": "feat/a"}
+
+    def _with_and_without(self):
+        bare = load_fixture()
+        bare = carry_state.record_decisions(bare, defer_payload())
+        self.assertIsNotNone(bare)
+        stamped = dict(copy.deepcopy(bare), target=dict(self.TARGET))
+        return bare, stamped
+
+    def test_target_root_key_survives_record_decisions(self):
+        _bare, stamped = self._with_and_without()
+        path = self.write("d.json", json.dumps(
+            defer_payload(decision="dismiss", reason="not a bug")))
+        proc = run_cli(["record-decisions", "--decisions-file", path],
+                       json.dumps(stamped).encode())
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode())
+        out = json.loads(proc.stdout.decode())
+        self.assertEqual(out.get("target"), self.TARGET)
+        self.assertEqual(out["passes"], stamped["passes"])
+
+    def test_target_root_key_survives_record_fix_verdicts(self):
+        _bare, stamped = self._with_and_without()
+        path = self.write("v.json", json.dumps(verdict_payload()))
+        proc = run_cli(["record-fix-verdicts", "--verdicts-file", path],
+                       json.dumps(stamped).encode())
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode())
+        out = json.loads(proc.stdout.decode())
+        self.assertEqual(out.get("target"), self.TARGET)
+        self.assertIn(ARCH_HASH, out["fix_verdicts"])
+
+    def test_target_root_key_does_not_change_read_subcommands(self):
+        bare, stamped = self._with_and_without()
+        self.assertEqual(carry_state.deferred(bare), [ARCH_HASH])
+        for sub in ("decided", "deferred", "finalize-counts", "last-head-sha"):
+            with self.subTest(sub=sub):
+                a = run_cli([sub], json.dumps(bare).encode())
+                b = run_cli([sub], json.dumps(stamped).encode())
+                self.assertEqual(a.returncode, 0, a.stderr.decode())
+                self.assertEqual((a.returncode, a.stdout, a.stderr),
+                                 (b.returncode, b.stdout, b.stderr))
+
+
 if __name__ == "__main__":
     unittest.main()

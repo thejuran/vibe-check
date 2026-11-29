@@ -19,6 +19,7 @@ Layouts (directories under `<root>/.planning/`):
 """
 
 import ast
+import json
 import os
 import shutil
 import stat
@@ -1454,6 +1455,621 @@ class RangePrPure(unittest.TestCase):
                                side_effect=AssertionError("listed")):
             self.assertEqual(scope_bind.range_text("main..feat")[0], 0)
             self.assertEqual(scope_bind.pr_ref(GH_13, R_DEFAULT)[0], 0)
+
+
+# --- target-check / target-stamp: the saved-progress owner (D-04..D-09) ----
+#
+# Every expected sentence below is composed here from the templates of the
+# plan's feature block and literal fixture values; the helper's own display
+# and command functions are what is under test, so they are never called to
+# build an expectation.
+
+DATE_T = "2026-01-02"
+STATE_NAME = "repo-feat-a.json"
+TAIL_T = (" Open findings in the archived progress are not carried forward. "
+          "A default review's pass 1 covers only uncommitted changes: run "
+          "/%s <start>..HEAD to re-review committed work.")
+NOTICE_OWNER_T = ("Saved progress for %s was archived (kept at %s). "
+                  "Starting %s at pass 1.")
+NOTICE_LEGACY_T = ("Saved progress here was saved by an earlier version of "
+                   "vibe-check, which did not record which review it belongs "
+                   "to. It was archived (kept at %s). Starting %s at pass 1.")
+NOTICE_UNMATCHED_T = ("Saved progress here could not be matched to a review. "
+                      "It was archived (kept at %s). Starting %s at pass 1.")
+REFUSE_OWNER_T = ("Saved progress belongs to %s, not %s. Nothing was written "
+                  "or archived. %s to close out %s, or run %s to archive that "
+                  "progress and start %s at pass 1.\n")
+REFUSE_LEGACY_T = ("Saved progress here was saved by an earlier version of "
+                   "vibe-check, which did not record which review it belongs "
+                   "to, so it cannot be closed out. Nothing was written or "
+                   "archived. Run %s to archive it (it is kept next to the "
+                   "state file under a .superseded-<date> name) and start %s "
+                   "at pass 1.\n")
+REFUSE_UNMATCHED_T = ("Saved progress here could not be matched to a review, "
+                      "so it cannot be closed out. Nothing was written or "
+                      "archived. Run %s to archive it (it is kept next to the "
+                      "state file under a .superseded-<date> name) and start "
+                      "%s at pass 1.\n")
+HALT_SET_ASIDE_T = ("Review halted — the saved progress could not be archived "
+                    "(the line above says why); it was left in place and "
+                    "nothing was scored.\n")
+HALT_STAMP_OTHER_T = ("Review halted — the saved progress already belongs to a "
+                      "different review; nothing was recorded.\n")
+HALT_STAMP_STATE_T = ("Review halted — the saved progress file could not be "
+                      "read or written; nothing was recorded.\n")
+COMMAND_WORDS = ("review", "deep-review")
+
+
+def state_with(target=None, passes=1):
+    """A state valid under the strict future schema; `target` None leaves
+    the root key out (a state saved before Phase 68)."""
+    finding = {"id": "F-001", "file": "src/app.py", "line": 12,
+               "title": "a title", "category": "security",
+               "severity": "high", "agent": "security",
+               "agent_confidence": 80, "problem": "a problem",
+               "source_window": "a window", "orchestrator_score": 71,
+               "band": "critical", "attribution": ["security"],
+               "status": "new", "stable_hash": "abc123"}
+    state = {"medium_acknowledgments": {}, "passes": [
+        {"pass_number": n, "head_sha": "deadbeef",
+         "timestamp": "2026-09-08T12:00:00Z", "mode": "review",
+         "diff_range": "a..b", "agents_run": ["security"],
+         "findings": [dict(finding)], "filtered": [],
+         "codex": {"status": "joined", "reason": None,
+                   "verdict": "approve", "findings": 2}}
+        for n in range(1, passes + 1)]}
+    if target is not None:
+        state["target"] = target
+    return state
+
+
+def tgt(kind, value):
+    return {"kind": kind, "value": value}
+
+
+def write_state(case, state_or_bytes, name=STATE_NAME, root=None):
+    """The state (a dict, or raw bytes) written under
+    `<tmp>/.turingmind/state/format-53/<name>` -> its path."""
+    root = root or _temp_dir(case, "scope-bind-target-")
+    state_dir = os.path.join(root, ".turingmind", "state", "format-53")
+    os.makedirs(state_dir, exist_ok=True)
+    path = os.path.join(state_dir, name)
+    data = state_or_bytes
+    if not isinstance(data, bytes):
+        data = (json.dumps(data, indent=2) + "\n").encode("utf-8")
+    with open(path, "wb") as fh:
+        fh.write(data)
+    return path
+
+
+def state_path_in(case):
+    """A state path in a fresh temp root whose directory exists but holds
+    no file."""
+    root = _temp_dir(case, "scope-bind-target-")
+    state_dir = os.path.join(root, ".turingmind", "state", "format-53")
+    os.makedirs(state_dir)
+    return os.path.join(state_dir, STATE_NAME)
+
+
+def run_check(state, kind, value, repo="repo", finalize="0",
+              command="review", date=DATE_T, helper=SCOPE_BIND_PY):
+    argv = ["target-check", "--state", state, "--kind", kind, "--value",
+            value, "--repo", repo, "--finalize", finalize, "--command",
+            command]
+    if date is not None:
+        argv += ["--date", date]
+    return run_cli(os.path.dirname(state), argv, helper)
+
+
+def run_stamp(state, kind, value, helper=SCOPE_BIND_PY):
+    return run_cli(os.path.dirname(state), ["target-stamp", "--state", state,
+                                            "--kind", kind, "--value", value],
+                   helper)
+
+
+def read_bytes(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def superseded_files(state):
+    d = os.path.dirname(state)
+    prefix = os.path.basename(state) + ".superseded-"
+    return sorted(n for n in os.listdir(d) if n.startswith(prefix))
+
+
+def set_aside_out(archive, notice):
+    return "TARGET=set-aside\nSUPERSEDED=%s\nNOTICE=%s\n" % (archive, notice)
+
+
+# One row per mismatch pair:
+# (label, owner target, owner display, owner close-out step (%s = command
+#  word), this kind, this value, this display, this review command (%s)).
+MISMATCH_ROWS = (
+    ("feat/a vs feat-a", tgt("default", "feat/a"), "branch feat/a",
+     "Switch to branch feat/a and run /%s --finalize",
+     "default", "feat-a", "branch feat-a", "/%s"),
+    ("pr 12 vs pr 13", tgt("pr", "12"), "PR #12", "Run /%s 12 --finalize",
+     "pr", "13", "PR #13", "/%s 13"),
+    ("default vs range", tgt("default", "feat/a"), "branch feat/a",
+     "Switch to branch feat/a and run /%s --finalize",
+     "range", "main..feat/a", "range main..feat/a", "/%s main..feat/a"),
+    ("default vs pr", tgt("default", "feat/a"), "branch feat/a",
+     "Switch to branch feat/a and run /%s --finalize",
+     "pr", "13", "PR #13", "/%s 13"),
+    ("range .. vs ...", tgt("range", "main..feat"), "range main..feat",
+     "Run /%s main..feat --finalize",
+     "range", "main...feat", "range main...feat", "/%s main...feat"),
+    ("gsd vs default on one file", tgt("gsd", "repo-feat"), "phase repo-feat",
+     "Run /%s repo-feat --finalize",
+     "default", "feat", "branch feat", "/%s"),
+    ("all src/api vs all src/web", tgt("all", "src/api"), "--all src/api",
+     "Run /%s --all src/api --finalize",
+     "all", "src/web", "--all src/web", "/%s --all src/web"),
+    ("pr 12 vs another repository's pr 12", tgt("pr", "12"), "PR #12",
+     "Run /%s 12 --finalize",
+     "pr", "github.com/other/repo#12", "PR github.com/other/repo#12",
+     "/%s https://github.com/other/repo/pull/12"),
+    ("detached HEAD vs branch", tgt("default", ""), "a detached HEAD",
+     "Check out that commit and run /%s --finalize",
+     "default", "feat", "branch feat", "/%s"),
+    ("whole tree vs --all path", tgt("all", ""), "--all (whole tree)",
+     "Run /%s --all --finalize",
+     "all", "src", "--all src", "/%s --all src"),
+    ("other-repo pr with a port vs a number",
+     tgt("pr", "ghe.example.com:8443/o-1/r.2_x#7"),
+     "PR ghe.example.com:8443/o-1/r.2_x#7",
+     "Run /%s https://ghe.example.com:8443/o-1/r.2_x/pull/7 --finalize",
+     "pr", "7", "PR #7", "/%s 7"),
+)
+
+# (label, hostile stored target, substring that must never be printed)
+HOSTILE_OWNERS = (
+    ("shell text", tgt("default", "$(touch %s)" % MARKER), "touch"),
+    ("line break", tgt("default", "feat\ninjected-line"), "injected-line"),
+    ("300-byte branch", tgt("default", "q" * 300), "q" * 40),
+    ("unknown kind", tgt("evil-kind", "feat"), "evil-kind"),
+    ("extra key", dict(tgt("default", "owner-extra"), note="hostile-note"),
+     "owner-extra"),
+    ("missing value", {"kind": "gsd"}, "phase"),
+    ("not an object", "owner-string", "owner-string"),
+    ("pr web address", tgt("pr", "https://github.com/hostile-o/r/pull/13"),
+     "hostile-o"),
+    ("gsd with a slash", tgt("gsd", "hostile/phase"), "hostile/phase"),
+    ("non-string value", tgt("range", 987654321), "987654321"),
+)
+
+UNREADABLE = (("not JSON", b"not json{"), ("not UTF-8", b'{"passes": "\xff"}'),
+              ("a JSON array", b"[]\n"), ("NaN", b'{"passes": NaN}'))
+
+
+class TargetCheck(unittest.TestCase):
+    """D-04..D-09: saved progress has one owner (kind and value compared
+    exactly); a review archives anything that is not this target's and
+    starts at pass 1; a Close out run refuses and names both commands."""
+
+    def test_target_new_when_no_state(self):
+        for finalize in ("0", "1"):
+            with self.subTest(finalize=finalize):
+                state = state_path_in(self)
+                self.assertEqual(run_check(state, "default", "feat/a",
+                                           finalize=finalize),
+                                 (0, "TARGET=new\n", ""))
+                self.assertEqual(os.listdir(os.path.dirname(state)), [])
+
+    def test_target_match_per_kind(self):
+        rows = (("default", "feat/a"), ("default", ""), ("pr", "13"),
+                ("pr", "github.com/other/repo#12"), ("range", "main..feat"),
+                ("range", "origin/main...HEAD"), ("gsd", "02-code-review"),
+                ("gsd", "02-my phase"), ("gsd", "02-x+y,z"),
+                ("gsd", "03-thing (draft)"), ("all", ""), ("all", "src/api"),
+                ("all", "src/*.py"))
+        for kind, value in rows:
+            for finalize in ("0", "1"):
+                with self.subTest(kind=kind, value=value, finalize=finalize):
+                    state = write_state(self, state_with(tgt(kind, value)))
+                    before = read_bytes(state)
+                    self.assertEqual(run_check(state, kind, value,
+                                               finalize=finalize),
+                                     (0, "TARGET=match\n", ""))
+                    self.assertEqual(read_bytes(state), before)
+                    self.assertEqual(superseded_files(state), [])
+
+    def test_target_mismatch_review_sets_aside(self):
+        for (label, owner, owner_disp, _step, kind, value, this_disp,
+             _cmd) in MISMATCH_ROWS:
+            for word in COMMAND_WORDS:
+                with self.subTest(row=label, command=word):
+                    state = write_state(self, state_with(owner))
+                    before = read_bytes(state)
+                    archive = state + ".superseded-" + DATE_T
+                    notice = (NOTICE_OWNER_T % (owner_disp, archive, this_disp)
+                              + TAIL_T % word)
+                    self.assertEqual(run_check(state, kind, value,
+                                               command=word),
+                                     (0, set_aside_out(archive, notice), ""))
+                    self.assertFalse(os.path.exists(state))
+                    self.assertEqual(read_bytes(archive), before)
+
+    def test_target_mismatch_finalize_refuses_and_names_both_commands(self):
+        for (label, owner, owner_disp, step, kind, value, this_disp,
+             cmd) in MISMATCH_ROWS:
+            for word in COMMAND_WORDS:
+                with self.subTest(row=label, command=word):
+                    state = write_state(self, state_with(owner))
+                    before = read_bytes(state)
+                    mtime = os.stat(state).st_mtime_ns
+                    want = REFUSE_OWNER_T % (owner_disp, this_disp,
+                                             step % word, owner_disp,
+                                             cmd % word, this_disp)
+                    self.assertEqual(run_check(state, kind, value,
+                                               finalize="1", command=word),
+                                     (1, "", want))
+                    self.assertEqual(read_bytes(state), before)
+                    self.assertEqual(os.stat(state).st_mtime_ns, mtime)
+                    self.assertEqual(superseded_files(state), [])
+
+    def test_target_pr_number_identity_matches_across_typed_forms(self):
+        """The same repository's PR 13, typed as a number or as its web
+        address, reaches here as the PR_TARGET value 13: one target."""
+        for finalize in ("0", "1"):
+            with self.subTest(finalize=finalize):
+                state = write_state(self, state_with(tgt("pr", "13")))
+                self.assertEqual(run_check(state, "pr", "13",
+                                           finalize=finalize),
+                                 (0, "TARGET=match\n", ""))
+
+    def test_target_pr_web_address_is_not_a_valid_value(self):
+        state = write_state(self, state_with(tgt("pr", "13")))
+        before = read_bytes(state)
+        self.assertEqual(run_check(state, "pr",
+                                   "https://github.com/o/r/pull/13"),
+                         (2, "", scope_bind.REASON_ARGS))
+        self.assertEqual(read_bytes(state), before)
+        owner = tgt("pr", "https://github.com/hostile-o/r/pull/13")
+        state = write_state(self, state_with(owner))
+        archive = state + ".superseded-" + DATE_T
+        rc, out, err = run_check(state, "pr", "13")
+        self.assertEqual((rc, out, err), (0, set_aside_out(
+            archive, NOTICE_UNMATCHED_T % (archive, "PR #13")
+            + TAIL_T % "review"), ""))
+        self.assertNotIn("hostile-o", out + err)
+
+    def test_target_notice_carries_the_not_carried_forward_tail(self):
+        heads = (("different owner", state_with(tgt("pr", "12"))),
+                 ("legacy", state_with()),
+                 ("unmatched", state_with(tgt("pr", "x"))))
+        for head, body in heads:
+            for word in COMMAND_WORDS:
+                with self.subTest(head=head, command=word):
+                    state = write_state(self, body)
+                    rc, out, err = run_check(state, "default", "feat/a",
+                                             command=word)
+                    self.assertEqual((rc, err), (0, ""))
+                    notice = [ln for ln in out.splitlines()
+                              if ln.startswith("NOTICE=")]
+                    self.assertEqual(len(notice), 1, out)
+                    self.assertTrue(notice[0].endswith(TAIL_T % word),
+                                    notice[0])
+
+    def test_target_display_and_command_for_other_repo_pr(self):
+        owner = tgt("pr", "github.com/other/repo#12")
+        state = write_state(self, state_with(owner))
+        want = ("Saved progress belongs to PR github.com/other/repo#12, not "
+                "PR #12. Nothing was written or archived. Run /review "
+                "https://github.com/other/repo/pull/12 --finalize to close "
+                "out PR github.com/other/repo#12, or run /review 12 to "
+                "archive that progress and start PR #12 at pass 1.\n")
+        self.assertEqual(run_check(state, "pr", "12", finalize="1"),
+                         (1, "", want))
+
+    def test_target_pr_12_refusal_acceptance_row(self):
+        state = write_state(self, {"medium_acknowledgments": {}, "passes": [],
+                                   "target": tgt("pr", "12")})
+        rc, out, err = run_check(state, "pr", "13", repo="r", finalize="1")
+        self.assertEqual((rc, out), (1, ""))
+        self.assertTrue(err.startswith(
+            "Saved progress belongs to PR #12, not PR #13."), err)
+        self.assertIn("/review 12 --finalize", err)
+        self.assertIn("/review 13", err)
+
+    def test_target_legacy_gsd_adopted(self):
+        for finalize in ("0", "1"):
+            for value in ("02-code-review", "02-my phase", "repox-1"):
+                with self.subTest(finalize=finalize, value=value):
+                    state = write_state(self, state_with())
+                    before = read_bytes(state)
+                    self.assertEqual(run_check(state, "gsd", value,
+                                               finalize=finalize),
+                                     (0, "TARGET=adopt\n", ""))
+                    self.assertEqual(read_bytes(state), before)
+                    self.assertEqual(superseded_files(state), [])
+
+    def test_target_legacy_gsd_not_adopted_when_id_could_be_a_branch_key(self):
+        rows = (("repo-feat", "repo"), ("repo-", "repo"),
+                ("02-code-review", ""))
+        for value, repo in rows:
+            with self.subTest(value=value, repo=repo):
+                state = write_state(self, state_with())
+                before = read_bytes(state)
+                archive = state + ".superseded-" + DATE_T
+                notice = (NOTICE_LEGACY_T % (archive, "phase " + value)
+                          + TAIL_T % "review")
+                self.assertEqual(run_check(state, "gsd", value, repo=repo),
+                                 (0, set_aside_out(archive, notice), ""))
+                self.assertEqual(read_bytes(archive), before)
+                self.assertFalse(os.path.exists(state))
+
+    def test_target_legacy_other_kinds_set_aside_on_review(self):
+        rows = (("default", "feat/a", "branch feat/a"),
+                ("pr", "12", "PR #12"),
+                ("range", "main..feat", "range main..feat"),
+                ("all", "", "--all (whole tree)"))
+        for kind, value, this_disp in rows:
+            with self.subTest(kind=kind):
+                state = write_state(self, state_with())
+                before = read_bytes(state)
+                archive = state + ".superseded-" + DATE_T
+                notice = (NOTICE_LEGACY_T % (archive, this_disp)
+                          + TAIL_T % "review")
+                self.assertEqual(run_check(state, kind, value),
+                                 (0, set_aside_out(archive, notice), ""))
+                self.assertEqual(read_bytes(archive), before)
+                self.assertFalse(os.path.exists(state))
+
+    def test_target_legacy_refused_on_finalize_with_earlier_version_wording(self):
+        rows = (("default", "feat/a", "branch feat/a", "/%s"),
+                ("pr", "12", "PR #12", "/%s 12"),
+                ("range", "main..feat", "range main..feat", "/%s main..feat"),
+                ("all", "src", "--all src", "/%s --all src"),
+                ("gsd", "repo-feat", "phase repo-feat", "/%s repo-feat"))
+        for kind, value, this_disp, cmd in rows:
+            for word in COMMAND_WORDS:
+                with self.subTest(kind=kind, command=word):
+                    state = write_state(self, state_with())
+                    before = read_bytes(state)
+                    want = REFUSE_LEGACY_T % (cmd % word, this_disp)
+                    self.assertEqual(run_check(state, kind, value,
+                                               finalize="1", command=word),
+                                     (1, "", want))
+                    self.assertEqual(read_bytes(state), before)
+                    self.assertEqual(superseded_files(state), [])
+
+    def test_target_invalid_stored_owner_is_never_echoed(self):
+        for label, owner, hostile in HOSTILE_OWNERS:
+            with self.subTest(owner=label, finalize="0"):
+                state = write_state(self, state_with(owner))
+                archive = state + ".superseded-" + DATE_T
+                notice = (NOTICE_UNMATCHED_T % (archive, "branch main")
+                          + TAIL_T % "review")
+                rc, out, err = run_check(state, "default", "main")
+                self.assertEqual((rc, out, err),
+                                 (0, set_aside_out(archive, notice), ""))
+                self.assertNotIn(hostile, out + err)
+                self.assertEqual(markers(os.path.dirname(state)), [])
+            with self.subTest(owner=label, finalize="1"):
+                state = write_state(self, state_with(owner))
+                before = read_bytes(state)
+                want = REFUSE_UNMATCHED_T % ("/review", "branch main")
+                rc, out, err = run_check(state, "default", "main",
+                                         finalize="1")
+                self.assertEqual((rc, out, err), (1, "", want))
+                self.assertNotIn(hostile, out + err)
+                self.assertEqual(read_bytes(state), before)
+                self.assertEqual(superseded_files(state), [])
+
+    def test_target_unreadable_state_set_aside_on_review_refused_on_finalize(self):
+        for label, body in UNREADABLE:
+            with self.subTest(body=label, finalize="0"):
+                state = write_state(self, body)
+                archive = state + ".superseded-" + DATE_T
+                notice = (NOTICE_UNMATCHED_T % (archive, "branch feat/a")
+                          + TAIL_T % "review")
+                self.assertEqual(run_check(state, "default", "feat/a"),
+                                 (0, set_aside_out(archive, notice), ""))
+                self.assertEqual(read_bytes(archive), body)
+                self.assertFalse(os.path.exists(state))
+            with self.subTest(body=label, finalize="1"):
+                state = write_state(self, body)
+                want = REFUSE_UNMATCHED_T % ("/review", "branch feat/a")
+                self.assertEqual(run_check(state, "default", "feat/a",
+                                           finalize="1"), (1, "", want))
+                self.assertEqual(read_bytes(state), body)
+                self.assertEqual(superseded_files(state), [])
+
+    def test_target_set_aside_preserves_bytes_and_numbers_the_second(self):
+        state = write_state(self, state_with(tgt("pr", "12")))
+        first = read_bytes(state)
+        rc, out, _err = run_check(state, "pr", "13")
+        self.assertEqual(rc, 0)
+        self.assertIn("SUPERSEDED=%s.superseded-%s\n" % (state, DATE_T), out)
+        write_state(self, state_with(tgt("pr", "14"), passes=2),
+                    root=os.path.dirname(os.path.dirname(os.path.dirname(
+                        os.path.dirname(state)))))
+        second = read_bytes(state)
+        self.assertNotEqual(first, second)
+        rc, out, _err = run_check(state, "pr", "13")
+        self.assertEqual(rc, 0)
+        self.assertIn("SUPERSEDED=%s.superseded-%s-2\n" % (state, DATE_T),
+                      out)
+        self.assertEqual(read_bytes(state + ".superseded-" + DATE_T), first)
+        self.assertEqual(read_bytes(state + ".superseded-%s-2" % DATE_T),
+                         second)
+        self.assertFalse(os.path.exists(state))
+
+    def test_target_set_aside_failure_leaves_state(self):
+        state = write_state(self, state_with(tgt("pr", "12")))
+        before = read_bytes(state)
+        d = os.path.dirname(state)
+        os.chmod(d, stat.S_IRUSR | stat.S_IXUSR)
+        self.addCleanup(os.chmod, d, stat.S_IRWXU)
+        rc, out, err = run_check(state, "pr", "13")
+        os.chmod(d, stat.S_IRWXU)
+        if rc == 1:
+            self.assertEqual(out, "")
+            self.assertTrue(err.endswith(HALT_SET_ASIDE_T), err)
+            self.assertEqual(err.count("\n"), 2, err)
+            self.assertEqual(read_bytes(state), before)
+            self.assertEqual(superseded_files(state), [])
+        else:  # running as root: the directory mode does not stop the move
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(read_bytes(state + ".superseded-" + DATE_T),
+                             before)
+
+    def test_target_usage_refusals(self):
+        good = {"--state": None, "--kind": "default", "--value": "main",
+                "--repo": "repo", "--finalize": "0", "--command": "review",
+                "--date": DATE_T}
+        bad = (("--kind", "bogus"), ("--kind", ""), ("--finalize", "2"),
+               ("--finalize", ""), ("--finalize", "<finalize-mode>"),
+               ("--finalize", "true"), ("--command", "review-all"),
+               ("--command", ""), ("--command", "/review"),
+               ("--value", "a$b"), ("--value", "x" * 256),
+               ("--value", "a\nb"), ("--date", "2026-1-2"),
+               ("--date", "2026-02-30"), ("--date", ""), ("--state", ""))
+        bad_values = (("pr", "013"), ("pr", "https://github.com/o/r/pull/13"),
+                      ("pr", ""), ("range", "main"), ("range", "HEAD@{1}..HEAD"),
+                      ("gsd", ""), ("gsd", "a/b"), ("gsd", "a$b"),
+                      ("all", "src api"), ("all", "../$(x)"))
+        cases = []
+        for opt, value in bad:
+            cases.append(("%s=%r" % (opt, value), dict(good, **{opt: value})))
+        for kind, value in bad_values:
+            cases.append(("%s %r" % (kind, value),
+                          dict(good, **{"--kind": kind, "--value": value})))
+        for opt in ("--state", "--kind", "--value", "--repo", "--finalize",
+                    "--command"):
+            missing = dict(good)
+            del missing[opt]
+            cases.append(("missing " + opt, missing))
+        for label, opts in cases:
+            with self.subTest(case=label):
+                state = write_state(self, state_with(tgt("pr", "12")))
+                before = read_bytes(state)
+                argv = ["target-check"]
+                for opt, value in opts.items():
+                    argv += [opt, state if value is None else value]
+                self.assertEqual(run_cli(os.path.dirname(state), argv),
+                                 (2, "", scope_bind.REASON_ARGS))
+                self.assertEqual(read_bytes(state), before)
+                self.assertEqual(superseded_files(state), [])
+
+    def test_target_default_date_is_today(self):
+        import datetime
+        state = write_state(self, state_with(tgt("pr", "12")))
+        rc, out, _err = run_check(state, "pr", "13", date=None)
+        self.assertEqual(rc, 0)
+        today = datetime.date.today().strftime("%Y-%m-%d")
+        self.assertIn("SUPERSEDED=%s.superseded-%s" % (state, today), out)
+
+
+class TargetStamp(unittest.TestCase):
+    """`target-stamp` is the only writer of root `target`: it adds the key,
+    never changes another owner's, and keeps every other key."""
+
+    def test_target_stamp_writes_once(self):
+        state = write_state(self, state_with())
+        self.assertEqual(run_stamp(state, "default", "feat/a"),
+                         (0, "TARGET_RECORD=written\n", ""))
+        with open(state, encoding="utf-8") as fh:
+            got = json.load(fh)
+        self.assertEqual(got["target"], tgt("default", "feat/a"))
+        self.assertEqual(run_check(state, "default", "feat/a"),
+                         (0, "TARGET=match\n", ""))
+
+    def test_target_stamp_unchanged_when_same(self):
+        for kind, value in (("default", "feat/a"), ("pr", "13"),
+                            ("gsd", "02-my phase"), ("all", "")):
+            with self.subTest(kind=kind, value=value):
+                state = write_state(self, state_with(tgt(kind, value)))
+                before = read_bytes(state)
+                mtime = os.stat(state).st_mtime_ns
+                self.assertEqual(run_stamp(state, kind, value),
+                                 (0, "TARGET_RECORD=unchanged\n", ""))
+                self.assertEqual(read_bytes(state), before)
+                self.assertEqual(os.stat(state).st_mtime_ns, mtime)
+
+    def test_target_stamp_refuses_other_target(self):
+        rows = ((tgt("pr", "12"), "pr", "13"),
+                (tgt("default", "feat/a"), "default", "feat-a"),
+                (tgt("default", "feat/a"), "range", "main..feat/a"),
+                (tgt("default", "$(touch %s)" % MARKER), "default", "feat"),
+                ("owner-string", "default", "feat"))
+        for owner, kind, value in rows:
+            with self.subTest(owner=owner, kind=kind, value=value):
+                state = write_state(self, state_with(owner))
+                before = read_bytes(state)
+                self.assertEqual(run_stamp(state, kind, value),
+                                 (1, "", HALT_STAMP_OTHER_T))
+                self.assertEqual(read_bytes(state), before)
+
+    def test_target_stamp_refuses_bad_state(self):
+        for label, body in UNREADABLE + (("missing", None),):
+            with self.subTest(body=label):
+                if body is None:
+                    state = state_path_in(self)
+                else:
+                    state = write_state(self, body)
+                names = sorted(os.listdir(os.path.dirname(state)))
+                self.assertEqual(run_stamp(state, "default", "feat/a"),
+                                 (1, "", HALT_STAMP_STATE_T))
+                self.assertEqual(sorted(os.listdir(os.path.dirname(state))),
+                                 names)
+                if body is not None:
+                    self.assertEqual(read_bytes(state), body)
+
+    def test_target_stamp_keeps_every_other_key(self):
+        state_obj = state_with(passes=3)
+        state_obj["decisions"] = {"abc123": {"decision": "defer",
+                                             "reason": "it's $(x) \"q\"\n",
+                                             "at_pass": 3}}
+        state_obj["fix_verdicts"] = {"abc123": {"at_pass": 3,
+                                                "verdict": "obsolete"}}
+        state_obj["medium_acknowledgments"] = {"h": {"reason": "ü"}}
+        state = write_state(self, state_obj)
+        self.assertEqual(run_stamp(state, "range", "main..feat"),
+                         (0, "TARGET_RECORD=written\n", ""))
+        with open(state, encoding="utf-8") as fh:
+            got = json.load(fh)
+        self.assertEqual(got.pop("target"), tgt("range", "main..feat"))
+        self.assertEqual(got, state_obj)
+        self.assertEqual(os.listdir(os.path.dirname(state)), [STATE_NAME])
+
+    def test_target_stamp_failed_write_leaves_state(self):
+        state = write_state(self, state_with())
+        before = read_bytes(state)
+        d = os.path.dirname(state)
+        os.chmod(d, stat.S_IRUSR | stat.S_IXUSR)
+        self.addCleanup(os.chmod, d, stat.S_IRWXU)
+        rc, out, err = run_stamp(state, "default", "feat/a")
+        os.chmod(d, stat.S_IRWXU)
+        self.assertEqual(os.listdir(d), [STATE_NAME])
+        if rc == 1:
+            self.assertEqual((out, err), ("", HALT_STAMP_STATE_T))
+            self.assertEqual(read_bytes(state), before)
+        else:  # running as root: the directory mode does not stop the write
+            self.assertEqual(rc, 0, err)
+
+    def test_target_stamp_usage_refusals(self):
+        state = write_state(self, state_with())
+        before = read_bytes(state)
+        cases = (["target-stamp"],
+                 ["target-stamp", "--state", state, "--kind", "default"],
+                 ["target-stamp", "--state", state, "--kind", "bogus",
+                  "--value", "x"],
+                 ["target-stamp", "--state", state, "--kind", "pr",
+                  "--value", "https://github.com/o/r/pull/13"],
+                 ["target-stamp", "--state", state, "--kind", "gsd",
+                  "--value", ""],
+                 ["target-stamp", "--state", "", "--kind", "default",
+                  "--value", "x"],
+                 ["target-stamp", "--state", state, "--kind", "default",
+                  "--value", "x", "--repo", "r"])
+        for argv in cases:
+            with self.subTest(argv=argv):
+                self.assertEqual(run_cli(os.path.dirname(state), argv),
+                                 (2, "", scope_bind.REASON_ARGS))
+                self.assertEqual(read_bytes(state), before)
 
 
 if __name__ == "__main__":
