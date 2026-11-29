@@ -71,14 +71,23 @@ ALL SIX downstream scope-parsing sites classify/validate/derive scope from `$SCO
    Range source for 30-collect-score: `gh pr diff <ref> --color never` (cumulative; never the per-commit patch series the reviewers' command above prints).
    Stateless. No intent context.
 
-3. **Range mode** — `$SCOPE_ARGS` matches `<ref>..<ref>`. FIRST, in its own Bash call BEFORE the diff below, snapshot the commit the range ends at:
+3. **Range mode** — `$SCOPE_ARGS` contains `..` (and is not PR mode). Text holding `..` always comes here, so a one-sided range (`main..`), an endpoint starting with `-` (`-x..main`) or a reflog form (`HEAD@{1}..HEAD`) is refused by the check below and is never passed to the phase lookup of mode 4.
+
+   FIRST, before any other command and on every run of this mode (`--finalize` included), check the typed range. Replace the single line `<range as typed>` with `$SCOPE_ARGS` exactly as typed and put the typed text nowhere else. The fence prints `RANGE=<text>`: in every later command of this review, `"<range>"` is the literal printed after `RANGE=` — substitute it inside the double quotes as written; a shell variable does not survive into a separate Bash call. Accepted: two branch names, tags or commit IDs joined by `..` or `...`, made of letters, digits, `.`, `_`, `/`, `-`, `~`, `^`, neither starting with `-`. On a non-zero exit print the fence's message as message text and STOP: no snapshot, no diff, no state read. If the fence prints neither a `RANGE=` line nor a 'Review halted' message, STOP: a fence that prints nothing has not run (for example its here-document was not closed); never continue as if the check had passed. The `<range as typed>` line and the terminator line after it start at the very beginning of the line, unlike the rest of this fence: keep them there. The message shows accepted examples and explains that reflog forms (`HEAD@{1}`, `@{upstream}`) need a commit ID instead.
+   ```bash
+   IFS= read -r -d '' VC_TYPED <<'VC_TYPED_RANGE_7f3a' || :
+<range as typed>
+VC_TYPED_RANGE_7f3a
+   python3 "$VC_ROOT/scripts/scope_bind.py" range --text "$VC_TYPED" || exit 1
+   ```
+   Then, in its own Bash call BEFORE the diff below, snapshot the commit the range ends at (`"<range>"` here is the same literal printed after `RANGE=`):
    ```bash
    GREPO=$(git rev-parse --show-toplevel)
    python3 "$VC_ROOT/scripts/worktree_snap.py" take --root "$GREPO" --range "<range>"
    ```
    It prints `REVIEWED_SNAPSHOT=<nonce>` (empty on failure, never an error); carry that printed literal to Phase 3's `worktree_snap.py collect --before` (a shell variable does not survive into a separate Bash call). Phase 3 records the pass as reviewed only if the code is still exactly what was snapshotted here; anything that moves after this point (an edit, a commit, a push) records nothing, so the next pass re-asks (999.28). Skip it on `--finalize` (`FINALIZE_MODE=1`). Then:
    ```bash
-   git diff <range>
+   git diff "<range>"
    ```
    Stateless.
 

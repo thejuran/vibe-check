@@ -1214,7 +1214,7 @@ class TestProseRangeFence(_Repo):
                          "git diff %s %s" % (flags, INCR_PLACEHOLDER))
         self.assertNotIn("$", self.incr_source)
         self.assertEqual(prose_range_source(self.text, "range"),
-                         "git diff %s <range>" % flags)
+                         'git diff %s "<range>"' % flags)
         self.assertEqual(prose_range_source(self.text, "PR"),
                          "gh pr diff <ref> --color never")
 

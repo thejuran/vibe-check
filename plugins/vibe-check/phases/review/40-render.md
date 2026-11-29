@@ -80,7 +80,7 @@ Each route passes these arguments in place of the four placeholders; an argument
 | default, pass 1 | `--mode default --pass 1 --basis first-pass` |
 | GSD, pass 1 | `--mode gsd --pass 1 --basis first-pass --base "<phase-start-sha>"` (`""` when `PHASE_START=` printed empty) |
 | default or GSD, pass >= 2 | `--mode <default\|gsd> --pass <pass-number> --basis "<scope-basis>" --base "<effective-base-sha>"`, plus `--wider-label "<wider-label>"` only when the basis is `widened` or `chosen` |
-| range | `--mode range --pass <pass-number> --range "<range>"` (the same `<range>` literal the range row of Phase 3 used) |
+| range | `--mode range --pass <pass-number> --range "<range>"` (`"<range>"` is the literal printed after `RANGE=` by 00-scope.md, the same one the range row of Phase 3 used) |
 | PR | `--mode pr --pass <pass-number>` |
 | `--all` | `--mode all --pass 1` |
 

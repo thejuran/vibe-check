@@ -19,13 +19,15 @@ fi
 - In `--all` mode take it ONCE, before the first chunk's triage — never once per chunk. The comparison in Phase 3 covers the whole pass.
 - `--finalize` dispatches no agents and never reaches this phase, so it takes no snapshot.
 
+On a range review, the `"<range>"` in the `<diff-stat>` slot below is the literal printed after `RANGE=` by 00-scope.md, run inside the double quotes as written; never the typed arguments. Other routes fill the slot with their own diff stat as before.
+
 Dispatch a single Task call to `triage` agent. Set `run_in_background: false` on it. Prompt:
 
 ````
 You are the triage agent. Classify this diff.
 
 <diff-stat>
-{{git diff --stat <range>}}
+{{git diff --stat "<range>"}}
 </diff-stat>
 
 <changed-files>

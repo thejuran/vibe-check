@@ -1245,7 +1245,7 @@ class TestProse(unittest.TestCase):
         scope = _scope_text()
         for take, diff in ((P0_DEFAULT, "   git diff HEAD\n   git diff --staged"),
                            (P0_PR, "gh pr diff <ref> --patch"),
-                           (P0_RANGE, "   git diff <range>\n"),
+                           (P0_RANGE, '   git diff "<range>"\n'),
                            ("take the same working-tree snapshot as mode 1",
                             "PHASE_START=$(git log")):
             with self.subTest(take=take):

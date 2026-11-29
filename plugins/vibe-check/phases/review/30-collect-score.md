@@ -70,7 +70,7 @@ Tag policy: a NEW tag appearing mid-pass (e.g. `git fetch --tags`) is allowed an
      | default (mode 1), pass 1 | `git diff --no-color --no-ext-diff --no-textconv --no-relative --src-prefix=a/ --dst-prefix=b/ HEAD` alone — the `git diff --staged` section reviewers also receive is a second view of the same changes in index line numbers and is never appended to the range source |
      | GSD (mode 4), pass 1 | `git diff --no-color --no-ext-diff --no-textconv --no-relative --src-prefix=a/ --dst-prefix=b/ "<phase-start-sha>"` — `<phase-start-sha>` is the literal printed after `PHASE_START=` by the 00-scope.md phase-range fence (which halts on anything that is not a commit id); substitute it; when that printed value is empty use `HEAD` — one diff, commit vs working tree |
      | default or GSD, pass ≥ 2 | `git diff --no-color --no-ext-diff --no-textconv --no-relative --src-prefix=a/ --dst-prefix=b/ "<last-reviewed-sha>"` — `<last-reviewed-sha>` is the literal printed after `LAST_REVIEWED_SHA=` by the 05-state.md step-2 fence (`scope_trust.py check` or `confirm`, which print only a validated commit id); substitute it; never copy `head_sha` from the state JSON — one diff, last reviewed commit vs working tree |
-     | range (mode 3) | `git diff --no-color --no-ext-diff --no-textconv --no-relative --src-prefix=a/ --dst-prefix=b/ <range>` |
+     | range (mode 3) | `git diff --no-color --no-ext-diff --no-textconv --no-relative --src-prefix=a/ --dst-prefix=b/ "<range>"` — `"<range>"` is the literal printed after `RANGE=` by 00-scope.md; substitute it inside the double quotes |
      | PR (mode 2) | `gh pr diff <ref> --color never` — the cumulative diff; never `--patch`, which emits a commit series that numbers each hunk in that commit's own file (the helper refuses a series) |
      | `--all` (mode 5) | no diff; pass `changed_line_ranges = {}` and skip the range fence below (the since-review collect after it still runs) |
 
@@ -94,7 +94,7 @@ Tag policy: a NEW tag appearing mid-pass (e.g. `git fetch --tags`) is allowed an
      GREPO=$(git rev-parse --show-toplevel)
      python3 "$VC_ROOT/scripts/worktree_snap.py" collect --root "$GREPO" --state "$STATE_FILE" --before '<REVIEWED_SNAPSHOT>'
      ```
-     Range route (substitute the same `<range>` literal the range row used):
+     Range route (substitute the literal printed after `RANGE=` by 00-scope.md for `"<range>"`, the same literal the range row used):
      ```bash
      GREPO=$(git rev-parse --show-toplevel)
      python3 "$VC_ROOT/scripts/worktree_snap.py" collect --root "$GREPO" --state "$STATE_FILE" --before '<REVIEWED_SNAPSHOT>' --range "<range>"

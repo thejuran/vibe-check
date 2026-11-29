@@ -1597,5 +1597,85 @@ class PrFence(unittest.TestCase):
         self.assertEqual(pr_site_problems(phases_texts()), [])
 
 
+
+def _without_stop_sentence(texts, site):
+    """`texts` with only the STOP sentence of `site` removed."""
+    rel, literal = site
+    phrase = "neither a `%s` line nor" % literal
+    hits = [s for s in _sentences(texts[rel]) if phrase in s and "STOP" in s]
+    if len(hits) != 1 or texts[rel].count(hits[0]) != 1:
+        raise AssertionError("want one STOP sentence for %r" % literal)
+    return dict(texts, **{rel: texts[rel].replace(hits[0], "")})
+
+
+def _marker_after(case, script, extra_env=None):
+    work, base = typed_workdir(case)
+    tpng.run_bash(script, work, extra_env)
+    return tpng.markers(base)
+
+
+class RangeFenceMutants(unittest.TestCase):
+    """Each guard of the range check, taken out, makes its check fail. Each
+    mutant first shows the live text passes the same check."""
+
+    PAYLOAD = "main..$(touch %s)" % tpng.MARKER
+
+    def test_mutant_range_site_unquoted_trips(self):
+        texts = phases_texts()
+        self.assertEqual(range_site_problems(texts), [])
+        text = texts[SCOPE_REL]
+        self.assertEqual(text.count(NEW_RANGE_DIFF), 1)
+        mutant = dict(texts, **{SCOPE_REL: text.replace(
+            NEW_RANGE_DIFF, "git diff " + RANGE_TOKEN)})
+        problems = range_site_problems(mutant)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith(SCOPE_REL + ":"), problems)
+        self.assertIn("not inside double quotes", problems[0])
+
+    def test_mutant_range_check_fence_removed_trips(self):
+        text = tccv.read_rel(SCOPE_REL)
+        live = range_journey(text, "HEAD@{1}..HEAD", range_repo(self))
+        self.assertEqual(journey_refusal_problems(live), [])
+        mutant = without_fence(text, RANGE_NEEDLE)
+        self.assertNotIn(RANGE_NEEDLE, mutant)
+        journey = range_journey(mutant, "HEAD@{1}..HEAD", range_repo(self))
+        problems = journey_refusal_problems(journey)
+        self.assertEqual(len(problems), 1, journey)
+        self.assertTrue(problems[0].startswith("not refused"), problems)
+
+    def test_mutant_range_heredoc_unquoted_trips(self):
+        quoted = "<<'%s'" % RANGE_TERMINATOR
+        live = range_fence_text()
+        self.assertEqual(live.count(quoted), 1)
+        self.assertEqual(_marker_after(self, new_range(self.PAYLOAD, live)),
+                         [])
+        mutant = live.replace(quoted, "<<" + RANGE_TERMINATOR)
+        self.assertTrue(_marker_after(self, new_range(self.PAYLOAD, mutant)))
+
+    def test_mutant_range_heredoc_terminator_indented_trips(self):
+        text = tccv.read_rel(SCOPE_REL)
+        line = "\n%s\n" % RANGE_TERMINATOR
+        self.assertEqual(text.count(line), 1)
+        mutant = text.replace(line, "\n   %s\n" % RANGE_TERMINATOR)
+        self.assertTrue(heredoc_column_problems({SCOPE_REL: mutant}))
+        bodies = [b for _, b in tccv.bash_fences(mutant) if RANGE_NEEDLE in b]
+        self.assertEqual(len(bodies), 1)
+        work, _base = typed_workdir(self)
+        # The silent failure the column rule exists for: success, nothing.
+        self.assertEqual(
+            tpng.run_bash(new_range("main..feat", bodies[0]), work),
+            (0, "", ""))
+
+    def test_mutant_range_silent_fence_stop_sentence_removed_trips(self):
+        sites = [s for s in SILENT_FENCE_SITES if s != PR_SILENT_SITE]
+        texts = phases_texts()
+        self.assertEqual(silent_fence_problems(texts, sites), [])
+        problems = silent_fence_problems(
+            _without_stop_sentence(texts, RANGE_SILENT_SITE), sites)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith(SCOPE_REL + ":"), problems)
+        self.assertIn("`RANGE=`", problems[0])
+
+
 if __name__ == "__main__":
     unittest.main()

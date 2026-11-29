@@ -1304,7 +1304,7 @@ SCHEMA_REL = "plugins/vibe-check/scripts/fixtures/future-schema.json"
 DIFF_RANGE_ROW = "| `diff_range` |"
 MODE_ROW = "| `mode` |"
 DIFF_RANGE_NEEDLES = ("printed after `DIFF_RANGE=`", "pr:<ref>",
-                      "the range text")
+                      "printed after `RANGE=`")
 NOTHING_ELSE = "Nothing else goes into the pass entry"
 STATE_SHAPE_PY = os.path.join(SCRIPTS_DIR, "state_shape.py")
 
