@@ -781,7 +781,7 @@ class TestMutants(LockCase):
         names = {"CONFIG_REPO_ROOT", "MIN_CONFIDENCE_FLAG_VAL",
                  "CODEX_FLAG_VAL"}
         self.assertFalse(names & flagged_names(text))
-        head = "```bash\nCONFIG_REPO_ROOT="
+        head = "\nCONFIG_REPO_ROOT=$(git rev-parse"
         start = text.index(head)
         split_at = text.index("\nif [ -n \"$CONFIG_PY\" ]", start)
         mutant = text[:split_at] + "\n```\n\n```bash" + text[split_at:]
@@ -1619,10 +1619,12 @@ class TestRepro63(unittest.TestCase):
                          tree_files(run.control_repo))
 
     # -- 06-config.md ------------------------------------------------------ #
-    # The owner's invocation, substituted for "$ARGUMENTS", and a repo config
-    # that disables one agent. The invoke block prints nothing, so the same
-    # one observation line is appended to it in both runs.
-    CONFIG_ARGS = '"--min-confidence 45 --codex off"'
+    # The owner's invocation and a repo config that disables one agent. The
+    # typed text fills the fence's one `<typed arguments>` line (the body of
+    # its quoted here-document), never a quoted shell word. The same one
+    # observation line is appended to the block in both runs.
+    CONFIG_TYPED = "\n--min-confidence 45 --codex off\n"
+    TYPED_LINE = "\n<typed arguments>\n"
     CONFIG_PROBE = "printf 'CONFIG_JSON=%s\\n' \"$CONFIG_JSON\""
 
     @staticmethod
@@ -1639,9 +1641,9 @@ class TestRepro63(unittest.TestCase):
         setter = fence_holding(CONFIG_REL, needle)
         reader = fence_holding(CONFIG_REL, "CONFIG_JSON=$(REPO_ROOT=")
         fences = [setter] if setter == reader else [setter, reader]
-        fences = [b.replace('"$ARGUMENTS"', self.CONFIG_ARGS) for b in fences]
-        self.assertTrue(any(self.CONFIG_ARGS in b for b in fences)
-                        or needle.startswith("CONFIG_REPO_ROOT"))
+        fences = [b.replace(self.TYPED_LINE, self.CONFIG_TYPED) for b in fences]
+        self.assertTrue(any(self.TYPED_LINE in b for b in [setter, reader]))
+        self.assertFalse(any(self.TYPED_LINE in b for b in fences))
         fences[-1] += "\n" + self.CONFIG_PROBE
         fresh, control, outcome, _, _ = self.run_pair(
             label, self.build_config, fences)

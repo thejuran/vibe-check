@@ -335,6 +335,8 @@ def heredoc_column_problems(texts):
 # prose must say STOP when the fence prints nothing.
 SILENT_FENCE_SITES = [
     (SCOPE_REL, "PHASE_DIR="),
+    (SCOPE_REL, "FINALIZE_MODE="),
+    ("phases/review/06-config.md", "ARGS_READ=1"),
 ]
 
 
@@ -705,13 +707,15 @@ class LookupFenceMutants(unittest.TestCase):
         self.assertEqual((rc, out, err), (0, "", ""))
 
     def test_mutant_silent_fence_stop_sentence_removed_trips(self):
-        text = tccv.read_rel(SCOPE_REL)
-        self.assertEqual(silent_fence_problems({SCOPE_REL: text}), [])
+        texts = phases_texts()
+        text = texts[SCOPE_REL]
+        self.assertEqual(silent_fence_problems(texts), [])
         phrase = "neither a `PHASE_DIR=` line nor"
         hits = [s for s in _sentences(text) if phrase in s and "STOP" in s]
         self.assertEqual(len(hits), 1)
         mutant = text.replace(hits[0], "")
-        self.assertEqual(len(silent_fence_problems({SCOPE_REL: mutant})), 1)
+        self.assertEqual(
+            len(silent_fence_problems(dict(texts, **{SCOPE_REL: mutant}))), 1)
 
     def test_mutant_lookup_fence_names_state_path_trips(self):
         live = lookup_fence_text()
@@ -920,6 +924,109 @@ class TypedArguments(unittest.TestCase):
                         run_typed(paste_new(new, typed), work, shell))
                     self.assertEqual(want[0], 0, want)
                     self.assertEqual(got, want)
+
+    def test_typed_args_prose_stops_on_a_silent_fence(self):
+        sites = [s for s in SILENT_FENCE_SITES if s in TYPED_SILENT_SITES]
+        self.assertEqual(sites, list(TYPED_SILENT_SITES))
+        self.assertEqual(silent_fence_problems(phases_texts(), sites), [])
+
+
+# The two typed-argument fences' rows in SILENT_FENCE_SITES.
+TYPED_SILENT_SITES = ((SCOPE_REL, "FINALIZE_MODE="), (CONFIG_REL, "ARGS_READ=1"))
+TYPED_ARGS_OPENER = "<<'%s'" % TYPED_ARGS_TERMINATOR
+CASE_LINE_NEEDLE = 'case "$ARGUMENTS" in *$\'\\n\'*'
+
+
+def _stop_sentence_span(text, literal):
+    """(start, end) of the one STOP sentence for `literal`: from its "If the
+    fence prints neither" to the end of its line."""
+    head = "If the fence prints neither a `%s` line nor" % literal
+    if text.count(head) != 1:
+        raise AssertionError("want one %r in the text" % head)
+    start = text.index(head)
+    return start, text.index("\n", start)
+
+
+def without_typed_args_lines(fence):
+    """The fence with the five here-document lines removed."""
+    lines = fence.split("\n")
+    at = [i for i, l in enumerate(lines) if TYPED_ARGS_OPENER in l]
+    if len(at) != 1:
+        raise AssertionError("want one opener line in %r" % fence)
+    i = at[0]
+    if (lines[i + 1] != TYPED_ARGS_PLACEHOLDER
+            or lines[i + 2] != TYPED_ARGS_TERMINATOR
+            or not lines[i + 3].startswith("ARGUMENTS=${ARGUMENTS%")
+            or CASE_LINE_NEEDLE not in lines[i + 4]):
+        raise AssertionError("the five here-document lines are not in place")
+    return "\n".join(lines[:i] + lines[i + 5:])
+
+
+class TypedArgumentsMutants(unittest.TestCase):
+    """Each guard of the typed-argument read, taken out, makes its check
+    fail. Each mutant first shows the live fence passes the same check."""
+
+    PAYLOAD = "main..$(touch %s)" % tpng.MARKER
+
+    def marker_after(self, script):
+        work, base = typed_workdir(self)
+        run_typed(script, work)
+        return tpng.markers(base)
+
+    def test_mutant_typed_args_heredoc_delimiter_unquoted_trips(self):
+        for label, fetch, _needle, _rel in TYPED_FENCES:
+            with self.subTest(fence=label):
+                live = fetch()
+                self.assertEqual(live.count(TYPED_ARGS_OPENER), 1)
+                self.assertEqual(
+                    self.marker_after(paste_new(live, self.PAYLOAD)), [])
+                mutant = live.replace(TYPED_ARGS_OPENER,
+                                      "<<" + TYPED_ARGS_TERMINATOR)
+                self.assertTrue(
+                    self.marker_after(paste_new(mutant, self.PAYLOAD)))
+
+    def test_mutant_typed_args_heredoc_lines_removed_trips(self):
+        for label, fetch, _needle, _rel in TYPED_FENCES:
+            with self.subTest(fence=label):
+                live = fetch()
+                self.assertEqual(
+                    self.marker_after(paste_new(live, self.PAYLOAD)), [])
+                mutant = without_typed_args_lines(live)
+                self.assertNotIn(TYPED_ARGS_PLACEHOLDER, mutant)
+                self.assertTrue(
+                    self.marker_after(paste_old(mutant, self.PAYLOAD)))
+
+    def test_mutant_typed_args_line_break_refusal_removed_trips(self):
+        body = "main..feat\nfeat..main"
+        for label, fetch, literal in (
+                ("normalizer", live_normalizer, "FINALIZE_MODE"),
+                ("config", live_config_fence, "ARGS_READ")):
+            with self.subTest(fence=label):
+                live = fetch()
+                work, _base = typed_workdir(self)
+                rc, out, err = run_typed(paste_new(live, body), work)
+                self.assertEqual((rc, tpng.printed(out, literal)), (1, []))
+                self.assertIn(HALTED, err)
+                mutant = tpng.without_line(live, CASE_LINE_NEEDLE)
+                rc, out, err = run_typed(paste_new(mutant, body), work)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(len(tpng.printed(out, literal)), 1, out)
+
+    def test_mutant_typed_args_silent_fence_stop_sentence_removed_trips(self):
+        texts = phases_texts()
+        self.assertEqual(silent_fence_problems(texts), [])
+        for rel, literal in TYPED_SILENT_SITES:
+            with self.subTest(site=literal):
+                start, end = _stop_sentence_span(texts[rel], literal)
+                mutant = dict(texts, **{
+                    rel: texts[rel][:start] + texts[rel][end:]})
+                problems = silent_fence_problems(mutant)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("`%s`" % literal, problems[0])
+                self.assertTrue(problems[0].startswith(rel + ":"))
+                self.assertEqual(
+                    silent_fence_problems(mutant, [(SCOPE_REL, "PHASE_DIR=")]),
+                    [])
 
 
 if __name__ == "__main__":

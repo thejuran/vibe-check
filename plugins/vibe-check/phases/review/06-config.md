@@ -28,7 +28,15 @@
 
 **Thread `--min-confidence` AND `--codex` through config.py for validated precedence (D-04/D-10, option a).** Pass `$MIN_CONFIDENCE_FLAG_VAL` AND `$CODEX_FLAG_VAL` on the SAME invocation via the `MIN_CONFIDENCE_FLAG` and `CODEX_FLAG` env vars (Plan 31-01 / 33-01 `__main__` interface). `config.py`'s `__main__` forwards each parseable flag through the tested `_apply_flags`, so the flag runs the SAME validation bound as a toml value — resolving `flag > config > default` inside config.py with NO precedence prose here and NO duplicated `off`/`auto`/`on` or 0–49 check. An empty `MIN_CONFIDENCE_FLAG` / `CODEX_FLAG` (no flag) means "no override": the resolved value is then the toml value (or the built-in default — `min_confidence` None, `codex` `auto`) — byte-identical to today. A non-int `min_confidence` token / invalid `codex` token is coerced by `__main__`/`_validate_codex` (the shim still exits 0). Because both flags ride the config invocation, `/deep-review` inherits them for free (it runs this unconditional Phase 0.6 by delegation).
 
+`<typed arguments>` is filled exactly as in 00-scope.md's normalizer fence: the arguments as the user typed them replace that one line and appear nowhere else (never inside quotes); arguments holding a line break are never placed into the fence.
+
 ```bash
+IFS= read -r -d '' ARGUMENTS <<'VC_TYPED_ARGS_5e1b' || :
+<typed arguments>
+VC_TYPED_ARGS_5e1b
+ARGUMENTS=${ARGUMENTS%$'\n'}
+case "$ARGUMENTS" in *$'\n'*|*$'\r'*) echo "Review halted — the arguments hold a line break; nothing was scored." >&2; exit 1;; esac
+printf 'ARGS_READ=1\n'
 CONFIG_REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
 MIN_CONFIDENCE_FLAG_VAL=$(printf '%s' "$ARGUMENTS" | sed -n 's/.*--min-confidence[ =]\([^ ]*\).*/\1/p')
 CODEX_FLAG_VAL=$(printf '%s' "$ARGUMENTS" | sed -n 's/.*--codex[ =]\([^ ]*\).*/\1/p')
@@ -40,6 +48,8 @@ else
   CONFIG_EXIT=0
 fi
 ```
+
+If the fence prints neither a `ARGS_READ=1` line nor a 'Review halted' message, STOP: a fence that prints nothing has not run; never continue with the flags unread.
 
 **Flag WITHOUT a resolvable `config.py` (the `$CONFIG_PY`-empty arm).** If no `config.py` resolved (arm 4 above) but `--min-confidence` WAS passed, the flag cannot be validated/applied — `$CONFIG_MIN_CONFIDENCE` stays None (no filter). Likewise for `--codex`: with no reader `$CONFIG_CODEX` cannot be validated, so it degrades to `"auto"` (behavior-unchanged — a broken/absent reader must still run Codex per today's auto logic), NEVER None. This matches the degrade posture: a partial install without the reader behaves as v2.7 (no filtering, Codex on auto), never crashes. The common case (working-tree copy present) always resolves `config.py`, so both flags apply.
 
