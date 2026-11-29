@@ -13,7 +13,7 @@ State file path. Bind the resolved path to ONE canonical variable, `$STATE_FILE`
   printf 'LEGACY_STATE_FILE=%s\n' "$LEGACY_STATE_FILE"
   printf 'STATE_FILE=%s\n' "$STATE_FILE"
   ```
-  `${PHASE_ID}` is the literal printed after `PHASE_ID=` by `00-scope.md` — substitute it; a shell variable does not survive into a separate Bash call. An empty id stops the review here, so two GSD phases never share one state file.
+  `${PHASE_ID}` is the literal printed after `PHASE_ID=` by `00-scope.md` — substitute it; a shell variable does not survive into a separate Bash call. An empty id stops the review here; same-named or ambiguous phases are refused at lookup (Phase 0), so a GSD state file is bound to one uniquely resolved folder name.
   `$LEGACY_STATE_FILE` is the shipped key, used ONLY by the forward migration (below), which copies it forward and then archives it.
   - ✓ Correct: `.turingmind/state/format-53/02-real-data-path.json`, `.turingmind/state/format-53/31-cache-invalidation-renderer-config-epoch-and-awaited-purge-a.json`
   - 🚫 Wrong: `.turingmind/state/format-53/02.json`, `.turingmind/state/format-53/31.json`

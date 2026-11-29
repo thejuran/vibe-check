@@ -32,6 +32,8 @@ from test_cross_call_vars import (  # noqa: E402
 
 BASH = "/bin/bash"
 MARKER = "PWNED"
+# The one 00-scope.md fence that looks the phase folder up.
+LOOKUP_NEEDLE = 'scope_bind.py" phase'
 GUARD_NEEDLE = "in *[\\$\\`\\\"\\\\$'\\n\\r']*)"
 
 
@@ -188,7 +190,7 @@ class TestPhaseDirGuard(GuardCase):
     NAMES = ["PHASE_DIR"]
 
     def setter(self, arg, mutant=False):
-        body = fence_holding(SCOPE_REL, "PHASE_DIR=$(find")
+        body = fence_holding(SCOPE_REL, LOOKUP_NEEDLE)
         body = unguarded(body) if mutant else body
         return substitute(body, [("<arg>", arg)])
 
@@ -404,7 +406,7 @@ class TestPhaseIdPrinted(GuardCase):
         for label, rel, arg, phase_id in self.CASES:
             with self.subTest(label):
                 repo = TestPhaseDirGuard.phase_repo(self, rel)
-                scope = substitute(fence_holding(SCOPE_REL, "PHASE_DIR=$(find"),
+                scope = substitute(fence_holding(SCOPE_REL, LOOKUP_NEEDLE),
                                    [("<arg>", arg)])
                 rc, out, err = run_bash(scope, repo)
                 self.assertEqual(rc, 0, err)
@@ -425,7 +427,6 @@ ALL_NEEDLE = "ALL_STATE_FILE=$(set -o pipefail"
 
 # Shell functions put in front of a real block to hand it a value that the
 # filesystem or git cannot carry. The block itself is unchanged.
-FAKE_HEAD = "head() { printf '%s\\n' \"$INJECT\"; }\n"
 FAKE_GIT_BRANCH = ('git() { if [ "$1" = branch ]; then printf \'%s\\n\' '
                    '"$INJECT"; else command git "$@"; fi; }\n')
 STUB_STATEPATH = ("import json, os, sys\nsys.stdin.read()\n"
@@ -447,17 +448,12 @@ class TestEachCharacterAtEachSite(GuardCase):
         """(first result, NAME, the value it would print, how carried)."""
         bad = "x%sy" % char
         if site == "00-scope.md PHASE_DIR":
-            body = fence_holding(SCOPE_REL, "PHASE_DIR=$(find")
+            body = fence_holding(SCOPE_REL, LOOKUP_NEEDLE)
             body = substitute(drop_member(body, char) if mutant else body,
                               [("<arg>", "02")])
             rel = ".planning/phases/02-" + bad
-            if char == "\n":
-                # find's output is read a line at a time (`head -1`, and
-                # `grep -c .` for a unique prefix), so a folder name cannot
-                # carry a newline into PHASE_DIR; `head` hands it over.
-                repo = self.repo()
-                first = run_bash(FAKE_HEAD + body, repo, {"INJECT": rel})
-                return first, "PHASE_DIR", rel, "injected (head)"
+            # scope_bind.py prints a unique match raw, so a real folder
+            # carries every character, a newline included.
             repo = TestPhaseDirGuard.phase_repo(self, rel)
             return run_bash(body, repo), "PHASE_DIR", rel, "real folder"
         if site == "05-state.md GSD key":

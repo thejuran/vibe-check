@@ -40,7 +40,7 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 Same behaviour as 2.14.1 except:
 - If the saved-progress file cannot be read at all (for example because of its permissions), Close out shows its stop sentence on its own; the shell's "Permission denied" line no longer appears above it. The stop and the one automatic retry are unchanged.
 - If a folder, branch or phase name that the review prints contains `$`, a backtick, `"`, `\` or a line break, the review stops before scoring anything, with one "Review halted" line.
-- A GSD review that reaches the saved-progress step with an empty phase id stops there with one "Review halted" line. (A pre-release 2.15 build could instead let two GSD phases share one saved-progress file; this was fixed before release and never shipped.)
+- A GSD review that reaches the saved-progress step with an empty phase id stops there with one "Review halted" line.
 - On a machine whose locale is C, POSIX or C.UTF-8 (common on Linux servers, not on a Mac), a saved-progress file that is not valid UTF-8 is refused with `state is not valid JSON` instead of a `malformed state` line. The refusal and the stop are unchanged.
 - Each git call Close out makes to fingerprint a fixed file has a 60-second limit. If git is slower, that file is left out, so its finding stays open rather than closing.
 - When Close out runs from a subfolder, a file with unsaved or staged edits is no longer fingerprinted, so a "fix obsolete" verdict no longer closes a finding on code that has changed.

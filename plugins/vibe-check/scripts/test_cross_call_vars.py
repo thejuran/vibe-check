@@ -1057,6 +1057,8 @@ class TestClassify(unittest.TestCase):
 # anything is changed). `fixture` names the TestRepro63 test that reproduces it.
 # --------------------------------------------------------------------------- #
 SCOPE_REL = "phases/review/00-scope.md"
+# The one 00-scope.md fence that looks the phase folder up.
+LOOKUP_NEEDLE = 'scope_bind.py" phase'
 ALL_STATE_REL = "phases/review/05-state-all.md"
 CONFIG_REL = "phases/review/06-config.md"
 # What the owner decided for each row (63-REPRO.md, "Owner decision"): a
@@ -1262,7 +1264,7 @@ class TestRepro63(unittest.TestCase):
         gitfixture.git(repo, "commit", "-qm", "phase")
 
     def test_x1_phase_dir(self):
-        setter = substitute(fence_holding(SCOPE_REL, "PHASE_DIR=$(find"),
+        setter = substitute(fence_holding(SCOPE_REL, LOOKUP_NEEDLE),
                             [("<arg>", "02")])
         readers = [
             fence_holding(SCOPE_REL,

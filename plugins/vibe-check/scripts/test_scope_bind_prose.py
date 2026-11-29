@@ -613,6 +613,114 @@ class OnlyIntendedLookup(unittest.TestCase):
         self.assertIn(LOOKUP_NEEDLE, lookup_fence_text())
 
 
+HEREDOC_TERMINATOR = "VC_TYPED_PHASE_3d9c"
+HELPER_LINE_NEEDLE = 'if PHASE_DIR=$(python3 "$VC_ROOT/scripts/scope_bind.py"'
+OLD_GUARD_START = 'case "$PHASE_DIR" in'
+
+
+def refusal_problems(result):
+    """[] when the lookup stopped: rc 1 and no PHASE_DIR= line."""
+    rc, out, _err = result
+    if rc == 1 and not tpng.printed(out, "PHASE_DIR"):
+        return []
+    return ["not refused (rc %d, PHASE_DIR %r)"
+            % (rc, tpng.printed(out, "PHASE_DIR"))]
+
+
+def _replace_line(body, needle, replacement):
+    lines = body.split("\n")
+    hits = [i for i, l in enumerate(lines) if needle in l]
+    if len(hits) != 1:
+        raise AssertionError("want one line holding %r in %r" % (needle, body))
+    lines[hits[0]:hits[0] + 1] = replacement
+    return "\n".join(lines)
+
+
+class LookupFenceMutants(unittest.TestCase):
+    """Each guard of the wired lookup, taken out, makes its check fail."""
+
+    def test_mutant_find_restored_trips(self):
+        repo = planning_layout(self, LAYOUTS["duplicate"])
+        self.assertEqual(
+            refusal_problems(tpng.run_bash(new_lookup("01-setup"), repo)), [])
+        old = old_fence(materialize_v215_scope(self),
+                        "phases/review/00-scope.md", OLD_LOOKUP_NEEDLE)
+        old_lines = old.split("\n")
+        find_lines = old_lines[:[i for i, l in enumerate(old_lines)
+                                 if OLD_GUARD_START in l][0]]
+        self.assertIn(OLD_LOOKUP_NEEDLE, find_lines[0])
+        mutant = _replace_line(lookup_fence_text(), HELPER_LINE_NEEDLE,
+                               find_lines)
+        result = tpng.run_bash(
+            tccv.substitute(mutant, [(OLD_ARG, "01-setup")]), repo)
+        problems = refusal_problems(result)
+        self.assertEqual(len(problems), 1, result)
+        self.assertTrue(problems[0].startswith("not refused"), problems)
+
+    def test_mutant_heredoc_unquoted_trips(self):
+        quoted = "<<'%s'" % HEREDOC_TERMINATOR
+        live = lookup_fence_text()
+        self.assertEqual(live.count(quoted), 1)
+        mutant = live.replace(quoted, "<<" + HEREDOC_TERMINATOR)
+        # A plain space, not tpng.DOLLAR's ${IFS}: the read runs with IFS
+        # empty, so an unquoted body expands `touch${IFS}x` to `touchx`.
+        payload = "x$(touch %s)" % tpng.MARKER
+        for body, want in ((live, []), (mutant, None)):
+            repo = planning_layout(self, LAYOUTS["flat"])
+            tpng.run_bash(tccv.substitute(body, [(OLD_ARG, payload)]), repo)
+            found = tpng.markers(os.path.dirname(os.path.dirname(repo)))
+            if want is None:
+                self.assertEqual(found, [os.path.join(repo, tpng.MARKER)])
+            else:
+                self.assertEqual(found, want)
+
+    def test_mutant_wr01_old_sentence_restored_trips(self):
+        state = tccv.read_rel(STATE_REL)
+        readme = _read(os.path.join(tccv.REPO_ROOT, "README.md"))
+        self.assertEqual(wr01_problems(state, readme), [])
+        new = ("same-named or ambiguous phases are refused at lookup "
+               "(Phase 0), so a GSD state file is bound to one uniquely "
+               "resolved folder name.")
+        self.assertEqual(state.count(new), 1)
+        mutant = state.replace(new, WR01_OLD + ".")
+        self.assertIn("05-state.md still claims %r" % WR01_OLD,
+                      wr01_problems(mutant, readme))
+        self.assertTrue(wr01_problems(
+            state, readme + "\n(" + README_OLD + ")\n"))
+
+    def test_mutant_heredoc_terminator_indented_trips(self):
+        text = tccv.read_rel(SCOPE_REL)
+        self.assertEqual(heredoc_column_problems({SCOPE_REL: text}), [])
+        line = "\n%s\n" % HEREDOC_TERMINATOR
+        self.assertEqual(text.count(line), 1)
+        mutant = text.replace(line, "\n   %s\n" % HEREDOC_TERMINATOR)
+        self.assertTrue(heredoc_column_problems({SCOPE_REL: mutant}))
+        bodies = [b for _, b in tccv.bash_fences(mutant)
+                  if LOOKUP_NEEDLE in b]
+        self.assertEqual(len(bodies), 1)
+        repo = planning_layout(self, LAYOUTS["flat"])
+        rc, out, err = tpng.run_bash(
+            tccv.substitute(bodies[0], [(OLD_ARG, "01")]), repo)
+        # The silent failure the lock exists for: success, and nothing.
+        self.assertEqual((rc, out, err), (0, "", ""))
+
+    def test_mutant_silent_fence_stop_sentence_removed_trips(self):
+        text = tccv.read_rel(SCOPE_REL)
+        self.assertEqual(silent_fence_problems({SCOPE_REL: text}), [])
+        phrase = "neither a `PHASE_DIR=` line nor"
+        hits = [s for s in _sentences(text) if phrase in s and "STOP" in s]
+        self.assertEqual(len(hits), 1)
+        mutant = text.replace(hits[0], "")
+        self.assertEqual(len(silent_fence_problems({SCOPE_REL: mutant})), 1)
+
+    def test_mutant_lookup_fence_names_state_path_trips(self):
+        live = lookup_fence_text()
+        self.assertEqual(lookup_state_path_problems(live), [])
+        mutant = live + "\n   cat .turingmind/state/format-53/x.json"
+        self.assertEqual(lookup_state_path_problems(mutant),
+                         ["lookup fence names .turingmind"])
+
+
 class Wr01Lock(unittest.TestCase):
     """05-state.md and README.md claim only what the checks enforce."""
 

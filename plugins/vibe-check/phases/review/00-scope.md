@@ -79,25 +79,26 @@ ALL SIX downstream scope-parsing sites classify/validate/derive scope from `$SCO
 
    **⚠ GSD projects use TWO phase-dir layouts — resolve across both, never assume the flat one.** Phases live either flat under `.planning/phases/<N>-<slug>/` or **milestone-nested** under `.planning/milestones/<milestone>-phases/<N>-<slug>/` (common once a project has shipped milestones; some projects have NO `.planning/phases/` dir at all). Resolving only the flat layout makes this mode fail with "phase not found" on milestone-nested projects even though the phase plainly exists.
 
-   **Validate first (sandbox guard).** Before any path lookup, reject `$SCOPE_ARGS` if it does not match `^[A-Za-z0-9._-]+$` — no slashes, no `..`, no spaces, no shell metacharacters. On reject, error: "Invalid phase id — must match `[A-Za-z0-9._-]+` (no slashes, no `..`)." and stop. This prevents `../../etc/passwd`-style escapes from the `.planning/` namespace, which would otherwise be propagated into shell commands, state file paths, and intent-doc reads. (The `<arg>` used in the resolution below is `$SCOPE_ARGS`, now flag-free — a `/deep-review 33 --codex off` invocation reaches here as `$SCOPE_ARGS="33"`, so the `--codex off` tail no longer trips this sandbox; the flag still reaches Phase 0.6 from `$ARGUMENTS`. Likewise `49-foo --finalize` (Close out from a GSD pass) reaches here as `$SCOPE_ARGS="49-foo"`.)
+   **Validate first (sandbox guard).** Before any path lookup, reject `$SCOPE_ARGS` if it does not match `^[A-Za-z0-9._-]+$` — no slashes, no `..`, no spaces, no shell metacharacters. On reject, error: "Invalid phase id — must match `[A-Za-z0-9._-]+` (no slashes, no `..`)." and stop. This prevents `../../etc/passwd`-style escapes from the `.planning/` namespace, which would otherwise be propagated into shell commands, state file paths, and intent-doc reads. (The `<arg>` used in the resolution below is `$SCOPE_ARGS`, now flag-free — a `/deep-review 33 --codex off` invocation reaches here as `$SCOPE_ARGS="33"`, so the `--codex off` tail no longer trips this sandbox; the flag still reaches Phase 0.6 from `$ARGUMENTS`. Likewise `49-foo --finalize` (Close out from a GSD pass) reaches here as `$SCOPE_ARGS="49-foo"`.) The helper below applies the same rule itself, so an id that fails it is refused by the fence even if this check was skipped.
 
-   Then resolve across both layouts — exact name first, then unique `<arg>-` prefix (e.g. `02` → `02-code-review`). The literal dash in `<arg>-*` keeps phase `1` from matching `10-foo`/`11-bar`; `-maxdepth 2` keeps find from descending into nested artifact trees:
+   Then resolve across both layouts with `scripts/scope_bind.py phase`. It lists only real phase positions (`.planning/phases/<name>` and `.planning/milestones/<milestone>-phases/<name>`), matches the exact name first and then the unique `<arg>-` prefix (e.g. `02` → `02-code-review`; the literal dash keeps phase `1` from matching `10-foo`/`11-bar`), and opens no file. Replace the one line `<arg>` with the phase id exactly as typed and put the typed text nowhere else in a command. The `<arg>` line and the line after it (the here-document terminator) start at the very beginning of the line, unlike the rest of this fence: keep them there.
    ```bash
-   PHASE_DIR=$(find .planning/phases .planning/milestones -maxdepth 2 -type d \
-                 -name "<arg>" 2>/dev/null | head -1)
-   if [ -z "$PHASE_DIR" ]; then
-     MATCHES=$(find .planning/phases .planning/milestones -maxdepth 2 -type d \
-                 -name "<arg>-*" 2>/dev/null)
-     [ "$(printf '%s\n' "$MATCHES" | grep -c .)" = "1" ] && PHASE_DIR="$MATCHES"
-   fi
+   IFS= read -r -d '' VC_TYPED <<'VC_TYPED_PHASE_3d9c' || :
+<arg>
+VC_TYPED_PHASE_3d9c
+   VC_TYPED=${VC_TYPED%$'\n'}
+   if PHASE_DIR=$(python3 "$VC_ROOT/scripts/scope_bind.py" phase --planning .planning --id "$VC_TYPED"); then :; else exit 1; fi
    case "$PHASE_DIR" in *[\$\`\"\\$'\n\r']*) echo "Review halted — the phase folder path holds \$, \`, \", \\ or a line break; nothing was scored." >&2; exit 1;; esac
    printf 'PHASE_DIR=%s\n' "$PHASE_DIR"
    PHASE_ID=$(basename "$PHASE_DIR")
    printf 'PHASE_ID=%s\n' "$PHASE_ID"
    ```
-   - Unique match → `$PHASE_DIR` is set; continue.
-   - Zero matches → error: "Phase '<arg>' not found under .planning/phases/ or .planning/milestones/. Available: <list dirs from both roots>".
-   - Multiple matches → error listing them and stop — do not guess between an archived and an active copy of the same phase number.
+   - Unique match → the fence prints `PHASE_DIR=` and `PHASE_ID=`; continue.
+   - The same name in two or more folders (an archived and an active copy, or two archives) → the fence stops, lists every matching path, and suggests a range review (`/review <start>..HEAD`) or renaming one folder so the name is unique. Never guess between them.
+   - A short id matching several differently named folders → the fence stops, lists each with its location, and says to retry with the full folder name.
+   - A container name (`phases`, `milestones`, any name ending in `-phases`) or no match → the fence stops (for no match it lists the available phase names).
+
+   On any of these stops print the fence's message as message text and STOP: do not continue to the containment check or to Phase 0.5; no review state has been read. If the fence prints neither a `PHASE_DIR=` line nor a "Review halted" message, STOP: a fence that prints nothing has not run (for example its here-document was not closed); never continue as if the check had passed.
 
    **After resolution, verify containment.** Confirm the resolved phase dir is a descendant of `.planning/` (the common root of both layouts) via the ONE tested guard (Fable A7/B2 — the old inline `case "$PHASE_REAL/" in "$PLANNING_ROOT/"*` copy failed OPEN when `cd .planning` failed and left `$PLANNING_ROOT` empty). `$PHASE_DIR` here is the literal printed after `PHASE_DIR=` — substitute it; a shell variable does not survive into a separate Bash call. It is CWD-relative (`find` output), so absolutize it with `$PWD` — guard.py resolves a RELATIVE `--path` against `--root`, which would double the `.planning/` prefix here:
    ```bash
