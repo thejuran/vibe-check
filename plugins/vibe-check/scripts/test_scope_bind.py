@@ -18,8 +18,10 @@ Layouts (directories under `<root>/.planning/`):
     odd-milestone  milestones/v2.0/03-x
 """
 
+import ast
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -399,6 +401,334 @@ class Cli(unittest.TestCase):
                          ("default", "pr", "range", "gsd", "all"))
         self.assertEqual(scope_bind.CONTAINER_NAMES, ("phases", "milestones"))
         self.assertEqual(scope_bind.CONTAINER_SUFFIX, "-phases")
+
+
+class BeforeState(unittest.TestCase):
+    """BIND-01: every refusal happens before review state is accessed. The
+    lookup lists directories and opens no file."""
+
+    def test_before_state_refusal_with_unreadable_state(self):
+        plain = layout(self, LAYOUTS["duplicate"])
+        want = run_phase(plain, "01-setup")
+        self.assertEqual(want[0], 1)
+        root = layout(self, LAYOUTS["duplicate"])
+        state_dir = os.path.join(root, ".turingmind", "state", "format-53")
+        os.makedirs(state_dir)
+        state = os.path.join(state_dir, "01-setup.json")
+        with open(state, "wb") as fh:
+            fh.write(b'{"passes": []}\n')
+        os.chmod(state, 0)
+        self.addCleanup(os.chmod, state, stat.S_IRUSR | stat.S_IWUSR)
+        before = os.stat(state)
+        self.assertEqual(run_phase(root, "01-setup"), want)
+        after = os.stat(state)
+        self.assertEqual((after.st_mode, after.st_size, after.st_mtime_ns),
+                         (before.st_mode, before.st_size, before.st_mtime_ns))
+        os.chmod(state, stat.S_IRUSR | stat.S_IWUSR)
+        with open(state, "rb") as fh:
+            self.assertEqual(fh.read(), b'{"passes": []}\n')
+
+    def test_before_state_phase_path_opens_no_file(self):
+        self.assertEqual(phase_path_problems(_helper_source()), [])
+
+    def test_before_state_lock_trips(self):
+        for snippet in (LOCK_TRIP_OPEN, LOCK_TRIP_OS_OPEN, LOCK_TRIP_READ,
+                        LOCK_TRIP_TURINGMIND):
+            with self.subTest(snippet=snippet):
+                _trips(self, phase_path_problems, snippet)
+
+    def test_before_state_lock_ignores_unreachable_open(self):
+        source = _helper_source()
+        self.assertEqual(phase_path_problems(source + LOCK_UNREACHED_OPEN),
+                         phase_path_problems(source))
+
+    def test_before_state_lock_vacuous_without_phase(self):
+        self.assertEqual(phase_path_problems("def other():\n    pass\n"),
+                         ["phase not found (lock is vacuous)"])
+
+
+class HelperLocks(unittest.TestCase):
+    """AST locks on the helper source, and proof that each can trip."""
+
+    def test_import_set_is_exact(self):
+        self.assertEqual(import_problems(_helper_source()), [])
+
+    def test_import_set_lock_trips(self):
+        for snippet in (LOCK_TRIP_IMPORT, LOCK_TRIP_DUNDER_IMPORT,
+                        LOCK_TRIP_EVAL):
+            with self.subTest(snippet=snippet):
+                _trips(self, import_problems, snippet)
+
+
+class Mutants(unittest.TestCase):
+    """Each lookup rule and guard is proven by a helper mutant that changes
+    one anchor (present exactly once) and breaks a named scenario."""
+
+    def test_mutant_scenarios_hold_on_the_real_helper(self):
+        for scenario in SCENARIOS:
+            with self.subTest(scenario=scenario.__name__):
+                self.assertEqual(scenario(self), [])
+
+    def _breaks(self, scenario, old, new):
+        helper = mutated_helper(self, old, new)
+        self.assertNotEqual(scenario(self, helper=helper), [],
+                            "mutant %r -> %r did not break %s"
+                            % (old, new, scenario.__name__))
+
+    def test_mutant_duplicate_count_dropped(self):
+        self._breaks(scenario_duplicate_refused, *MUTANT_DUPLICATE)
+
+    def test_mutant_container_rule_dropped(self):
+        self._breaks(scenario_container_refused, *MUTANT_CONTAINER)
+
+    def test_mutant_prefix_ambiguity_dropped(self):
+        self._breaks(scenario_prefix_refused, *MUTANT_PREFIX)
+
+    def test_mutant_symlink_followed_trips(self):
+        self._breaks(scenario_symlink_not_candidate, *MUTANT_SYMLINK)
+
+    def test_mutant_unprintable_mask_dropped_trips(self):
+        self._breaks(scenario_unprintable_masked, *MUTANT_MASK)
+
+    def test_mutant_structural_rule_dropped_trips(self):
+        self._breaks(scenario_structural_rule, *MUTANT_STRUCTURAL)
+
+    def test_mutant_id_rule_dropped_trips(self):
+        self._breaks(scenario_bad_id_refused, *MUTANT_ID_RULE)
+
+
+# --- AST locks: each takes helper SOURCE TEXT -> list of problems ----------
+
+HELPER_IMPORTS = {"datetime", "json", "os", "re", "sys", "tempfile",
+                  "carry_state", "review_archive"}
+_OPEN_ATTRS = {("os", "open"), ("io", "open"), ("os", "read")}
+_READ_METHODS = {"read", "read_text", "read_bytes"}
+
+LOCK_TRIP_OPEN = "\n\ndef _dirs(path):\n    return open(path)\n"
+LOCK_TRIP_OS_OPEN = ("\n\ndef _candidates(planning):\n"
+                     "    return os.open(planning, 0)\n")
+LOCK_TRIP_READ = ("\n\ndef _list_line(path, name, location):\n"
+                  "    return path.read_text()\n")
+LOCK_TRIP_TURINGMIND = '\n_STATE = ".turingmind/state"\n'
+LOCK_UNREACHED_OPEN = "\n\ndef _unrelated(path):\n    return open(path)\n"
+LOCK_TRIP_IMPORT = "\nimport subprocess\n"
+LOCK_TRIP_DUNDER_IMPORT = "\n_X = __import__('subprocess')\n"
+LOCK_TRIP_EVAL = "\n_Y = eval('1')\n"
+
+
+def _helper_source():
+    with open(SCOPE_BIND_PY, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _open_call(node):
+    """A description when the Call `node` opens or reads a file, else
+    None."""
+    func = node.func
+    if isinstance(func, ast.Name) and func.id == "open":
+        return "open"
+    if isinstance(func, ast.Attribute):
+        if (isinstance(func.value, ast.Name)
+                and (func.value.id, func.attr) in _OPEN_ATTRS):
+            return "%s.%s" % (func.value.id, func.attr)
+        if func.attr in _READ_METHODS:
+            return "." + func.attr
+    return None
+
+
+def phase_path_problems(source):
+    """Opens and reads in every function reachable from `phase` by name,
+    and any `.turingmind` string anywhere in the module."""
+    tree = ast.parse(source)
+    defs = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            defs.setdefault(node.name, []).append(node)
+    problems = []
+    if "phase" not in defs:
+        return ["phase not found (lock is vacuous)"]
+    seen, todo = set(), ["phase"]
+    while todo:
+        name = todo.pop()
+        if name in seen or name not in defs:
+            continue
+        seen.add(name)
+        for fn in defs[name]:
+            for node in ast.walk(fn):
+                if not isinstance(node, ast.Call):
+                    continue
+                what = _open_call(node)
+                if what is not None:
+                    problems.append("line %d: %s in %s"
+                                    % (node.lineno, what, name))
+                if isinstance(node.func, ast.Name):
+                    todo.append(node.func.id)
+                for arg in node.args:
+                    # Functions passed by name (e.g. to sorted or map).
+                    if isinstance(arg, ast.Name):
+                        todo.append(arg.id)
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and ".turingmind" in node.value):
+            problems.append("line %d: .turingmind literal" % node.lineno)
+    return problems
+
+
+def _imported(tree):
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            names.add((node.module or "<relative>").split(".")[0])
+    return names
+
+
+def import_problems(source):
+    tree = ast.parse(source)
+    got = _imported(tree)
+    problems = ["unexpected import %s" % n
+                for n in sorted(got - HELPER_IMPORTS)]
+    problems += ["missing import %s" % n for n in sorted(HELPER_IMPORTS - got)]
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id in ("__import__", "eval", "exec", "compile")):
+            problems.append("line %d: %s()" % (node.lineno, node.func.id))
+    return problems
+
+
+def _trips(case, lock, snippet):
+    source = _helper_source()
+    new = set(lock(source + snippet)) - set(lock(source))
+    case.assertTrue(new, "%s did not trip on %r" % (lock.__name__, snippet))
+
+
+# --- mutants: (anchor present exactly once in scope_bind.py, replacement) ---
+
+MUTANT_DUPLICATE = ("    if len(exact) == 1:\n", "    if len(exact) >= 1:\n")
+MUTANT_CONTAINER = (
+    "    return name in CONTAINER_NAMES or name.endswith(CONTAINER_SUFFIX)\n",
+    "    return False\n")
+MUTANT_PREFIX = ("    if len(prefixed) == 1:\n", "    if len(prefixed) >= 1:\n")
+MUTANT_SYMLINK = ("follow_symlinks=False", "follow_symlinks=True")
+MUTANT_MASK = ("    if _unprintable(path):\n", "    if False:\n")
+MUTANT_STRUCTURAL = ("    return m.endswith(CONTAINER_SUFFIX)\n",
+                     "    return True\n")
+MUTANT_ID_RULE = (
+    '    bad_id = (re.fullmatch(r"[A-Za-z0-9._-]+", phase_id) is None\n'
+    '              or phase_id in (".", ".."))\n',
+    "    bad_id = False\n")
+
+
+def mutated_helper(case, old, new):
+    """scope_bind.py with `old` (present exactly once) replaced by `new`,
+    written with carry_state.py and review_archive.py into
+    `<temp dir>/scripts/` -> its path."""
+    source = _helper_source()
+    case.assertEqual(source.count(old), 1,
+                     "mutant anchor not found exactly once: %r" % old)
+    scripts = os.path.join(_temp_dir(case, "scope-bind-mutant-"), "scripts")
+    os.makedirs(scripts)
+    for sibling in ("carry_state.py", "review_archive.py"):
+        shutil.copyfile(os.path.join(SCRIPTS_DIR, sibling),
+                        os.path.join(scripts, sibling))
+    path = os.path.join(scripts, "scope_bind.py")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(source.replace(old, new, 1))
+    return path
+
+
+# --- named scenarios: each returns [] when it holds -------------------------
+
+def _expect(problems, label, got, want):
+    if got != want:
+        problems.append("%s: %r != %r" % (label, got, want))
+
+
+def scenario_duplicate_refused(case, helper=SCOPE_BIND_PY):
+    """D-01: two folders named 01-setup are refused, both listed."""
+    problems = []
+    root = layout(case, LAYOUTS["duplicate"])
+    _expect(problems, "duplicate 01-setup", run_phase(root, "01-setup",
+                                                      helper),
+            (1, "", duplicate_halt(line(ARCHIVE_V1_01, "archive v1-phases"),
+                                   line(FLAT_01, "active"))))
+    return problems
+
+
+def scenario_container_refused(case, helper=SCOPE_BIND_PY):
+    """D-03: container names are refused as ids."""
+    problems = []
+    for case_name, phase_id in CONTAINER_IDS:
+        root = layout(case, LAYOUTS[case_name])
+        _expect(problems, "container %s" % phase_id,
+                run_phase(root, phase_id, helper),
+                (1, "", scope_bind.HALT_CONTAINER))
+    return problems
+
+
+def scenario_prefix_refused(case, helper=SCOPE_BIND_PY):
+    """D-02: a short id matching differently named folders is refused."""
+    problems = []
+    root = layout(case, LAYOUTS["prefix"])
+    _expect(problems, "prefix 01", run_phase(root, "01", helper), (
+        1, "", scope_bind.HALT_PREFIX_HEAD
+        + line(ARCHIVE_V1_01, "archive v1-phases")
+        + line(".planning/phases/01-auth", "active")
+        + scope_bind.HALT_PREFIX_TAIL % ("01-auth", "01-setup")))
+    return problems
+
+
+def scenario_symlink_not_candidate(case, helper=SCOPE_BIND_PY):
+    """T-68-05: a symlink to a directory outside `.planning/` is never a
+    candidate."""
+    problems = []
+    root = layout(case, LAYOUTS["flat"])
+    outside = _temp_dir(case, "scope-bind-outside-")
+    os.symlink(outside, os.path.join(root, ".planning", "phases", "09-link"))
+    _expect(problems, "symlink 09-link", run_phase(root, "09-link", helper),
+            (1, "", not_found("Available: 01-setup, 02-auth\n")))
+    return problems
+
+
+def scenario_unprintable_masked(case, helper=SCOPE_BIND_PY):
+    """T-68-03: a folder name holding `$` is listed as <unprintable name>."""
+    problems = []
+    root = layout(case, ("phases/01-a$b", "phases/01-zz"))
+    rc, out, err = run_phase(root, "01", helper)
+    _expect(problems, "rc/stdout", (rc, out), (1, ""))
+    if line(scope_bind.UNPRINTABLE, "active") not in err:
+        problems.append("no masked line in %r" % err)
+    if "$" in err:
+        problems.append("raw $ on stderr: %r" % err)
+    return problems
+
+
+def scenario_structural_rule(case, helper=SCOPE_BIND_PY):
+    """A folder under a milestone folder not ending -phases is never a
+    candidate."""
+    problems = []
+    root = layout(case, LAYOUTS["odd-milestone"])
+    _expect(problems, "odd-milestone 03", run_phase(root, "03", helper),
+            (1, "", not_found("No phase folders were found.\n")))
+    return problems
+
+
+def scenario_bad_id_refused(case, helper=SCOPE_BIND_PY):
+    """The id rule refuses a slash and the name `..`."""
+    problems = []
+    root = layout(case, LAYOUTS["flat"])
+    for phase_id in ("a/b", ".."):
+        _expect(problems, "id %r" % phase_id,
+                run_phase(root, phase_id, helper),
+                (1, "", scope_bind.HALT_PHASE_ID))
+    return problems
+
+
+SCENARIOS = (scenario_duplicate_refused, scenario_container_refused,
+             scenario_prefix_refused, scenario_symlink_not_candidate,
+             scenario_unprintable_masked, scenario_structural_rule,
+             scenario_bad_id_refused)
 
 
 if __name__ == "__main__":

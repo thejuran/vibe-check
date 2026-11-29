@@ -108,9 +108,99 @@ _OPTIONS = {
 }
 
 
+def _dirs(path):
+    """Sorted names of the real directories directly under `path` (a
+    symlink is never one); [] when `path` cannot be listed."""
+    try:
+        with os.scandir(path) as entries:
+            return sorted(e.name for e in entries
+                          if e.is_dir(follow_symlinks=False))
+    except (OSError, ValueError):
+        return []
+
+
+def _is_container(name):
+    """The typed-id rule: a folder that holds phases is not a phase."""
+    return name in CONTAINER_NAMES or name.endswith(CONTAINER_SUFFIX)
+
+
+def _holds_phases(m):
+    """The structural rule: which `milestones/<m>` folders hold phases."""
+    return m.endswith(CONTAINER_SUFFIX)
+
+
+def _candidates(planning):
+    """[(path, name, location)] sorted by path, where location is "active"
+    or "archive <m>"."""
+    found = [(os.path.join(planning, "phases", name), name, "active")
+             for name in _dirs(os.path.join(planning, "phases"))]
+    milestones = os.path.join(planning, "milestones")
+    for m in _dirs(milestones):
+        if _holds_phases(m):
+            found += [(os.path.join(milestones, m, name), name, "archive " + m)
+                      for name in _dirs(os.path.join(milestones, m))]
+    return sorted(found)
+
+
+def _unprintable(text):
+    """True when `text` holds a control character, DEL, a byte that is not
+    UTF-8 (a surrogate escape), or one of $ ` " \\."""
+    return any(ord(c) < 0x20 or c in '\x7f$`"\\' or 0xDC80 <= ord(c) <= 0xDCFF
+               for c in text)
+
+
+def _list_line(path, name, location):
+    """One refusal list line; a path holding unprintable text is masked and
+    its location is cut to "active" or "archive"."""
+    if _unprintable(path):
+        return "  %s (%s)\n" % (UNPRINTABLE, location.split(" ")[0])
+    return "  %s (%s)\n" % (path, location)
+
+
+def _listing(head, matches, tail):
+    return head + "".join(_list_line(*c) for c in matches) + tail
+
+
+def _printable_names(matches):
+    return sorted({name for _path, name, _loc in matches
+                   if not _unprintable(name)})
+
+
 def phase(planning, phase_id):
     """(code, stdout text, stderr text) for one typed phase id."""
-    return (EXIT_USAGE, "", REASON_NOT_IMPLEMENTED)
+    bad_id = (re.fullmatch(r"[A-Za-z0-9._-]+", phase_id) is None
+              or phase_id in (".", ".."))
+    if bad_id:
+        return (EXIT_HALT, "", HALT_PHASE_ID)
+    if _is_container(phase_id):
+        return (EXIT_HALT, "", HALT_CONTAINER)
+    found = _candidates(planning)
+    exact = [c for c in found if c[1] == phase_id]
+    if len(exact) == 1:
+        return (EXIT_OK, exact[0][0] + "\n", "")
+    if exact:
+        return (EXIT_HALT, "", _listing(HALT_DUPLICATE_HEAD, exact,
+                                        HALT_DUPLICATE_TAIL))
+    prefixed = [c for c in found if c[1].startswith(phase_id + "-")]
+    if len(prefixed) == 1:
+        return (EXIT_OK, prefixed[0][0] + "\n", "")
+    if prefixed:
+        if len({c[1] for c in prefixed}) == 1:
+            return (EXIT_HALT, "", _listing(HALT_DUPLICATE_HEAD, prefixed,
+                                            HALT_DUPLICATE_TAIL))
+        names = _printable_names(prefixed)
+        tail = (HALT_PREFIX_TAIL % (names[0], names[1]) if len(names) >= 2
+                else HALT_PREFIX_TAIL_BARE)
+        return (EXIT_HALT, "", _listing(HALT_PREFIX_HEAD, prefixed, tail))
+    names = _printable_names(found)
+    shown = names[:MAX_LISTED]
+    hidden = len({c[1] for c in found}) - len(shown)
+    if not shown and not hidden:
+        return (EXIT_HALT, "", HALT_NOT_FOUND_HEAD
+                + "No phase folders were found.\n")
+    parts = shown + (["and %d more" % hidden] if hidden else [])
+    return (EXIT_HALT, "", HALT_NOT_FOUND_HEAD
+            + "Available: " + ", ".join(parts) + "\n")
 
 
 def _parse(argv):
