@@ -731,5 +731,419 @@ SCENARIOS = (scenario_duplicate_refused, scenario_container_refused,
              scenario_bad_id_refused)
 
 
+# === range and pr: typed-text allowlists (999.48) and the PR identity =====
+#
+# Every PR call passes `--remote` as a literal string from the tables below;
+# no test here runs git, reads a real remote or reaches the network.
+
+PAYLOAD_DOLLAR = "$(touch %s)" % MARKER
+PAYLOAD_BACKTICK = "`touch %s`" % MARKER
+
+RANGE_ACCEPT = (
+    "main..feat",
+    "origin/main...HEAD",
+    "main~3..main",
+    "HEAD^..HEAD",
+    "a1b2c3d..e4f5a6b",
+    "v1.2.3..v1.3.0",
+    "feat/x_y-z..release/1.2",
+    "HEAD~2^..HEAD",
+    "a.b..c.d",
+    "a...b.c",           # three dots; right endpoint "b.c"
+)
+
+RANGE_REFUSE = (
+    "",
+    "main",
+    "main..",            # one-sided
+    "..feat",            # one-sided
+    "...",
+    "main....feat",      # right endpoint ".feat"
+    "a..b..c",           # a second separator
+    "a...b..c",
+    "-x..main",          # leading dash, left
+    "main..-x",          # leading dash, right
+    "--output=x..main",
+    "HEAD@{1}..HEAD",    # reflog form
+    "main..@{upstream}",
+    "main..@",
+    "HEAD:path..HEAD",
+    "main.. feat",
+    " main..feat",
+    "main..feat ",
+    "main..feat;id",
+    "main.." + PAYLOAD_DOLLAR,
+    "main.." + PAYLOAD_BACKTICK,
+    'main.."; touch %s; "' % MARKER,
+    "main..fe\\at",
+    "main..feat\ntouch %s" % MARKER,
+    "main..feat\r",
+    "main..feat\n\n",    # only ONE trailing newline is stripped
+    "main..féat",
+    "main..fe\x01at",
+    "main..fe\x7fat",
+)
+RANGE_PAYLOADS = ("main.." + PAYLOAD_DOLLAR, "main.." + PAYLOAD_BACKTICK,
+                  'main.."; touch %s; "' % MARKER)
+RANGE_EXAMPLES = ("main..feat", "origin/main...HEAD", "main~3..main",
+                  "HEAD^..HEAD")
+
+R_DEFAULT = "https://github.com/Owner/repo.git"
+GH_13 = "https://github.com/owner/repo/pull/13"
+GHE_7 = "http://ghe.example.com:8443/o-1/r.2_x/pull/7"
+
+# (typed text, remote text, PR_REF, PR_TARGET)
+PR_ACCEPT_NUMBER = (
+    ("13", R_DEFAULT, "13", "13"),
+    ("1", R_DEFAULT, "1", "1"),
+    ("13", "", "13", "13"),
+    ("13\n", R_DEFAULT, "13", "13"),
+)
+PR_ACCEPT_CASE = (
+    (GH_13, R_DEFAULT, GH_13, "13"),
+    ("https://GitHub.com/OWNER/repo/pull/13", R_DEFAULT,
+     "https://GitHub.com/OWNER/repo/pull/13", "13"),
+    ("https://github.com/owner/Repo/pull/13", R_DEFAULT,
+     "https://github.com/owner/Repo/pull/13", "13"),
+    ("https://github.com/owner/REPO/pull/13/files", R_DEFAULT,
+     "https://github.com/owner/REPO/pull/13", "13"),
+    (GH_13, "git@github.com:owner/Repo.git", GH_13, "13"),
+    (GH_13, "https://github.com/Owner/REPO", GH_13, "13"),
+)
+PR_ACCEPT_TABS = tuple(
+    (GH_13 + tail, R_DEFAULT, GH_13, "13") for tail in (
+        "/", "/files", "/commits", "/commits/a1b2c3d", "?diff=split",
+        "/files#diff-0a1b", "/files?w=1#r1"))
+# One same-repository row per remote form; host, owner and repo name are
+# spelled in a different case on the address side and on the remote side.
+PR_ACCEPT_REMOTE_FORMS = (
+    ("https", "https://GitHub.com/owner/repo/pull/13",
+     "https://github.com/OWNER/repo"),
+    ("https .git", "https://github.com/Owner/repo/pull/13",
+     "https://GITHUB.com/owner/Repo.git"),
+    ("scp", "https://github.com/owner/REPO/pull/13",
+     "git@github.com:owner/repo.git"),
+    ("ssh", GH_13, "ssh://git@GitHub.com/owner/repo"),
+    ("ssh port", GH_13, "ssh://git@github.com:22/OWNER/repo.git"),
+    ("git", GH_13, "git://github.com/owner/REPO"),
+    ("https userinfo", GH_13, "https://user:tok@github.com/owner/repo"),
+)
+PR_ACCEPT_OTHER = (
+    ("https://github.com/other/repo/pull/13", R_DEFAULT,
+     "https://github.com/other/repo/pull/13", "github.com/other/repo#13"),
+    ("https://GitHub.com/Other/repo/pull/13", R_DEFAULT,
+     "https://GitHub.com/Other/repo/pull/13", "github.com/other/repo#13"),
+    ("https://github.com/Other/Repo/pull/13", R_DEFAULT,
+     "https://github.com/Other/Repo/pull/13", "github.com/other/repo#13"),
+    ("https://github.com/owner/repo2/pull/13", R_DEFAULT,
+     "https://github.com/owner/repo2/pull/13", "github.com/owner/repo2#13"),
+)
+UNPARSEABLE_REMOTES = (
+    "",
+    "/srv/git/repo.git",
+    "https://gitlab.com/group/sub/repo.git",
+    "git@github.com:owner/repo.git; touch %s" % MARKER,
+    "https://github.com/owner/" + PAYLOAD_DOLLAR,
+)
+PR_ACCEPT_UNPARSEABLE = tuple((GH_13, r, GH_13, "github.com/owner/repo#13")
+                              for r in UNPARSEABLE_REMOTES)
+PR_ACCEPT_PORT = (
+    (GHE_7, "http://ghe.example.com:8443/o-1/r.2_x.git", GHE_7, "7"),
+    (GHE_7, "https://ghe.example.com/o-1/r.2_x.git", GHE_7,
+     "ghe.example.com:8443/o-1/r.2_x#7"),
+    (GHE_7, "git@ghe.example.com:o-1/r.2_x.git", GHE_7,
+     "ghe.example.com:8443/o-1/r.2_x#7"),
+)
+PR_ACCEPT = (PR_ACCEPT_NUMBER + PR_ACCEPT_CASE + PR_ACCEPT_TABS
+             + tuple((a, r, a, "13") for _label, a, r in PR_ACCEPT_REMOTE_FORMS)
+             + PR_ACCEPT_OTHER + PR_ACCEPT_UNPARSEABLE + PR_ACCEPT_PORT)
+
+PR_TAIL_PAYLOADS = (
+    "https://github.com/o/r/pull/1/files" + PAYLOAD_DOLLAR,
+    "https://github.com/o/r/pull/1?x=" + PAYLOAD_DOLLAR,
+    "https://github.com/o/r/pull/1#" + PAYLOAD_BACKTICK,
+    "https://github.com/o/" + PAYLOAD_DOLLAR + "/pull/1",
+)
+PR_REFUSE = (
+    "", "0", "013", "-13", "13a", "13 ", "#13", "owner/repo#13", "/pull/13",
+    "github.com/owner/repo/pull/13",
+    "https://github.com/owner/repo/pull/",
+    "https://github.com/owner/pull/13",
+    "ftp://github.com/o/r/pull/1",
+    "https://user@github.com/o/r/pull/1",
+    "https://github.com/o/r/pull/1/../2",
+    "https://github.com/o/r/pull/1/./files",
+    "https://github.com/o/r/pull/1//files",
+    "https://github.com/o/r/pull/1; touch %s" % MARKER,
+    "https://github.com/o/r/pull/1?x=a b",
+    "https://github.com/o/r/pull/1?x='y'",
+    "https://github.com/o/r/pull/1\ntouch",
+    "13\n\n",
+    "13\r",
+    'https://github.com/o/r/pull/1"',
+    "https://github.com/o/r/pull/1`",
+    "https://github.com/o/r/pull/1\\",
+    "https://github.com/o/r/pull/1\x01",
+) + PR_TAIL_PAYLOADS
+PR_REFUSE_REMOTES = (R_DEFAULT, "", "git@github.com:o/r.git")
+
+# Every value an accepted row prints must be safe inside double quotes.
+QUOTE_SAFE_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    "._/~^:#-")
+
+
+def _const(name):
+    """A scope_bind constant, or None when it does not exist yet."""
+    return getattr(scope_bind, name, None)
+
+
+def run_range(case, text, helper=SCOPE_BIND_PY, cwd=None):
+    """`scope_bind.py range --text <text>` in a fresh temp cwd."""
+    cwd = cwd or _temp_dir(case, "scope-bind-range-")
+    return run_cli(cwd, ["range", "--text", text], helper)
+
+
+def run_pr(case, text, remote, helper=SCOPE_BIND_PY, cwd=None):
+    """`scope_bind.py pr --text <text> --remote <remote>` in a fresh temp
+    cwd."""
+    cwd = cwd or _temp_dir(case, "scope-bind-pr-")
+    return run_cli(cwd, ["pr", "--text", text, "--remote", remote], helper)
+
+
+def pr_out(ref, target):
+    return "PR_REF=%s\nPR_TARGET=%s\n" % (ref, target)
+
+
+def printed_values(out):
+    return [ln.split("=", 1)[1] for ln in out.splitlines() if "=" in ln]
+
+
+class RangeAllowlist(unittest.TestCase):
+    """D-10 / D-11 / D-12: `range --text` accepts two endpoints from the
+    allowlist joined by `..` or `...`, prints the text back unchanged, and
+    refuses everything else with one fixed message."""
+
+    def test_range_allowlist_accepts(self):
+        for text in RANGE_ACCEPT:
+            with self.subTest(text=text):
+                self.assertEqual(run_range(self, text),
+                                 (0, "RANGE=%s\n" % text, ""))
+
+    def test_range_allowlist_strips_one_trailing_newline(self):
+        self.assertEqual(run_range(self, "main..feat\n"),
+                         (0, "RANGE=main..feat\n", ""))
+
+    def test_range_allowlist_refuses(self):
+        halt = _const("HALT_RANGE")
+        self.assertIsNotNone(halt, "HALT_RANGE is missing")
+        for text in RANGE_REFUSE:
+            with self.subTest(text=text):
+                self.assertEqual(run_range(self, text), (1, "", halt))
+
+    def test_range_allowlist_refuses_nul_in_process(self):
+        # An argv value cannot carry a NUL byte.
+        fn = _const("range_text")
+        self.assertIsNotNone(fn, "range_text is missing")
+        self.assertEqual(fn("a..b\x00"), (1, "", _const("HALT_RANGE")))
+        self.assertEqual(fn(None), (1, "", _const("HALT_RANGE")))
+
+    def test_range_allowlist_refusal_text_teaches_the_forms(self):
+        halt = _const("HALT_RANGE")
+        self.assertIsNotNone(halt, "HALT_RANGE is missing")
+        for example in RANGE_EXAMPLES:
+            self.assertIn(example, halt)
+        self.assertIn("commit ID", halt)
+        for text in RANGE_REFUSE:
+            if len(text) > 3:
+                self.assertNotIn(text, halt)
+
+    def test_range_allowlist_identity_two_vs_three_dots(self):
+        two, three = run_range(self, "main..feat"), run_range(self,
+                                                              "main...feat")
+        self.assertEqual(two, (0, "RANGE=main..feat\n", ""))
+        self.assertEqual(three, (0, "RANGE=main...feat\n", ""))
+        self.assertNotEqual(two[1], three[1])
+        self.assertEqual(run_range(self, "main..feat"), two)
+
+    def test_range_allowlist_payloads_run_nothing(self):
+        for text in RANGE_PAYLOADS:
+            with self.subTest(text=text):
+                cwd = _temp_dir(self, "scope-bind-payload-")
+                self.assertEqual(run_range(self, text, cwd=cwd),
+                                 (1, "", _const("HALT_RANGE")))
+                self.assertEqual(markers(cwd), [])
+
+    def test_range_allowlist_accepted_text_works_in_existing_consumers(self):
+        # The printed value goes to scope_trust's range splitter; resolving
+        # each end against git is replaced by the identity, so this checks
+        # the split only.
+        import scope_trust
+        for text in RANGE_ACCEPT:
+            with self.subTest(text=text):
+                rc, out, _err = run_range(self, text)
+                self.assertEqual(rc, 0)
+                value = out[len("RANGE="):-1]
+                with mock.patch.object(scope_trust, "_range_end",
+                                       side_effect=lambda _r, end: end):
+                    ends = scope_trust._range_ends("/nonexistent", value)
+                self.assertIsNotNone(ends)
+                self.assertTrue(all(ends), ends)
+                self.assertFalse(any(e.startswith("-") for e in ends))
+
+
+class PrRef(unittest.TestCase):
+    """`pr --text --remote`: a PR number or a pull-request web address;
+    PR_REF is what `gh` takes, PR_TARGET who owns saved progress (D-04)."""
+
+    def _accepts(self, rows):
+        for text, remote, ref, target in rows:
+            with self.subTest(text=text, remote=remote):
+                self.assertEqual(run_pr(self, text, remote),
+                                 (0, pr_out(ref, target), ""))
+
+    def test_pr_ref_accepts(self):
+        self._accepts(PR_ACCEPT_NUMBER + PR_ACCEPT_CASE)
+
+    def test_pr_ref_refuses(self):
+        halt = _const("HALT_PR")
+        self.assertIsNotNone(halt, "HALT_PR is missing")
+        for text in PR_REFUSE:
+            for remote in PR_REFUSE_REMOTES:
+                with self.subTest(text=text, remote=remote):
+                    self.assertEqual(run_pr(self, text, remote),
+                                     (1, "", halt))
+
+    def test_pr_ref_refusal_text_is_fixed(self):
+        halt = _const("HALT_PR")
+        self.assertIsNotNone(halt, "HALT_PR is missing")
+        self.assertIn("13", halt)
+        self.assertIn("https://github.com/owner/repo/pull/13", halt)
+        for text in PR_TAIL_PAYLOADS:
+            self.assertNotIn(text, halt)
+
+    def test_pr_ref_trailing_slash_normalized(self):
+        self.assertEqual(run_pr(self, GH_13 + "/", R_DEFAULT),
+                         (0, pr_out(GH_13, "13"), ""))
+        self.assertEqual(run_pr(self, "https://github.com/other/repo/pull/13/",
+                                R_DEFAULT),
+                         (0, pr_out("https://github.com/other/repo/pull/13",
+                                    "github.com/other/repo#13"), ""))
+
+    def test_pr_ref_tab_addresses_are_trimmed(self):
+        self._accepts(PR_ACCEPT_TABS)
+
+    def test_pr_ref_number_and_same_repo_address_have_one_identity(self):
+        for label, address, remote in PR_ACCEPT_REMOTE_FORMS:
+            with self.subTest(form=label):
+                rc, out, err = run_pr(self, address, remote)
+                self.assertEqual((rc, err), (0, ""))
+                self.assertEqual(printed_values(out)[1:],
+                                 printed_values(run_pr(self, "13",
+                                                       remote)[1])[1:])
+                self.assertEqual(out, pr_out(address, "13"))
+
+    def test_pr_ref_other_repo_address_is_distinct(self):
+        self._accepts(PR_ACCEPT_OTHER)
+
+    def test_pr_ref_repo_name_case_is_ignored(self):
+        for address, remote in (
+                ("https://github.com/owner/Repo/pull/13",
+                 "https://github.com/owner/repo.git"),
+                (GH_13, "https://github.com/owner/REPO.git"),
+                (GH_13, "git@github.com:owner/rEpO")):
+            with self.subTest(address=address, remote=remote):
+                self.assertEqual(run_pr(self, address, remote),
+                                 (0, pr_out(address, "13"), ""))
+
+    def test_pr_ref_port_doubt_falls_on_the_distinct_side(self):
+        self._accepts(PR_ACCEPT_PORT)
+        self.assertEqual(
+            run_pr(self, GH_13, "https://github.com:8443/owner/repo.git"),
+            (0, pr_out(GH_13, "github.com/owner/repo#13"), ""))
+
+    def test_pr_ref_unparseable_remote_is_distinct(self):
+        self._accepts(PR_ACCEPT_UNPARSEABLE)
+        for remote in ("https://github.com/owner/repo/extra.git",
+                       "owner/repo", "github.com/owner/repo"):
+            with self.subTest(remote=remote):
+                self.assertEqual(run_pr(self, GH_13, remote),
+                                 (0, pr_out(GH_13, "github.com/owner/repo#13"),
+                                  ""))
+
+    def test_pr_ref_payload_in_path_query_or_fragment_is_refused(self):
+        halt = _const("HALT_PR")
+        self.assertIsNotNone(halt, "HALT_PR is missing")
+        for text in PR_TAIL_PAYLOADS:
+            with self.subTest(text=text):
+                cwd = _temp_dir(self, "scope-bind-payload-")
+                self.assertEqual(run_pr(self, text, R_DEFAULT, cwd=cwd),
+                                 (1, "", halt))
+                self.assertEqual(markers(cwd), [])
+
+    def test_pr_ref_remote_is_never_echoed_and_runs_nothing(self):
+        token = "s3cretTOKENvalue"
+        for remote, target in (
+                ("git@github.com:owner/repo.git; touch %s" % MARKER,
+                 "github.com/owner/repo#13"),
+                ("https://github.com/owner/" + PAYLOAD_DOLLAR,
+                 "github.com/owner/repo#13"),
+                ("https://user:%s@github.com/owner/repo" % token, "13")):
+            for text, want in ((GH_13, pr_out(GH_13, target)),
+                               ("13", pr_out("13", "13"))):
+                with self.subTest(remote=remote, text=text):
+                    cwd = _temp_dir(self, "scope-bind-remote-")
+                    rc, out, err = run_pr(self, text, remote, cwd=cwd)
+                    self.assertEqual((rc, out, err), (0, want, ""))
+                    self.assertNotIn(remote, out + err)
+                    self.assertNotIn(token, out + err)
+                    self.assertEqual(markers(cwd), [])
+        # A refusal never echoes the remote either.
+        remote = "https://user:%s@github.com/owner/repo" % token
+        rc, out, err = run_pr(self, "13a", remote)
+        self.assertEqual((rc, out), (1, ""))
+        self.assertNotIn(token, err)
+
+    def test_pr_ref_remote_option_is_required(self):
+        root = _temp_dir(self, "scope-bind-args-")
+        for argv in (["pr", "--text", "13"],
+                     ["pr", "--text", GH_13],
+                     ["pr", "--remote", R_DEFAULT],
+                     ["pr", "--text", "13", "--remote", "", "--remote", ""],
+                     ["pr", "--text", "13", "--remote", "", "--x", "y"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(run_cli(root, argv),
+                                 (2, "", scope_bind.REASON_ARGS))
+
+    def test_pr_ref_in_process_refuses_bad_types(self):
+        fn = _const("pr_ref")
+        self.assertIsNotNone(fn, "pr_ref is missing")
+        halt = _const("HALT_PR")
+        self.assertEqual(fn(None, ""), (1, "", halt))
+        self.assertEqual(fn("13\x00", ""), (1, "", halt))
+        self.assertEqual(fn(GH_13, None),
+                         (0, pr_out(GH_13, "github.com/owner/repo#13"), ""))
+
+
+class QuoteSafety(unittest.TestCase):
+    """D-12: every accepted value is safe inside double quotes."""
+
+    def test_accepted_values_are_double_quote_safe(self):
+        printed = []
+        for text in RANGE_ACCEPT:
+            rc, out, _err = run_range(self, text)
+            self.assertEqual(rc, 0, text)
+            printed += printed_values(out)
+        for text, remote, _ref, _target in PR_ACCEPT:
+            rc, out, _err = run_pr(self, text, remote)
+            self.assertEqual(rc, 0, text)
+            printed += printed_values(out)
+        self.assertTrue(printed)
+        for value in printed:
+            with self.subTest(value=value):
+                self.assertTrue(value)
+                self.assertTrue(set(value) <= QUOTE_SAFE_CHARS, value)
+
+
 if __name__ == "__main__":
     unittest.main()
