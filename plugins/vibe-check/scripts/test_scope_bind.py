@@ -372,6 +372,15 @@ class Cli(unittest.TestCase):
              "--id", "01"],
             ["phase", "--text", "a..b"],
             ["--id", "01"],
+            ["range"],
+            ["range", "--text"],
+            ["range", "--id", "01"],
+            ["range", "--text", "a..b", "--text", "a..b"],
+            ["range", "--text", "a..b", "--remote", ""],
+            ["pr"],
+            ["pr", "--bogus"],
+            ["pr", "--text", "13"],
+            ["pr", "--remote", ""],
         )
         for argv in cases:
             with self.subTest(argv=argv):
@@ -381,10 +390,7 @@ class Cli(unittest.TestCase):
     def test_other_subcommands_not_implemented(self):
         root = layout(self, LAYOUTS["flat"])
         cases = (
-            ["range"],
-            ["range", "--text", "main..feat"],
-            ["pr", "--text", "13", "--remote", ""],
-            ["pr", "--bogus"],
+            ["target-check"],
             ["target-check", "--state", "s", "--kind", "pr", "--value", "13",
              "--repo", "r", "--finalize", "0", "--command", "review"],
             ["target-stamp", "--state", "s", "--kind", "pr", "--value", "13"],
@@ -954,9 +960,13 @@ class RangeAllowlist(unittest.TestCase):
         for example in RANGE_EXAMPLES:
             self.assertIn(example, halt)
         self.assertIn("commit ID", halt)
+        # Rows that are fragments of the taught examples (`main..`, `...`)
+        # occur in any text that teaches them; every other refused row
+        # must be absent.
         for text in RANGE_REFUSE:
-            if len(text) > 3:
-                self.assertNotIn(text, halt)
+            if not any(text.strip(" ") in ex for ex in RANGE_EXAMPLES):
+                with self.subTest(text=text):
+                    self.assertNotIn(text, halt)
 
     def test_range_allowlist_identity_two_vs_three_dots(self):
         two, three = run_range(self, "main..feat"), run_range(self,
@@ -1143,6 +1153,307 @@ class QuoteSafety(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertTrue(value)
                 self.assertTrue(set(value) <= QUOTE_SAFE_CHARS, value)
+
+
+# --- range / pr: named scenarios, mutants and the no-filesystem lock -------
+
+def _expect_range_refused(case, problems, helper, rows):
+    for text in rows:
+        _expect(problems, "range %r" % text, run_range(case, text, helper),
+                (1, "", scope_bind.HALT_RANGE))
+
+
+def _expect_pr(case, problems, helper, rows):
+    for text, remote, want in rows:
+        _expect(problems, "pr %r / %r" % (text, remote),
+                run_pr(case, text, remote, helper), want)
+
+
+def scenario_reflog_refused(case, helper=SCOPE_BIND_PY):
+    """D-10: `@` is outside the endpoint allowlist."""
+    problems = []
+    _expect_range_refused(case, problems, helper,
+                          ("HEAD@{1}..HEAD", "main..@{upstream}", "main..@"))
+    return problems
+
+
+def scenario_leading_dash_refused(case, helper=SCOPE_BIND_PY):
+    """T-68-11: neither endpoint may start with `-`."""
+    problems = []
+    _expect_range_refused(case, problems, helper, ("-x..main", "main..-x"))
+    return problems
+
+
+def scenario_one_sided_refused(case, helper=SCOPE_BIND_PY):
+    """D-10: both endpoints are non-empty."""
+    problems = []
+    _expect_range_refused(case, problems, helper, ("main..", "..feat"))
+    return problems
+
+
+def scenario_pr_suffix_refused(case, helper=SCOPE_BIND_PY):
+    """T-68-12: text after a valid address prefix is refused."""
+    problems = []
+    halt = (1, "", scope_bind.HALT_PR)
+    _expect_pr(case, problems, helper, (
+        ("https://github.com/o/r/pull/1; touch %s" % MARKER, R_DEFAULT, halt),
+        ("https://github.com/o/r/pull/1/files" + PAYLOAD_DOLLAR, R_DEFAULT,
+         halt)))
+    return problems
+
+
+def scenario_pr_tail_payload_refused(case, helper=SCOPE_BIND_PY):
+    """T-68-12: the trimmed-off query and fragment are validated."""
+    problems = []
+    halt = (1, "", scope_bind.HALT_PR)
+    _expect_pr(case, problems, helper, (
+        ("https://github.com/o/r/pull/1?x=" + PAYLOAD_DOLLAR, R_DEFAULT, halt),
+        ("https://github.com/o/r/pull/1#" + PAYLOAD_BACKTICK, R_DEFAULT,
+         halt)))
+    return problems
+
+
+def scenario_pr_host_case_ignored(case, helper=SCOPE_BIND_PY):
+    problems = []
+    address = "https://GitHub.com/owner/repo/pull/13"
+    _expect_pr(case, problems, helper, (
+        (address, "https://github.com/owner/repo.git",
+         (0, pr_out(address, "13"), "")),))
+    return problems
+
+
+def scenario_pr_owner_case_ignored(case, helper=SCOPE_BIND_PY):
+    problems = []
+    address = "https://github.com/OWNER/repo/pull/13"
+    _expect_pr(case, problems, helper, (
+        (address, "https://github.com/Owner/repo.git",
+         (0, pr_out(address, "13"), "")),))
+    return problems
+
+
+def scenario_pr_repo_case_ignored(case, helper=SCOPE_BIND_PY):
+    problems = []
+    address = "https://github.com/owner/Repo/pull/13"
+    _expect_pr(case, problems, helper, (
+        (address, "https://github.com/owner/repo.git",
+         (0, pr_out(address, "13"), "")),))
+    return problems
+
+
+def scenario_pr_port_mismatch_distinct(case, helper=SCOPE_BIND_PY):
+    """A port doubt falls on the distinct side."""
+    problems = []
+    want = (0, pr_out(GHE_7, "ghe.example.com:8443/o-1/r.2_x#7"), "")
+    _expect_pr(case, problems, helper, (
+        (GHE_7, "https://ghe.example.com/o-1/r.2_x.git", want),
+        (GHE_7, "git@ghe.example.com:o-1/r.2_x.git", want)))
+    return problems
+
+
+def scenario_pr_other_repo_distinct(case, helper=SCOPE_BIND_PY):
+    """T-68-12b: another repository's address is never this repo's PR."""
+    problems = []
+    _expect_pr(case, problems, helper, tuple(
+        (text, remote, (0, pr_out(ref, target), ""))
+        for text, remote, ref, target in PR_ACCEPT_OTHER))
+    return problems
+
+
+RANGE_PR_SCENARIOS = (
+    scenario_reflog_refused, scenario_leading_dash_refused,
+    scenario_one_sided_refused, scenario_pr_suffix_refused,
+    scenario_pr_tail_payload_refused, scenario_pr_host_case_ignored,
+    scenario_pr_owner_case_ignored, scenario_pr_repo_case_ignored,
+    scenario_pr_port_mismatch_distinct, scenario_pr_other_repo_distinct)
+
+MUTANT_AT_SIGN = ('_ENDPOINT = re.compile(r"[A-Za-z0-9._/~^-]*")\n',
+                  '_ENDPOINT = re.compile(r"[A-Za-z0-9._/~^@-]*")\n')
+MUTANT_LEADING_DASH = ('    if left.startswith("-") or right.startswith("-"):\n',
+                       "    if False:\n")
+MUTANT_ONE_SIDED = ("    if not left or not right:\n", "    if False:\n")
+MUTANT_UNANCHORED = ("    m = _PR_ADDRESS.fullmatch(text)\n",
+                     "    m = _PR_ADDRESS.match(text)\n")
+MUTANT_TAIL = ('_PR_TAIL = r"[A-Za-z0-9._~=&%+-]*"\n', '_PR_TAIL = r".*"\n')
+MUTANT_HOST_CASE = ("    same_host = a_host.lower() == r_host.lower()\n",
+                    "    same_host = a_host == r_host\n")
+MUTANT_OWNER_CASE = ("    same_owner = a_owner.lower() == r_owner.lower()\n",
+                     "    same_owner = a_owner == r_owner\n")
+MUTANT_REPO_CASE = ("    same_repo = a_repo.lower() == r_repo.lower()\n",
+                    "    same_repo = a_repo == r_repo\n")
+MUTANT_PORT_RULE = (
+    '    same_port = a_port == r_port if r_is_http else a_port == ""\n',
+    "    same_port = True\n")
+MUTANT_SAME_REPO_SKIPPED = (
+    "    return same_host and same_owner and same_repo and same_port\n",
+    "    return True\n")
+
+
+class RangePrMutants(unittest.TestCase):
+    """Each range / pr rule is proven by a one-anchor helper mutant that
+    breaks its named scenario."""
+
+    def test_mutant_range_pr_scenarios_hold_on_the_real_helper(self):
+        for scenario in RANGE_PR_SCENARIOS:
+            with self.subTest(scenario=scenario.__name__):
+                self.assertEqual(scenario(self), [])
+
+    def _breaks(self, scenario, old, new):
+        helper = mutated_helper(self, old, new)
+        self.assertNotEqual(scenario(self, helper=helper), [],
+                            "mutant %r -> %r did not break %s"
+                            % (old, new, scenario.__name__))
+
+    def test_mutant_at_sign_accepted_trips(self):
+        self._breaks(scenario_reflog_refused, *MUTANT_AT_SIGN)
+
+    def test_mutant_leading_dash_accepted_trips(self):
+        self._breaks(scenario_leading_dash_refused, *MUTANT_LEADING_DASH)
+
+    def test_mutant_one_sided_range_accepted_trips(self):
+        self._breaks(scenario_one_sided_refused, *MUTANT_ONE_SIDED)
+
+    def test_mutant_pr_address_unanchored_trips(self):
+        self._breaks(scenario_pr_suffix_refused, *MUTANT_UNANCHORED)
+
+    def test_mutant_pr_tail_unvalidated_trips(self):
+        self._breaks(scenario_pr_tail_payload_refused, *MUTANT_TAIL)
+
+    def test_mutant_pr_host_compared_case_sensitively_trips(self):
+        self._breaks(scenario_pr_host_case_ignored, *MUTANT_HOST_CASE)
+
+    def test_mutant_pr_owner_compared_case_sensitively_trips(self):
+        self._breaks(scenario_pr_owner_case_ignored, *MUTANT_OWNER_CASE)
+
+    def test_mutant_pr_repo_compared_case_sensitively_trips(self):
+        self._breaks(scenario_pr_repo_case_ignored, *MUTANT_REPO_CASE)
+
+    def test_mutant_pr_port_rule_dropped_trips(self):
+        self._breaks(scenario_pr_port_mismatch_distinct, *MUTANT_PORT_RULE)
+
+    def test_mutant_pr_same_repo_check_skipped_trips(self):
+        self._breaks(scenario_pr_other_repo_distinct,
+                     *MUTANT_SAME_REPO_SKIPPED)
+
+    def test_mutant_pr_unanchored_trips_on_the_semicolon_row(self):
+        # The acceptance row: with `match`, the `; touch` suffix is accepted.
+        helper = mutated_helper(self, *MUTANT_UNANCHORED)
+        rc, out, _err = run_pr(self, "https://github.com/o/r/pull/1; touch %s"
+                               % MARKER, R_DEFAULT, helper)
+        self.assertEqual((rc, out), (0, pr_out("https://github.com/o/r/pull/1",
+                                               "github.com/o/r#1")))
+
+    def test_compiled_patterns_carry_no_anchor_of_their_own(self):
+        tree = ast.parse(_helper_source())
+        found = 0
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "compile"
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "re"):
+                found += 1
+                text = _const_text(node.args[0])
+                with self.subTest(line=node.lineno):
+                    self.assertIsNotNone(text, "pattern is not literal text")
+                    self.assertFalse(text.startswith("^"), text)
+                    self.assertFalse(text.endswith("$"), text)
+        self.assertGreaterEqual(found, 8)
+
+
+def _const_text(node):
+    """The string a pattern expression concatenates to, resolving module
+    constants by name; None when it is not literal text."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _const_text(node.left), _const_text(node.right)
+        return None if left is None or right is None else left + right
+    if isinstance(node, ast.Name):
+        value = getattr(scope_bind, node.id, None)
+        return value if isinstance(value, str) else None
+    return None
+
+
+PURE_ROOTS = ("range_text", "pr_ref", "valid_range", "valid_pr_ref",
+              "valid_pr_target", "parse_pr_address", "parse_remote",
+              "same_repository", "pr_identity")
+_FS_OS_ATTRS = {"open", "read", "scandir", "listdir", "stat", "lstat", "walk",
+                "system", "popen"}
+
+LOCK_PURE_OPEN = "\n\ndef parse_remote(text):\n    return open(text)\n"
+LOCK_PURE_LISTDIR = "\n\ndef valid_range(text):\n    return os.listdir(text)\n"
+LOCK_PURE_SYSTEM = ("\n\ndef _helper_x(text):\n    return os.system(text)\n"
+                    "\n\ndef pr_identity(address, remote_text):\n"
+                    "    return _helper_x(remote_text)\n")
+LOCK_PURE_EXEC = "\n\ndef pr_ref(text, remote):\n    os.execv(text, [])\n"
+LOCK_PURE_SPAWN = ("\n\ndef same_repository(a, r):\n"
+                   "    return os.spawnlp(0, a)\n")
+
+
+def _fs_call(node):
+    func = node.func
+    if isinstance(func, ast.Name) and func.id == "open":
+        return "open"
+    if (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+            and func.value.id in ("os", "io")
+            and (func.attr in _FS_OS_ATTRS or func.attr.startswith("exec")
+                 or func.attr.startswith("spawn"))):
+        return "%s.%s" % (func.value.id, func.attr)
+    return None
+
+
+def pure_path_problems(source):
+    """File, directory and process calls in every function reachable by
+    name from the range / pr entry points."""
+    tree = ast.parse(source)
+    defs = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            defs.setdefault(node.name, []).append(node)
+    problems = ["%s not found (lock is vacuous)" % r for r in PURE_ROOTS
+                if r not in defs]
+    seen, todo = set(), list(PURE_ROOTS)
+    while todo:
+        name = todo.pop()
+        if name in seen or name not in defs:
+            continue
+        seen.add(name)
+        for fn in defs[name]:
+            for node in ast.walk(fn):
+                if not isinstance(node, ast.Call):
+                    continue
+                what = _fs_call(node)
+                if what is not None:
+                    problems.append("line %d: %s in %s"
+                                    % (node.lineno, what, name))
+                if isinstance(node.func, ast.Name):
+                    todo.append(node.func.id)
+                todo += [a.id for a in node.args if isinstance(a, ast.Name)]
+    return problems
+
+
+class RangePrPure(unittest.TestCase):
+    """Neither subcommand reads a file, lists a directory or runs a
+    program."""
+
+    def test_range_and_pr_touch_no_file(self):
+        self.assertEqual(pure_path_problems(_helper_source()), [])
+
+    def test_range_and_pr_touch_no_file_lock_trips(self):
+        for snippet in (LOCK_PURE_OPEN, LOCK_PURE_LISTDIR, LOCK_PURE_SYSTEM,
+                        LOCK_PURE_EXEC, LOCK_PURE_SPAWN):
+            with self.subTest(snippet=snippet):
+                _trips(self, pure_path_problems, snippet)
+
+    def test_range_and_pr_touch_no_file_lock_vacuous(self):
+        self.assertEqual(len(pure_path_problems("def other():\n    pass\n")),
+                         len(PURE_ROOTS))
+
+    def test_range_and_pr_in_process_list_nothing(self):
+        with mock.patch.object(scope_bind.os, "scandir",
+                               side_effect=AssertionError("listed")):
+            self.assertEqual(scope_bind.range_text("main..feat")[0], 0)
+            self.assertEqual(scope_bind.pr_ref(GH_13, R_DEFAULT)[0], 0)
 
 
 if __name__ == "__main__":

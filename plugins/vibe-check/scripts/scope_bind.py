@@ -34,12 +34,32 @@ phase --planning DIR --id TEXT
             "  <unprintable name> (archive)\n".
 
 range --text TEXT
-    exit 0: RANGE=<text>
+    One trailing newline is stripped from TEXT first. Accepted: two
+    non-empty endpoints joined by `..` or `...`, each made only of ASCII
+    letters, digits and . _ / ~ ^ -, neither starting with `-`, with no
+    second separator (so `main..`, `HEAD@{1}`, `HEAD:path`, spaces and shell
+    text are refused).
+    exit 0: stdout "RANGE=<text>\n", the text unchanged (it is the range's
+            identity: `main..feat` and `main...feat` differ).
+    exit 1: stdout empty; stderr HALT_RANGE (never echoes the text).
 
 pr --text TEXT --remote URL
-    exit 0: PR_REF=<ref>
-            PR_TARGET=<identity>
-    (URL is the output of `git remote get-url origin` and may be empty.)
+    One trailing newline is stripped from TEXT and URL first. TEXT is a PR
+    number, or an http(s) pull-request web address
+    `<scheme>://<host>[:<port>]/<owner>/<repo>/pull/<n>` optionally followed
+    by tab or sub-page segments, one `/`, a `?query` and a `#fragment`, all
+    matched by one anchored pattern; only the part up to `/pull/<n>` is
+    kept.
+    exit 0: stdout "PR_REF=<ref>\nPR_TARGET=<identity>\n"
+            PR_REF     the number, or the address cut at /pull/<n> as typed
+            PR_TARGET  the number for a number or for an address of the
+                       same repository as URL (host, owner and repo compared
+                       ignoring case; ports equal for an http(s) URL, no
+                       port on the address otherwise); else
+                       "<host>[:<port>]/<owner>/<repo>#<n>" lower-cased
+    exit 1: stdout empty; stderr HALT_PR (never echoes TEXT or URL).
+    (URL is the output of `git remote get-url origin` and may be empty; it
+    is parsed only, never printed. --remote is required.)
 
 target-check --state S --kind K --value V --repo NAME --finalize 0|1 --command review|deep-review [--date YYYY-MM-DD]
 
@@ -97,6 +117,41 @@ HALT_NOT_FOUND_HEAD = ("Review halted — no phase folder matches this id under 
                        ".planning/milestones/<milestone>-phases/; nothing was "
                        "scored.\n")
 UNPRINTABLE = "<unprintable name>"
+HALT_RANGE = ("Review halted — the range is not in an accepted form; nothing was scored. "
+              "Give two branch names, tags or commit IDs joined by .. or ..., for example "
+              "main..feat, origin/main...HEAD, main~3..main or HEAD^..HEAD. Reflog forms such as "
+              "HEAD@{1} or @{upstream} are not accepted: use the commit ID instead.\n")
+HALT_PR = ("Review halted — the pull request reference is not in an accepted form; nothing was scored. "
+           "Give the PR number (for example 13) or its web address (for example "
+           "https://github.com/owner/repo/pull/13).\n")
+
+# The characters a range endpoint may hold (D-10). `*`, not `+`: the
+# empty-endpoint rule is its own statement in valid_range.
+_ENDPOINT = re.compile(r"[A-Za-z0-9._/~^-]*")
+_PR_NUMBER = re.compile(r"[1-9][0-9]*")
+# Query and fragment characters of a pull-request web address.
+_PR_TAIL = r"[A-Za-z0-9._~=&%+-]*"
+# Groups: 1 the kept address, 2 host, 3 port, 4 owner, 5 repo, 6 number.
+# No ^ or $: fullmatch is the only anchor.
+_PR_ADDRESS = re.compile(
+    r"(https?://([A-Za-z0-9.-]+)(?::([0-9]+))?/([A-Za-z0-9._-]+)/"
+    r"([A-Za-z0-9._-]+)/pull/([1-9][0-9]*))"
+    r"(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*/?"
+    r"(?:\?" + _PR_TAIL + r")?(?:#" + _PR_TAIL + r")?")
+_PR_IDENTITY = re.compile(
+    r"[a-z0-9.-]+(?::[0-9]+)?/[a-z0-9._-]+/[a-z0-9._-]+#[1-9][0-9]*")
+# Remote forms. Groups: host, port, owner, repo (repo may end in .git).
+_USERINFO = r"(?:[A-Za-z0-9._~%:+-]*@)?"
+_REMOTE_PATH = r"/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/?"
+_REMOTE_HTTP = re.compile(
+    r"https?://" + _USERINFO + r"([A-Za-z0-9.-]+)(?::([0-9]+))?"
+    + _REMOTE_PATH)
+_REMOTE_SSH = re.compile(
+    r"ssh://" + _USERINFO + r"([A-Za-z0-9.-]+)(?::([0-9]+))?" + _REMOTE_PATH)
+_REMOTE_GIT = re.compile(
+    r"git://([A-Za-z0-9.-]+)(?::([0-9]+))?" + _REMOTE_PATH)
+_REMOTE_SCP = re.compile(
+    _USERINFO + r"([A-Za-z0-9.-]+)():([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/?")
 
 _OPTIONS = {
     "phase": ("--planning", "--id"),
@@ -203,6 +258,131 @@ def phase(planning, phase_id):
             + "Available: " + ", ".join(parts) + "\n")
 
 
+def _strip_one_newline(text):
+    return text[:-1] if text.endswith("\n") else text
+
+
+def valid_range(text):
+    """The D-10 rule on `text` as given (no stripping)."""
+    if not isinstance(text, str):
+        return False
+    at = text.find("..")
+    if at < 0:
+        return False
+    sep = "..." if text[at + 2:at + 3] == "." else ".."
+    left, right = text[:at], text[at + len(sep):]
+    if not left or not right:
+        return False
+    if _ENDPOINT.fullmatch(left) is None or _ENDPOINT.fullmatch(right) is None:
+        return False
+    if left.startswith("-") or right.startswith("-"):
+        return False
+    return ".." not in right and not right.startswith(".") and not left.endswith(".")
+
+
+def range_text(text):
+    """(code, stdout text, stderr text) for `range --text`."""
+    if not isinstance(text, str):
+        return (EXIT_HALT, "", HALT_RANGE)
+    text = _strip_one_newline(text)
+    if not valid_range(text):
+        return (EXIT_HALT, "", HALT_RANGE)
+    return (EXIT_OK, "RANGE=" + text + "\n", "")
+
+
+def parse_pr_address(text):
+    """(host, port, owner, repo, number, kept) for a pull-request web
+    address, port "" when absent and `kept` the address up to /pull/<n>;
+    None for anything else."""
+    if not isinstance(text, str):
+        return None
+    m = _PR_ADDRESS.fullmatch(text)
+    if m is None:
+        return None
+    return (m.group(2), m.group(3) or "", m.group(4), m.group(5), m.group(6),
+            m.group(1))
+
+
+def valid_pr_ref(text):
+    """A PR_REF value: a number, or an address already cut at /pull/<n>."""
+    if not isinstance(text, str):
+        return False
+    if _PR_NUMBER.fullmatch(text) is not None:
+        return True
+    address = parse_pr_address(text)
+    return address is not None and address[5] == text
+
+
+def valid_pr_target(text):
+    """A PR_TARGET value: a number, or the lower-case distinct identity
+    <host>[:<port>]/<owner>/<repo>#<n>."""
+    return isinstance(text, str) and (
+        _PR_NUMBER.fullmatch(text) is not None
+        or _PR_IDENTITY.fullmatch(text) is not None)
+
+
+def parse_remote(text):
+    """(host, port, owner, repo, is_http) for an `origin` remote URL, port
+    "" when absent and one trailing .git removed from repo; None when the
+    text is not one of the four accepted forms."""
+    if not isinstance(text, str):
+        return None
+    text = _strip_one_newline(text)
+    for pattern, is_http in ((_REMOTE_HTTP, True), (_REMOTE_SSH, False),
+                             (_REMOTE_GIT, False), (_REMOTE_SCP, False)):
+        found = pattern.fullmatch(text)
+        if found is None:
+            continue
+        host, port, owner, repo = found.groups()
+        if repo.endswith(".git"):
+            repo = repo[:-len(".git")]
+        if not repo:
+            return None
+        return (host, port or "", owner, repo, is_http)
+    return None
+
+
+def same_repository(address, remote):
+    """True when the parsed address names the parsed remote's repository.
+    A port doubt falls on the distinct side."""
+    a_host, a_port, a_owner, a_repo = address[0], address[1], address[2], address[3]
+    r_host, r_port, r_owner, r_repo, r_is_http = remote
+    same_host = a_host.lower() == r_host.lower()
+    same_owner = a_owner.lower() == r_owner.lower()
+    same_repo = a_repo.lower() == r_repo.lower()
+    same_port = a_port == r_port if r_is_http else a_port == ""
+    return same_host and same_owner and same_repo and same_port
+
+
+def pr_identity(address, remote_text):
+    """The PR number when the parsed address is the remote's repository,
+    else the lower-case <host>[:<port>]/<owner>/<repo>#<n>."""
+    remote = parse_remote(remote_text)
+    if remote is not None and same_repository(address, remote):
+        return address[4]
+    host, port, owner, repo, number = address[:5]
+    return "%s%s/%s/%s#%s" % (host.lower(), ":" + port if port else "",
+                              owner.lower(), repo.lower(), number)
+
+
+def pr_ref(text, remote):
+    """(code, stdout text, stderr text) for `pr --text --remote`. The remote
+    text is only parsed; it is never written to either stream."""
+    if not isinstance(text, str):
+        return (EXIT_HALT, "", HALT_PR)
+    text = _strip_one_newline(text)
+    if _PR_NUMBER.fullmatch(text) is not None:
+        ref = target = text
+    else:
+        address = parse_pr_address(text)
+        if address is None:
+            return (EXIT_HALT, "", HALT_PR)
+        ref, target = address[5], pr_identity(address, remote)
+    if not (valid_pr_ref(ref) and valid_pr_target(target)):
+        return (EXIT_HALT, "", HALT_PR)
+    return (EXIT_OK, "PR_REF=%s\nPR_TARGET=%s\n" % (ref, target), "")
+
+
 def _parse(argv):
     """(subcommand, {option: value}) or None. A value is taken as given,
     even when it is empty or starts with `-`."""
@@ -233,18 +413,23 @@ def _emit(stream, text):
 
 def run(argv):
     """CLI body: writes stdout/stderr itself, returns the exit code."""
-    if argv and argv[0] in _OPTIONS and argv[0] != "phase":
+    if argv and argv[0] in ("target-check", "target-stamp"):
         _emit(sys.stderr, REASON_NOT_IMPLEMENTED)
         return EXIT_USAGE
     parsed = _parse(argv)
     if parsed is None:
         _emit(sys.stderr, REASON_ARGS)
         return EXIT_USAGE
-    _cmd, opts = parsed
-    if not opts.get("--planning") or "--id" not in opts:
+    cmd, opts = parsed
+    if cmd == "range" and "--text" in opts:
+        code, out, err = range_text(opts["--text"])
+    elif cmd == "pr" and "--text" in opts and "--remote" in opts:
+        code, out, err = pr_ref(opts["--text"], opts["--remote"])
+    elif cmd == "phase" and opts.get("--planning") and "--id" in opts:
+        code, out, err = phase(opts["--planning"], opts["--id"])
+    else:
         _emit(sys.stderr, REASON_ARGS)
         return EXIT_USAGE
-    code, out, err = phase(opts["--planning"], opts["--id"])
     _emit(sys.stdout, out)
     _emit(sys.stderr, err)
     return code
