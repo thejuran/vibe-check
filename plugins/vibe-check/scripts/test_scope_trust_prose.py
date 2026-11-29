@@ -1303,7 +1303,8 @@ PERSIST_REL = "plugins/vibe-check/phases/review/45-persist.md"
 SCHEMA_REL = "plugins/vibe-check/scripts/fixtures/future-schema.json"
 DIFF_RANGE_ROW = "| `diff_range` |"
 MODE_ROW = "| `mode` |"
-DIFF_RANGE_NEEDLES = ("printed after `DIFF_RANGE=`", "pr:<ref>",
+DIFF_RANGE_NEEDLES = ("printed after `DIFF_RANGE=`",
+                      "`pr:` followed by the literal printed after `PR_REF=`",
                       "printed after `RANGE=`")
 NOTHING_ELSE = "Nothing else goes into the pass entry"
 STATE_SHAPE_PY = os.path.join(SCRIPTS_DIR, "state_shape.py")

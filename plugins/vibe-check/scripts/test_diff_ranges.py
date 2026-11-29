@@ -1216,7 +1216,7 @@ class TestProseRangeFence(_Repo):
         self.assertEqual(prose_range_source(self.text, "range"),
                          'git diff %s "<range>"' % flags)
         self.assertEqual(prose_range_source(self.text, "PR"),
-                         "gh pr diff <ref> --color never")
+                         'gh pr diff "<pr-ref>" --color never')
 
     # ------------------------------------------------ GSD / pass >= 2 rows
 

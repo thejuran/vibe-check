@@ -955,7 +955,7 @@ class _CommittedChain(_Phases, tdc._RealChain):
     def fill(self, fence):
         if self.ROUTE == "range":
             return fence.replace("<range>", "%s..HEAD" % self.repo.base)
-        return fence.replace("<ref>", "7")
+        return fence.replace("<pr-ref>", "7")
 
     def ranges(self, state_path):
         source = self.fill(tdr.prose_range_source(self.text, self.ROUTE))
@@ -1244,7 +1244,7 @@ class TestProse(unittest.TestCase):
         every route; Phase 1 no longer takes one."""
         scope = _scope_text()
         for take, diff in ((P0_DEFAULT, "   git diff HEAD\n   git diff --staged"),
-                           (P0_PR, "gh pr diff <ref> --patch"),
+                           (P0_PR, 'gh pr diff "<pr-ref>" --patch'),
                            (P0_RANGE, '   git diff "<range>"\n'),
                            ("take the same working-tree snapshot as mode 1",
                             "PHASE_START=$(git log")):

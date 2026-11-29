@@ -1677,5 +1677,134 @@ class RangeFenceMutants(unittest.TestCase):
         self.assertIn("`RANGE=`", problems[0])
 
 
+
+REMOTE_ARG = '--remote "$(git remote get-url origin 2>/dev/null)"'
+ONE_REVIEW_PHRASE = "are the same review"
+ONE_FORM_ADVICE = "use the same form"
+
+
+def same_repo_identity_problems(case, fence):
+    """[] when, in a repository whose origin names it, the PR number and
+    that repository's web address print one PR_TARGET= (the number)."""
+    repo = pr_repo(case, SAME_REPO_ORIGIN)
+    path = stub_gh(case)
+    targets = {}
+    for typed in ("13", PR_ADDRESS):
+        _rc, out, _err = tpng.run_bash(new_pr(typed, fence), repo,
+                                       {"PATH": path})
+        targets[typed] = tpng.printed(out, "PR_TARGET")
+    if targets["13"] == ["13"] and targets[PR_ADDRESS] == ["13"]:
+        return []
+    return ["the number and the address print different identities: %r"
+            % targets]
+
+
+def one_review_problems(text):
+    problems = []
+    if text.count(ONE_REVIEW_PHRASE) != 1:
+        problems.append("00-scope.md does not say once that a number and "
+                        "this repository's address %s" % ONE_REVIEW_PHRASE)
+    if ONE_FORM_ADVICE in text:
+        problems.append("00-scope.md still tells the user to %s"
+                        % ONE_FORM_ADVICE)
+    return problems
+
+
+class PrFenceMutants(unittest.TestCase):
+    """Each guard of the PR-reference check, taken out, makes its check
+    fail. Each mutant first shows the live text passes the same check."""
+
+    PAYLOAD = "13$(touch %s)" % tpng.MARKER
+
+    def test_mutant_pr_ref_site_unquoted_trips(self):
+        texts = phases_texts()
+        self.assertEqual(pr_site_problems(texts), [])
+        quoted = 'gh pr diff "%s" --patch' % PR_REF_TOKEN
+        text = texts[SCOPE_REL]
+        self.assertEqual(text.count(quoted), 1)
+        mutant = dict(texts, **{SCOPE_REL: text.replace(
+            quoted, "gh pr diff %s --patch" % PR_REF_TOKEN)})
+        problems = pr_site_problems(mutant)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith(SCOPE_REL + ":"), problems)
+        self.assertIn("<pr-ref> not inside double quotes", problems[0])
+        # The range lock looks at <range> only.
+        self.assertEqual(range_site_problems(mutant), [])
+
+    def test_mutant_pr_check_fence_removed_trips(self):
+        text = tccv.read_rel(SCOPE_REL)
+        path = stub_gh(self)
+        typed = "13$(touch %s)" % tpng.MARKER
+        live = pr_journey(text, typed, pr_repo(self, SAME_REPO_ORIGIN), path)
+        self.assertEqual(journey_refusal_problems(live), [])
+        mutant = without_fence(text, PR_NEEDLE)
+        self.assertNotIn(PR_NEEDLE, mutant)
+        repo = pr_repo(self, SAME_REPO_ORIGIN)
+        journey = pr_journey(mutant, typed, repo, path)
+        problems = journey_refusal_problems(journey)
+        self.assertEqual(len(problems), 1, journey)
+        self.assertTrue(problems[0].startswith("not refused"), problems)
+        self.assertTrue(
+            tpng.markers(os.path.dirname(os.path.dirname(repo))))
+
+    def test_mutant_pr_heredoc_unquoted_trips(self):
+        quoted = "<<'%s'" % PR_TERMINATOR
+        live = pr_fence_text()
+        self.assertEqual(live.count(quoted), 1)
+        env = {"PATH": stub_gh(self)}
+        self.assertEqual(
+            _marker_after(self, new_pr(self.PAYLOAD, live), env), [])
+        mutant = live.replace(quoted, "<<" + PR_TERMINATOR)
+        self.assertTrue(_marker_after(self, new_pr(self.PAYLOAD, mutant), env))
+
+    def test_mutant_pr_heredoc_terminator_indented_trips(self):
+        text = tccv.read_rel(SCOPE_REL)
+        line = "\n%s\n" % PR_TERMINATOR
+        self.assertEqual(text.count(line), 1)
+        mutant = text.replace(line, "\n   %s\n" % PR_TERMINATOR)
+        self.assertTrue(heredoc_column_problems({SCOPE_REL: mutant}))
+        bodies = [b for _, b in tccv.bash_fences(mutant) if PR_NEEDLE in b]
+        self.assertEqual(len(bodies), 1)
+        work, _base = typed_workdir(self)
+        self.assertEqual(
+            tpng.run_bash(new_pr("13", bodies[0]), work,
+                          {"PATH": stub_gh(self)}),
+            (0, "", ""))
+
+    def test_mutant_pr_silent_fence_stop_sentence_removed_trips(self):
+        sites = [s for s in SILENT_FENCE_SITES if s != RANGE_SILENT_SITE]
+        texts = phases_texts()
+        self.assertEqual(silent_fence_problems(texts, sites), [])
+        problems = silent_fence_problems(
+            _without_stop_sentence(texts, PR_SILENT_SITE), sites)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith(SCOPE_REL + ":"), problems)
+        self.assertIn("`PR_REF=`", problems[0])
+
+    def test_mutant_pr_remote_argument_emptied_trips(self):
+        live = pr_fence_text()
+        self.assertEqual(live.count(REMOTE_ARG), 1)
+        self.assertEqual(same_repo_identity_problems(self, live), [])
+        mutant = live.replace(REMOTE_ARG, '--remote ""')
+        problems = same_repo_identity_problems(self, mutant)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith("the number and the address"))
+
+    def test_pr_mode_prose_says_number_and_address_are_one_review(self):
+        self.assertEqual(one_review_problems(tccv.read_rel(SCOPE_REL)), [])
+
+    def test_mutant_pr_prose_one_form_advice_restored_trips(self):
+        text = tccv.read_rel(SCOPE_REL)
+        self.assertEqual(one_review_problems(text), [])
+        mutant = text.replace(
+            "A PR number and a web address for this repository's pull "
+            "request are the same review: either form resumes the saved "
+            "progress and either form can close it out.",
+            "Always use the same form of the reference (the number or the "
+            "address) for every run of one review.")
+        self.assertNotEqual(mutant, text)
+        self.assertEqual(len(one_review_problems(mutant)), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

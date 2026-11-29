@@ -55,20 +55,29 @@ ALL SIX downstream scope-parsing sites classify/validate/derive scope from `$SCO
    Range source for 30-collect-score: `git diff --no-color --no-ext-diff --no-textconv --no-relative --src-prefix=a/ --dst-prefix=b/ HEAD` only (working-tree line numbers; the `--staged` view above is for reviewers and is not a range source).
    If empty and Phase 0 printed `FINALIZE_MODE=0`: print "No changes to review." and stop — except on the fix loop's Rerun after Step B committed a fix (`50-fix-loop.md`, The Rerun): every fix is a commit, so an empty working tree is expected there; do NOT stop — continue to Phase 0.5, whose incremental diff (`$LAST_REVIEWED_SHA..HEAD` + staged + unstaged) holds the fix commits, so the rerun reviews them and rechecks the carried findings. On `FINALIZE_MODE=1` (e.g. Close out after a fix loop that committed every fix), an empty diff is expected: do NOT stop — continue to Phase 0.5, because Finalize reads `$STATE_FILE`, not the diff.
 
-2. **PR mode** — `$SCOPE_ARGS` matches `^[0-9]+$` or contains `/pull/`. FIRST, in its own Bash call BEFORE the diff below, bind the PR head the reviewers will read and snapshot it:
+2. **PR mode** — `$SCOPE_ARGS` matches `^[0-9]+$` or contains `/pull/`.
+
+   FIRST, before any other command and on every run of this mode (`--finalize` included), check the typed reference. Replace the single line `<PR reference as typed>` with `$SCOPE_ARGS` exactly as typed and put the typed text nowhere else. The fence prints `PR_REF=<reference>`: in every later command of this review, `"<pr-ref>"` is the literal printed after `PR_REF=` — substitute it inside the double quotes as written. The fence also prints `PR_TARGET=<identity>`: that literal is the review target for saved progress, used only by Phase 0.5's owner check and Phase 4.5's owner record, never in a `gh` command. Accepted: a PR number, or the pull request's web address (`https://<host>/<owner>/<repo>/pull/<number>`); the address of one of its tabs (for example `.../pull/13/files` or `.../pull/13/commits`), with or without a trailing `/`, a `?query` or a `#fragment`, is accepted too and is cut back to `.../pull/<number>`. A PR number and a web address for this repository's pull request are the same review: either form resumes the saved progress and either form can close it out. Which repository this is, is read from the local `origin` remote; a web address for a different repository, or any web address when `origin` cannot be read, is a separate review and is never treated as this repository's pull request. On a non-zero exit print the fence's message as message text and STOP. The check makes no network call and does not call `gh`. If the fence prints neither a `PR_REF=` line nor a 'Review halted' message, STOP: a fence that prints nothing has not run (for example its here-document was not closed); never continue as if the check had passed. The `<PR reference as typed>` line and the terminator line after it start at the very beginning of the line: keep them there.
+   ```bash
+   IFS= read -r -d '' VC_TYPED <<'VC_TYPED_PR_c41d' || :
+<PR reference as typed>
+VC_TYPED_PR_c41d
+   python3 "$VC_ROOT/scripts/scope_bind.py" pr --text "$VC_TYPED" --remote "$(git remote get-url origin 2>/dev/null)" || exit 1
+   ```
+   Then, in its own Bash call BEFORE the diff below, bind the PR head the reviewers will read and snapshot it:
    ```bash
    GREPO=$(git rev-parse --show-toplevel)
-   PR_HEAD=$(gh pr view <ref> --json headRefOid --jq .headRefOid) || PR_HEAD=
+   PR_HEAD=$(gh pr view "<pr-ref>" --json headRefOid --jq .headRefOid) || PR_HEAD=
    case "$PR_HEAD" in *[!0-9a-f]*) PR_HEAD= ;; esac
    [ "${#PR_HEAD}" -eq 40 ] || [ "${#PR_HEAD}" -eq 64 ] || PR_HEAD=
    python3 "$VC_ROOT/scripts/worktree_snap.py" take --root "$GREPO" --pr-head "$PR_HEAD"
    ```
    The head is kept only when it is a 40- or 64-hex commit id (anything else — an error message, a crafted `$(...)` — is dropped where it is bound, never passed on). It prints `REVIEWED_SNAPSHOT=<nonce>` (empty on failure, never an error); carry that printed literal to Phase 3's `worktree_snap.py collect --before` (a shell variable does not survive into a separate Bash call). Phase 3 records the pass as reviewed only if the code is still exactly what was snapshotted here; anything that moves after this point (an edit, a commit, a push) records nothing, so the next pass re-asks (999.28). Skip it on `--finalize` (`FINALIZE_MODE=1`). Then:
    ```bash
-   gh pr diff <ref> --patch
-   gh pr view <ref> --json title,body,author,headRefName
+   gh pr diff "<pr-ref>" --patch
+   gh pr view "<pr-ref>" --json title,body,author,headRefName
    ```
-   Range source for 30-collect-score: `gh pr diff <ref> --color never` (cumulative; never the per-commit patch series the reviewers' command above prints).
+   Range source for 30-collect-score: `gh pr diff "<pr-ref>" --color never` (cumulative; never the per-commit patch series the reviewers' command above prints).
    Stateless. No intent context.
 
 3. **Range mode** — `$SCOPE_ARGS` contains `..` (and is not PR mode). Text holding `..` always comes here, so a one-sided range (`main..`), an endpoint starting with `-` (`-x..main`) or a reflog form (`HEAD@{1}..HEAD`) is refused by the check below and is never passed to the phase lookup of mode 4.
