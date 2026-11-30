@@ -204,7 +204,7 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 69-01-PLAN.md — Suite baseline; 999.43 reproductions on literal 2.15.0 (d5acc19) under bash and zsh; inventory of every helper and hook invocation with pinned counts
+- [x] 69-01-PLAN.md — Suite baseline; 999.43 reproductions on literal 2.15.0 (d5acc19) under bash and zsh; inventory of every helper and hook invocation with pinned counts
 
 **Wave 2** *(blocked on Wave 1 completion)*
 

@@ -2,14 +2,14 @@
 gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
-status: Ready to execute (Phase 69 planned, 6 plans)
-last_updated: "2026-11-30T16:55:26.000Z"
-last_activity: 2026-11-30 -- Phase 69 planning complete
+status: executing
+last_updated: "2026-11-30T17:13:37.322Z"
+last_activity: 2026-11-30 -- Phase 69 plan 01 complete (999.43 reproductions + invocation inventory)
 progress:
   total_phases: 6
   completed_phases: 3
-  total_plans: 41
-  completed_plans: 29
+  total_plans: 35
+  completed_plans: 30
   percent: 50
 ---
 
@@ -20,14 +20,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-16)
 
 **Core value:** Catch real defects in a developer's changes before they ship — with high coverage and low noise — so a reviewer who can't manually audit the code can trust the agent's output as their safety net.
-**Current focus:** Phase 69 — safe helper invocation
+**Current focus:** Phase 69: safe-helper-invocation
 
 ## Current Position
 
-Phase: 69
-Plan: 0 of 6 (planned 2026-11-30)
-Status: Ready to execute
-Last activity: 2026-11-30 -- Phase 69 planning complete
+Phase: 69 (safe-helper-invocation) — EXECUTING
+Plan: 2 of 6
+Status: Executing Phase 69
+Last activity: 2026-11-30 -- Phase 69 plan 01 complete (999.43 reproductions + invocation inventory)
 
 ## Operator Next Steps
 
