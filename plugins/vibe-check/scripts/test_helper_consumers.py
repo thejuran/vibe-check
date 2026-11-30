@@ -35,9 +35,29 @@ planted repository, under bash and zsh, two ways:
                 passes every inline `-c` program to the real interpreter:
                 `reported_done` is True for every row, so the detector can
                 tell a stopped step from a completed one
+
+SILENT FENCES (`D06NoBranch`). Each of the eleven fences holding a `none`
+call (`NO_BRANCH_FENCES`) prints none of its result lines and changes
+nothing on disk when its helper cannot run. `NO_BRANCH_RULINGS` holds one
+ruling per fence group and per prose `$VC_ROOT` site: `degrade` (the
+documented 2.15.0 fallback continues), `stop`, or `informational` (a prose
+command whose call text Tier A already refuses); each names the sentence
+that states what the silence means, and `no_branch_sentence_problems` locks
+it, with one removal mutant per sentence.
+
+SAFE FALLBACKS (`D06Safety`). Each `degrade` ruling names, in
+`SAFETY_TESTS`, the test that runs the shipped helpers and the live fences
+(live plugin root, `python3 -E -s`) to show the fallback can only ask more:
+empty collect values never keep an owner decision a real nearby edit
+reopens and never let Close out write; a missing range line leaves nothing
+that reads `diff_range` and nothing to record; a missing scope record never
+lets the next pass start from the unrecorded commit. Each has a control
+showing the opposite outcome.
 """
 
+import ast
 import hashlib
+import json
 import os
 import re
 import shlex
@@ -45,6 +65,7 @@ import subprocess
 import sys
 import unittest
 from collections import Counter, namedtuple
+from unittest import mock
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS_DIR)
@@ -52,7 +73,9 @@ sys.path.insert(0, SCRIPTS_DIR)
 import gitfixture  # noqa: E402  (shared temp-repo helper)
 import test_cross_call_vars as tccv  # noqa: E402  (fence extraction)
 import test_helper_invocation_safe as thi  # noqa: E402  (the call inventory)
+import test_decision_continuity as tdc  # noqa: E402  (scored passes)
 import test_scope_bind_prose as tsbp  # noqa: E402  (temp dirs, sentences)
+import test_worktree_snap as tws  # noqa: E402  (the live snapshot chain)
 
 CALL_TIMEOUT = 60
 CANNOT_OPEN = "can't open file"
@@ -721,6 +744,554 @@ class D06Branching(unittest.TestCase):
                 self.assertEqual(out.splitlines(),
                                  ["42", "rc=3", "in", "STUB_ANSWER"])
                 self.assertEqual(planted.seen(), [])
+
+
+
+# --------------------------------------------------------------------------- #
+# The fences with no branch, and what the text says their silence means
+# --------------------------------------------------------------------------- #
+
+NoBranchFence = namedtuple("NoBranchFence", "key literals substitutions")
+
+SNAP_LITERALS = ("REVIEWED_SNAPSHOT=",)
+COLLECT_LITERALS = ("REVIEWED_TREE=", "NEARBY_LINE_RANGES=",
+                    "REMOVED_LINE_RANGES=")
+SCOPE = "phases/review/00-scope.md"
+COLLECT = "phases/review/30-collect-score.md"
+RENDER = "phases/review/40-render.md"
+PERSIST = "phases/review/45-persist.md"
+GIT_SAFETY_KEY = (COLLECT, "gitsnap.py", 0)
+GIT_SAFETY_HALT = "pass halted"
+
+NO_BRANCH_FENCES = [
+    NoBranchFence((SCOPE, "worktree_snap.py", 0), SNAP_LITERALS, ()),
+    NoBranchFence((SCOPE, "worktree_snap.py", 1), SNAP_LITERALS,
+                  (("<pr-ref>", "1"),)),
+    NoBranchFence((SCOPE, "worktree_snap.py", 2), SNAP_LITERALS,
+                  (("<range>", "HEAD"),)),
+    NoBranchFence(("phases/review/00-scope-all.md", "worktree_snap.py", 0),
+                  SNAP_LITERALS, ()),
+    NoBranchFence((COLLECT, "worktree_snap.py", 0), COLLECT_LITERALS,
+                  (("<REVIEWED_SNAPSHOT>", ""),)),
+    NoBranchFence((COLLECT, "worktree_snap.py", 1), COLLECT_LITERALS,
+                  (("<REVIEWED_SNAPSHOT>", ""), ("<range>", "HEAD"))),
+    NoBranchFence((COLLECT, "worktree_snap.py", 2), COLLECT_LITERALS,
+                  (("<REVIEWED_SNAPSHOT>", ""), ("<pr-ref>", "1"))),
+    NoBranchFence((STATE, "scope_trust.py", 3), ("STOP_LINE=",),
+                  (("<default|gsd>", "default"), ("<pass-number>", "2"),
+                   ("<scope-basis>", "trusted"),
+                   ("<last-reviewed-sha>", "HEAD"))),
+    NoBranchFence((RENDER, "scope_trust.py", 0),
+                  ("RANGE_LINE=", "DIFF_RANGE="),
+                  (("<default|gsd|range|pr|all>", "default"),
+                   ("<pass-number>", "1"), ("<scope-basis>", "first-pass"),
+                   ("<effective-base-sha>", ""))),
+    NoBranchFence((PERSIST, "scope_trust.py", 0), ("SCOPE_RECORD=",),
+                  (("<default|gsd>", "default"), ("<head-sha>", "HEAD"))),
+    NoBranchFence(GIT_SAFETY_KEY, ("Blocked:",), ()),
+]
+
+# One ruling per fence group (rows 1-4, 5-7, 8, 9, 10 and 11 of the plan's
+# table) and per prose site. `fragments` are the (file, words) of the
+# sentence that states what the silence means; `silent` is the (file,
+# literal) a STOP sentence must name in the house form ("neither a
+# `<literal>` line nor" ... "STOP").
+Ruling = namedtuple("Ruling", "name kind mode fences fragments silent")
+
+INFORMATIONAL_SITES = [
+    # 90-finalize.md:53, 2c-codex-kickoff.md:97, 40-render-all.md:41
+    ("phases/shared/90-finalize.md", "finalize_gate.py"),
+    ("phases/deep-review/2c-codex-kickoff.md", "codex_gate.py"),
+    ("phases/review/40-render-all.md", "chunks.py"),
+]
+
+NO_BRANCH_RULINGS = [
+    Ruling("snapshot-take", "degrade", "CITE",
+           tuple(f.key for f in NO_BRANCH_FENCES[:4]),
+           ((COLLECT, "(empty if it printed none)"),), None),
+    Ruling("snapshot-collect", "degrade", "ADD",
+           tuple(f.key for f in NO_BRANCH_FENCES[4:7]),
+           ((COLLECT, "none of the three lines"),), None),
+    Ruling("stop-line", "stop", "ADD", (NO_BRANCH_FENCES[7].key,),
+           ((STATE, "neither a `STOP_LINE=` line nor"),),
+           (STATE, "STOP_LINE=")),
+    Ruling("range-line", "degrade", "CITE", (NO_BRANCH_FENCES[8].key,),
+           ((RENDER, "If the fence exits non-zero, render "
+                     "`Reviewed: range could not be read`"),
+            (PERSIST, "copy it, never compute or edit it")), None),
+    Ruling("scope-record", "degrade", "ADD", (NO_BRANCH_FENCES[9].key,),
+           ((PERSIST, "no `SCOPE_RECORD=` line"),), None),
+    Ruling("git-safety", "stop", "CITE", (GIT_SAFETY_KEY,),
+           ((COLLECT, "`gitsnap.py compare` exited 2, or any other non-zero "
+                      "code"),), None),
+    Ruling("finalize-gate-prose", "informational", "CITE",
+           (INFORMATIONAL_SITES[0],),
+           ((INFORMATIONAL_SITES[0][0], "(exit 0 = a Phase-53 close)"),),
+           None),
+    Ruling("codex-gate-prose", "informational", "CITE",
+           (INFORMATIONAL_SITES[1],),
+           ((INFORMATIONAL_SITES[1][0], "Never launch on a gate failure"),),
+           None),
+    Ruling("chunk-budgets-prose", "informational", "CITE",
+           (INFORMATIONAL_SITES[2],),
+           ((INFORMATIONAL_SITES[2][0], "never re-type them"),), None),
+]
+
+# Each `degrade` ruling -> the D06Safety tests that prove the fallback safe.
+SAFETY_TESTS = {
+    "snapshot-take": ("test_take_then_collect_degrades_to_nothing_recorded",
+                      "test_empty_collect_values_cannot_keep_a_decision",
+                      "test_empty_collect_values_cannot_close_out"),
+    "snapshot-collect": ("test_empty_collect_values_cannot_keep_a_decision",
+                         "test_empty_collect_values_cannot_close_out"),
+    "range-line": ("test_missing_range_line_cannot_vouch_for_a_range",),
+    "scope-record": (
+        "test_missing_scope_record_cannot_start_the_next_pass_from_it",),
+}
+
+
+def _problem(ruling, rel, fragment):
+    return "%s: %s holds no sentence stating %r" % (ruling.name, rel,
+                                                    fragment)
+
+
+def no_branch_sentence_problems(texts, rulings=NO_BRANCH_RULINGS):
+    """One problem per (ruling, fragment) whose file holds no sentence with
+    that fragment; for a ruling with a `silent` literal the sentence must
+    also be the house STOP sentence (`tsbp.silent_fence_problems`)."""
+    problems = []
+    for ruling in rulings:
+        for rel, fragment in ruling.fragments:
+            text = texts.get(rel, "")
+            found = any(fragment in s for s in tsbp._sentences(text))
+            if found and ruling.silent is not None:
+                found = not tsbp.silent_fence_problems(texts,
+                                                       [ruling.silent])
+            if not found:
+                problems.append(_problem(ruling, rel, fragment))
+    return problems
+
+
+def ruling_texts(rulings=NO_BRANCH_RULINGS):
+    """{rel: live text} for every file a ruling names."""
+    rels = {rel for r in rulings for rel, _ in r.fragments}
+    return {rel: tccv.read_rel(rel) for rel in rels}
+
+
+def remove_sentence(text, fragment):
+    """`text` without the one sentence holding `fragment`."""
+    found = [s for s in tsbp._sentences(text) if fragment in s]
+    if len(found) != 1:
+        raise AssertionError("%d sentences hold %r (want 1)"
+                             % (len(found), fragment))
+    return text.replace(found[0], "", 1)
+
+
+def _prose_line(site, calls):
+    """The line of the prose call `site` = (rel, script) in `calls`."""
+    lines = [c.line for c in calls if c.kind == "prose"
+             and (c.rel, thi.target_name(c)) == site]
+    return lines[0] if len(lines) == 1 else None
+
+
+def safety_problems(rulings=NO_BRANCH_RULINGS, safety=SAFETY_TESTS,
+                    tier_a=None, calls=None, test_class=None):
+    """Problems with the degrade-to-fixture and informational rules: a
+    `degrade` ruling with no safety test, or one naming a method D06Safety
+    lacks; an `informational` set other than INFORMATIONAL_SITES; an
+    informational ruling with a safety entry, outside PROSE_SITES, or whose
+    call (matched by file and line) is not in the Tier A selection."""
+    tier_a = thi.tier_a_calls() if tier_a is None else tier_a
+    calls = thi.instruction_calls() if calls is None else calls
+    test_class = D06Safety if test_class is None else test_class
+    problems = []
+    for ruling in rulings:
+        if ruling.kind == "degrade":
+            names = safety.get(ruling.name, ())
+            if not names:
+                problems.append("%s: degrade ruling names no safety test"
+                                % ruling.name)
+            for name in names:
+                if not callable(getattr(test_class, name, None)):
+                    problems.append("%s: safety test %s does not exist"
+                                    % (ruling.name, name))
+    info = [r for r in rulings if r.kind == "informational"]
+    sites = [r.fences[0] for r in info]
+    if sorted(sites) != sorted(INFORMATIONAL_SITES):
+        problems.append("informational rulings %r != %r"
+                        % (sorted(sites), sorted(INFORMATIONAL_SITES)))
+    tier_a_lines = {(c.rel, c.line) for c in tier_a}
+    for ruling in info:
+        site = ruling.fences[0]
+        if ruling.name in safety:
+            problems.append("%s: informational ruling has a safety entry"
+                            % ruling.name)
+        if tuple(site) not in [tuple(p) for p in PROSE_SITES]:
+            problems.append("%s: not a prose site" % ruling.name)
+        line = _prose_line(tuple(site), calls)
+        if line is None or (site[0], line) not in tier_a_lines:
+            problems.append("%s: %s:%s is not a Tier A call"
+                            % (ruling.name, site[0], line))
+    return problems
+
+
+class D06NoBranch(unittest.TestCase):
+    """Each fence with no branch prints nothing and changes nothing when its
+    helper cannot run, and the text says what that silence means."""
+
+    def test_rulings_cover_every_no_branch_fence(self):
+        rows = classified()
+        tier_a = thi.tier_a_calls()
+        live = {fence_key(c, tier_a) for c, cls in rows if cls == "none"}
+        walked = [f.key for f in NO_BRANCH_FENCES]
+        self.assertEqual(len(walked), len(set(walked)))
+        self.assertEqual(set(walked), live)
+        ruled = [k for r in NO_BRANCH_RULINGS if r.kind != "informational"
+                 for k in r.fences]
+        self.assertEqual(sorted(ruled), sorted(walked))
+
+    def test_silent_fence_prints_no_result_line(self):
+        planted = consumer_repo(self)
+        bodies = {}
+        tier_a = thi.tier_a_calls()
+        for call in tier_a:
+            if call.kind == "fence":
+                bodies.setdefault(fence_key(call, tier_a), call.unit)
+        for fence in NO_BRANCH_FENCES:
+            body = bodies[fence.key]
+            if fence.substitutions:
+                body = tccv.substitute(body, fence.substitutions)
+            for shell in thi.SHELLS:
+                with self.subTest(fence=fence.key, shell=shell):
+                    planted.reset()
+                    before = tree_state(planted.repo)
+                    env = fence_env(self, planted, "")
+                    rc, out, err = run_script(
+                        self, shell, GH_STAND_IN + body, planted.repo, env)
+                    for literal in fence.literals:
+                        self.assertNotIn(literal, out)
+                    self.assertIn(CANNOT_OPEN, err)
+                    self.assertEqual(planted.seen(), [], err)
+                    if fence.key == GIT_SAFETY_KEY:
+                        self.assertIn(GIT_SAFETY_HALT, out)
+                    self.assertEqual(tree_state(planted.repo), before)
+
+    def test_every_silent_fence_has_its_stated_outcome(self):
+        self.assertEqual(no_branch_sentence_problems(ruling_texts()), [])
+
+    def test_mutant_removing_each_sentence_trips(self):
+        texts = ruling_texts()
+        base = no_branch_sentence_problems(texts)
+        for ruling in NO_BRANCH_RULINGS:
+            for rel, fragment in ruling.fragments:
+                with self.subTest(ruling=ruling.name, fragment=fragment):
+                    mine = _problem(ruling, rel, fragment)
+                    self.assertNotIn(mine, base,
+                                     "the sentence is not in the file yet")
+                    mutated = dict(texts)
+                    mutated[rel] = remove_sentence(texts[rel], fragment)
+                    after = no_branch_sentence_problems(mutated)
+                    self.assertEqual([p for p in after if p == mine], [mine])
+                    self.assertEqual([p for p in after if p != mine], base)
+
+
+def live_score(envelope):
+    """`envelope` through the shipped score.py as the scorer fence runs it
+    (`python3 -E -s <live score.py>`, envelope on stdin) -> the parsed
+    result."""
+    env = {k: v for k, v in tsbp.clean_env().items()
+           if not k.startswith("PYTHON")}
+    proc = subprocess.run(
+        ["python3", "-E", "-s", thi.live_script("score.py")],
+        input=json.dumps(envelope).encode(), capture_output=True, env=env,
+        timeout=CALL_TIMEOUT)
+    if proc.returncode != 0:
+        raise AssertionError("score.py exited %d: %s"
+                             % (proc.returncode, proc.stderr.decode()))
+    return json.loads(proc.stdout)
+
+
+def reasked(state):
+    """The hashes whose decision this pass re-asks (`snapshot.nearby_at` is
+    the last pass)."""
+    last = state["passes"][-1]
+    n = last["pass_number"]
+    return {f["stable_hash"] for f in last["findings"]
+            if (f.get("snapshot") or {}).get("nearby_at") == n}
+
+
+FINALIZE_FILL = (("<true|false>", "false"),)
+RECORD_FILL_MODE = ("<default|gsd>", "default")
+
+
+def printed_lines(stdout, *keys):
+    """The lines of `stdout` that start with one of `keys`."""
+    return [l for l in stdout.splitlines() if l.startswith(keys)]
+
+
+def shipped_diff_range_readers(sources):
+    """[(name, line)] of every string constant `diff_range` in {name:
+    Python source}."""
+    found = []
+    for name, source in sorted(sources.items()):
+        for node in ast.walk(ast.parse(source)):
+            if (isinstance(node, ast.Constant) and node.value == "diff_range"):
+                found.append((name, node.lineno))
+    return found
+
+
+def shipped_sources():
+    folder = os.path.join(tccv.PLUGIN_ROOT, "scripts")
+    sources = {}
+    for name in sorted(os.listdir(folder)):
+        if name.endswith(".py") and not name.startswith("test_"):
+            with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                sources[name] = fh.read()
+    return sources
+
+
+class D06Safety(tws._Chain):
+    """Each "continue with a fallback" ruling, run on the real helpers and
+    the live fences with the live plugin root: the fallback may ask more,
+    never keep a decision, write a Close out or trust a range the helper did
+    not print. Each test holds a control showing the opposite outcome."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(tdc.score, "run", live_score)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    # -- helpers ---------------------------------------------------------- #
+    def write_state(self, state):
+        """The state write of 45-persist.md, WITHOUT the record step."""
+        path = os.path.join(os.path.dirname(self.repo.repo), "state.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(state, fh)
+        return path
+
+    def bind(self, state_path):
+        """The live Phase 0.5 scope bind fence -> its stdout."""
+        proc = tws._bash(self.bind_fence, self.repo.repo,
+                         {"STATE_FILE": state_path, "FINALIZE_MODE": "0"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return proc.stdout
+
+    def record_fence(self, state_path, head):
+        fence = tccv.fence_holding(PERSIST, tws.RECORD_CALL)
+        fence = tccv.substitute(fence, (RECORD_FILL_MODE,
+                                        ("<head-sha>", head)))
+        proc = tws._bash(fence, self.repo.repo, {"STATE_FILE": state_path})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return proc.stdout
+
+    def finalize(self, state_path):
+        fence = tccv.substitute(
+            tccv.fence_holding("phases/shared/90-finalize.md",
+                               'finalize_inputs.py"'), FINALIZE_FILL)
+        proc = tws._bash(fence, self.repo.repo, {"STATE_FILE": state_path})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        body = [l for l in proc.stdout.splitlines()
+                if not l.startswith("BLOBFILE=")]
+        return json.loads("\n".join(body))
+
+    def head(self):
+        return self.repo.git("rev-parse", "HEAD").stdout.strip()
+
+    def git_dir_state(self):
+        return tree_state(os.path.join(self.repo.repo, ".git"))
+
+    # -- rows 1-4: snapshot take ------------------------------------------ #
+    def test_take_then_collect_degrades_to_nothing_recorded(self):
+        self.pass1()
+        # No REVIEWED_SNAPSHOT= line -> the collect fence gets '' (the text:
+        # "empty if it printed none").
+        tree, nearby = self.collect_only(self.state_path, "")
+        self.assertEqual((tree, nearby, self.removed_printed), ("", "", ""))
+        # Control: a real snapshot is collected into a reviewed tree.
+        snap = self.take_only(self.state_path)
+        tree, nearby = self.collect_only(self.state_path, snap)
+        self.assertRegex(tree, r"^[0-9a-f]{40}$")
+        self.assertEqual(json.loads(nearby), {})
+
+    # -- rows 5-7: snapshot collect --------------------------------------- #
+    def test_empty_collect_values_cannot_keep_a_decision(self):
+        self.pass1()
+        L2 = list(self.L1)
+        L2[36] = "uncommitted_37 = guard_removed"   # 3 lines above the 40
+        s_true, _, changed, nearby = self.pass2(L2)
+        self.assertEqual(json.loads(nearby), {tdc.F: [[37, 37]]})
+        true_reasks = reasked(s_true)
+        self.assertIn(self.h, true_reasks)
+        # The degrade: all three values empty -> `nearby_line_ranges`
+        # omitted and REMOVED_LINE_RANGES= empty.
+        s_empty, _ = tdc.run_pass(
+            self.s1, L2, [self.finding(L2)], 2, changed,
+            decided=tdc.target_decided(self.s1), removed=None)
+        self.assertTrue(true_reasks <= reasked(s_empty),
+                        (true_reasks, reasked(s_empty)))
+        # Control: a forged `{}` keeps the decision, so a keep is visible.
+        s_forged, _ = tdc.run_pass(
+            self.s1, L2, [self.finding(L2)], 2, changed,
+            decided=tdc.target_decided(self.s1), nearby_line_ranges={})
+        self.assertNotIn(self.h, reasked(s_forged))
+        self.assert_keeps(s_forged, self.h, 40)
+
+        # Forced re-ask: a decided record moved by an insertion far from it,
+        # with REMOVED_LINE_RANGES= printed empty.
+        L0 = tdc.base_file()
+        s1, h = tdc.pass1(L0, conf=tdc.STABLE_CONF, line=40)
+        L3 = ["inserted_%d = 0" % i for i in range(3)] + L0
+        inserted = {tdc.F: [[1, 3]]}
+        s_moved, _ = tdc.run_pass(s1, L3, [], 2, inserted,
+                                  decided=tdc.target_decided(s1),
+                                  removed=None)
+        self.assertEqual(tdc.record_of(s_moved, h)["line"], 43)
+        self.assertIn(h, reasked(s_moved))
+        # Control: with the true values (nothing removed, nearby = the
+        # insertion) the pure move keeps the decision.
+        s_kept, _ = tdc.run_pass(s1, L3, [], 2, inserted,
+                                 decided=tdc.target_decided(s1),
+                                 removed={}, nearby_line_ranges=inserted)
+        self.assertNotIn(h, reasked(s_kept))
+
+    def test_empty_collect_values_cannot_close_out(self):
+        # The pass entry as the degrade persists it: no `reviewed_tree`.
+        self.pass1(record_tree=False)
+        self.assertNotIn("reviewed_tree", self.s1["passes"][-1])
+        with open(self.state_path, "rb") as fh:
+            before = fh.read()
+        result = self.finalize(self.state_path)
+        self.assertEqual(result["action"], "refuse", result)
+        self.assertIsNone(result["report"])
+        self.assertEqual([s["cause"] for s in result["stale"]],
+                         ["unverifiable"])
+        with open(self.state_path, "rb") as fh:
+            self.assertEqual(fh.read(), before)
+        self.assertFalse(os.path.exists(os.path.join(
+            self.repo.repo, ".turingmind", "REVIEW.md")))
+        # The next pass, still degraded: all three values empty again.
+        tree, nearby = self.collect_only(self.state_path, "")
+        self.assertEqual((tree, nearby, self.removed_printed), ("", "", ""))
+        # Even with a fresh snapshot nothing about the unrecorded pass is
+        # trusted: no since-review ranges, no removed ranges.
+        snap = self.take_only(self.state_path)
+        tree, nearby = self.collect_only(self.state_path, snap)
+        self.assertEqual((nearby, self.removed_printed), ("", ""))
+        # Control: the same pass with a well-formed reviewed_tree reaches
+        # the normal arm.
+        self.pass1()
+        result = self.finalize(self.state_path)
+        self.assertEqual(result["action"], "write", result)
+        self.assertNotIn("stale", result)
+
+    # -- row 9: range line ------------------------------------------------ #
+    def test_missing_range_line_cannot_vouch_for_a_range(self):
+        # (a) no shipped script reads `diff_range` back.
+        self.assertEqual(shipped_diff_range_readers(shipped_sources()), [])
+        self.assertEqual(shipped_diff_range_readers(
+            {"scratch.py": 'x = state["diff_range"]\n'}), [("scratch.py", 1)])
+        # (b) the next pass's bind prints the same lines whatever
+        # diff_range holds (absent, made up, true).
+        self.pass1()
+        head = self.head()
+        outputs = []
+        for value in (None, "0" * 40 + ".." + "1" * 40,
+                      "%s..%s" % (head, head)):
+            state = json.loads(json.dumps(self.s1))
+            state["passes"][-1].pop("diff_range", None)
+            if value is not None:
+                state["passes"][-1]["diff_range"] = value
+            outputs.append(self.bind(self.write_state(state)))
+        self.assertEqual(outputs[0], "LAST_REVIEWED_SHA=%s\n"
+                                     "SCOPE_BASIS=trusted\n" % head)
+        self.assertEqual(outputs, [outputs[0]] * 3)
+        # (c) with no DIFF_RANGE= literal there is no <head-sha> to
+        # substitute: an empty or other value records nothing.
+        other = self.repo.base
+        self.repo.commit("another commit")
+        state = json.loads(json.dumps(self.s1))
+        state["passes"][-1]["head_sha"] = self.head()
+        path = self.write_state(state)
+        for expect in ("", other):
+            with self.subTest(expect=expect):
+                before = self.git_dir_state()
+                out = self.record_fence(path, expect)
+                self.assertEqual(printed_lines(out, "SCOPE_RECORD="),
+                                 ["SCOPE_RECORD=not-written"])
+                self.assertEqual(self.git_dir_state(), before)
+        # Control: the printed head records.
+        before = self.git_dir_state()
+        out = self.record_fence(path, self.head())
+        self.assertEqual(printed_lines(out, "SCOPE_RECORD="),
+                         ["SCOPE_RECORD=written"])
+        self.assertNotEqual(self.git_dir_state(), before)
+
+    # -- row 10: scope record --------------------------------------------- #
+    def test_missing_scope_record_cannot_start_the_next_pass_from_it(self):
+        # Case 1: no private copy at all.
+        self.pass1()
+        commit_a = self.head()
+        self.repo.commit("commit B")
+        commit_b = self.head()
+        state = json.loads(json.dumps(self.s1))
+        state["passes"][-1]["head_sha"] = commit_b
+        fresh = os.path.join(os.path.dirname(self.repo.repo), "fresh.json")
+        with open(fresh, "w", encoding="utf-8") as fh:
+            json.dump(state, fh)
+        out = self.bind(fresh)
+        self.assertNotIn("LAST_REVIEWED_SHA=%s" % commit_b, out)
+        self.assertIn("SCOPE_STATUS=no-record", out)
+        # Case 2: the private copy of an earlier pass (A) exists: pass1()
+        # ran the record step for A on `self.state_path`.
+        path = self.write_state(state)
+        out = self.bind(path)
+        self.assertNotIn("LAST_REVIEWED_SHA=%s" % commit_b, out)
+        trusted = printed_lines(out, "LAST_REVIEWED_SHA=")
+        self.assertTrue(
+            "SCOPE_STATUS=mismatch" in out
+            or trusted == ["LAST_REVIEWED_SHA=%s" % commit_a], out)
+        # Control: once the record step runs for B, the bind starts at B.
+        self.assertEqual(printed_lines(self.record_fence(path, commit_b),
+                                       "SCOPE_RECORD="),
+                         ["SCOPE_RECORD=written"])
+        self.assertEqual(self.bind(path), "LAST_REVIEWED_SHA=%s\n"
+                                          "SCOPE_BASIS=trusted\n" % commit_b)
+
+    # -- the rule tying rulings to these tests ---------------------------- #
+    def test_every_degrade_row_names_its_safety_test(self):
+        self.assertEqual(safety_problems(), [])
+        names = [r.name for r in NO_BRANCH_RULINGS]
+        # Mutant: dropping one entry gives exactly one problem.
+        for name in SAFETY_TESTS:
+            with self.subTest(dropped=name):
+                cut = {k: v for k, v in SAFETY_TESTS.items() if k != name}
+                self.assertEqual(len(safety_problems(safety=cut)), 1)
+        # Mutant: a fence ruling relabelled informational.
+        relabelled = [r._replace(kind="informational")
+                      if r.name == "stop-line" else r
+                      for r in NO_BRANCH_RULINGS]
+        self.assertTrue(safety_problems(rulings=relabelled))
+        # Mutant: a fourth informational ruling.
+        fourth = NO_BRANCH_RULINGS + [Ruling(
+            "extra", "informational", "CITE",
+            (("phases/review/40-render-all.md", "coverage.py"),), (), None)]
+        self.assertTrue(safety_problems(rulings=fourth))
+        # Mutant: an informational ruling with a safety entry.
+        extra = dict(SAFETY_TESTS)
+        extra["codex-gate-prose"] = (
+            "test_take_then_collect_degrades_to_nothing_recorded",)
+        self.assertEqual(len(safety_problems(safety=extra)), 1)
+        # Mutant: the Tier A selection without one informational call.
+        tier_a = thi.tier_a_calls()
+        calls = thi.instruction_calls()
+        for site in INFORMATIONAL_SITES:
+            with self.subTest(removed=site):
+                line = _prose_line(site, calls)
+                cut = [c for c in tier_a if (c.rel, c.line) != (site[0], line)]
+                self.assertEqual(len(cut), len(tier_a) - 1)
+                self.assertEqual(len(safety_problems(tier_a=cut)), 1)
+        self.assertEqual(len(names), len(set(names)))
 
 
 if __name__ == "__main__":
