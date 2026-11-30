@@ -3093,5 +3093,193 @@ class OwnerCheckOrder(OwnerCase):
             + scope_bind.NOTICE_TAIL % "review")
 
 
+OWNER_HEADING = ("**Saved-progress owner check (every route; review and "
+                 "Close out runs).**")
+FINALIZE_WORD = '"<finalize-mode>"'
+ALL_OWNER_NARROW = "src/web"
+ALL_OTHER_OWNER = "src/api"
+_CHECK_REPO = re.compile(r'--repo "(.+?)" --finalize')
+_OTHER_KEY_REPO = re.compile(r'format-53/(\$\(.+?\))-\$\{BRANCH_SLUG\}')
+
+
+def _one(problems, label, bodies):
+    if len(bodies) != 1:
+        problems.append("%s: %d fences (want 1)" % (label, len(bodies)))
+        return None
+    return bodies[0]
+
+
+def repo_derivation_problems(state_text, all_state_text):
+    """[] when, in each state file, the owner check's `--repo` expression is
+    textually the one that file's key fence builds the repo name with."""
+    problems = []
+    for label, text, key_needle in (("05-state.md", state_text,
+                                     OTHER_KEY_NEEDLE),
+                                    ("05-state-all.md", all_state_text,
+                                     STATE_ALL_NEEDLE)):
+        check = _one(problems, label + " check", _fences(text, CHECK_NEEDLE))
+        key = _one(problems, label + " key", _fences(text, key_needle))
+        if check is None or key is None:
+            continue
+        found = _CHECK_REPO.search(check)
+        if key_needle == OTHER_KEY_NEEDLE:
+            m = _OTHER_KEY_REPO.search(key)
+            key_expr = m.group(1) if m else None
+        else:
+            lines = [l.strip()[len("REPO="):] for l in key.split("\n")
+                     if l.strip().startswith("REPO=")]
+            key_expr = lines[0] if len(lines) == 1 else None
+        if found is None or key_expr is None:
+            problems.append("%s: repo expression not found" % label)
+        elif found.group(1) != key_expr:
+            problems.append("%s: owner check derives the repo as %r, the key "
+                            "fence as %r" % (label, found.group(1), key_expr))
+    return problems
+
+
+def owner_section_moved_before_migration(state_text):
+    """A mutant: the owner-check section, from its heading to the end of its
+    fence, cut and re-inserted directly before the migrate fence."""
+    start = state_text.index(OWNER_HEADING)
+    fence_open = state_text.index("```bash\n", start)
+    end = state_text.index("\n```\n", fence_open) + len("\n```\n")
+    section = state_text[start:end]
+    rest = state_text[:start] + state_text[end:]
+    migrate = rest.index(MIGRATE_NEEDLE)
+    migrate_open = rest.rindex("```bash\n", 0, migrate)
+    return rest[:migrate_open] + section + "\n" + rest[migrate_open:]
+
+
+def finalize_hardwired(text):
+    """A mutant: the owner-check fence with its Close out word fixed at 0."""
+    fence = _fences(text, CHECK_NEEDLE)[0]
+    assert fence.count(FINALIZE_WORD) == 1, fence
+    return text.replace(fence, fence.replace(FINALIZE_WORD, '"0"'))
+
+
+def collision_problems(case, texts, finalize):
+    """The branch-collision run through the prose in `texts`: progress owned
+    by `feat/a` (planted), then a run on `feat-a`. Review: [] when it was
+    archived and no state file is left. Close out: [] when it was refused and
+    the state was neither moved nor changed."""
+    j = Journey(case, owner_repo(case), texts=texts, strict=False)
+    j.bind("default")
+    j.plant(target("default", "feat/a"))
+    before = j.state_bytes()
+    j.checkout("feat-a")
+    j.bind("default")
+    j.migrate()
+    result = j.check("default", "", finalize)
+    return _outcome_problems(j, result, before, finalize)
+
+
+def all_scope_problems(case, texts, finalize):
+    """`--all src/web` finding progress owned by `--all src/api` at its key
+    (planted directly), through the prose in `texts`; as collision_problems."""
+    repo = all_repo(case)
+    j = Journey(case, repo, texts=texts, strict=False)
+    literal = narrow_literal_for(
+        ALL_OWNER_NARROW, lambda typed: tpng.run_bash(new_guard(typed), repo))
+    j.bind("all", literal)
+    j.plant(target("all", ALL_OTHER_OWNER))
+    before = j.state_bytes()
+    result = j.check("all", literal, finalize)
+    return _outcome_problems(j, result, before, finalize)
+
+
+def _outcome_problems(j, result, before, finalize):
+    if finalize == "0":
+        if j.state_bytes() is not None or not j.superseded():
+            return ["not archived"]
+        return []
+    problems = []
+    if j.state_bytes() != before or j.superseded():
+        problems.append("state was moved")
+    if result is None or result["rc"] == 0:
+        problems.append("not refused")
+    return problems
+
+
+def pr_owner_value_problems(case, literal_name):
+    """PR 13 saved under the owner value taken from `literal_name`'s line of
+    the first run (planted directly), then the other form typed: [] when
+    every second run prints TARGET=match."""
+    problems = []
+    for first, later in (("13", PR_ADDRESS), (PR_ADDRESS, "13")):
+        j = Journey(case, owner_repo(case, origin=SAME_REPO_ORIGIN),
+                    path=stub_gh(case))
+        pick = 0 if literal_name == "PR_REF" else 1
+        j.bind("pr")
+        j.plant(target("pr", j.pr(first)[pick]))
+        j.migrate()
+        result = j.check("pr", j.pr(later)[pick], "0")
+        if result["target"] != "match":
+            problems.append("%s then %s: %s" % (
+                first, later, result["target"] or result["err"].strip()))
+    return problems
+
+
+class OwnerCheckMutants(OwnerCase):
+    """Each guard of the owner check, taken out, makes its journey or lock
+    fail; each first shows the live prose passes the same check."""
+
+    def test_mutant_target_check_fence_removed_trips(self):
+        self.assertEqual(collision_problems(self, {}, "0"), [])
+        text = tccv.read_rel(STATE_REL)
+        mutant = without_fence(text, CHECK_NEEDLE)
+        self.assertEqual(_fences(mutant, CHECK_NEEDLE), [])
+        self.assertEqual(collision_problems(self, {STATE_REL: mutant}, "0"),
+                         ["not archived"])
+
+    def test_mutant_finalize_word_hardwired_trips(self):
+        self.assertEqual(collision_problems(self, {}, "1"), [])
+        mutant = finalize_hardwired(tccv.read_rel(STATE_REL))
+        self.assertIn("state was moved",
+                      collision_problems(self, {STATE_REL: mutant}, "1"))
+
+    def test_mutant_target_check_fence_removed_all_mode_trips(self):
+        self.assertEqual(all_scope_problems(self, {}, "0"), [])
+        mutant = without_fence(tccv.read_rel(ALL_STATE_REL), CHECK_NEEDLE)
+        self.assertEqual(_fences(mutant, CHECK_NEEDLE), [])
+        self.assertEqual(all_scope_problems(self, {ALL_STATE_REL: mutant}, "0"),
+                         ["not archived"])
+
+    def test_mutant_finalize_word_hardwired_all_mode_trips(self):
+        self.assertEqual(all_scope_problems(self, {}, "1"), [])
+        mutant = finalize_hardwired(tccv.read_rel(ALL_STATE_REL))
+        self.assertIn("state was moved",
+                      all_scope_problems(self, {ALL_STATE_REL: mutant}, "1"))
+
+    def test_mutant_target_check_before_migration_trips(self):
+        live = tccv.read_rel(STATE_REL)
+        self.assertEqual(check_order_problems(live), [])
+        mutant = owner_section_moved_before_migration(live)
+        self.assertEqual(mutant.count(CHECK_NEEDLE), 1)
+        self.assertEqual(mutant.count(OWNER_HEADING), 1)
+        self.assertEqual(check_order_problems(mutant),
+                         ["owner check runs before the forward migration"])
+
+    def test_mutant_pr_owner_value_from_pr_ref_trips(self):
+        self.assertEqual(pr_owner_value_problems(self, "PR_TARGET"), [])
+        self.assertEqual(len(pr_owner_value_problems(self, "PR_REF")), 2)
+
+    def test_owner_check_repo_derivation_matches_the_key_fence(self):
+        self.assertEqual(repo_derivation_problems(
+            tccv.read_rel(STATE_REL), tccv.read_rel(ALL_STATE_REL)), [])
+
+    def test_mutant_owner_check_repo_derivation_changed_trips(self):
+        state, all_state = (tccv.read_rel(STATE_REL),
+                            tccv.read_rel(ALL_STATE_REL))
+        self.assertEqual(repo_derivation_problems(state, all_state), [])
+        here = '--repo "$(git rev-parse --show-toplevel | xargs basename)"'
+        there = '--repo "$(basename "$(git rev-parse --show-toplevel)")"'
+        self.assertEqual(state.count(here), 1)
+        self.assertEqual(all_state.count(there), 1)
+        mutant = state.replace(here, there)
+        problems = repo_derivation_problems(mutant, all_state)
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].startswith("05-state.md:"), problems)
+
+
 if __name__ == "__main__":
     unittest.main()

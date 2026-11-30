@@ -49,9 +49,29 @@ What the helper does, in this order: when `$STATE_FILE` is absent, the old-locat
 
 After a copy, step 1 below sees "state file present" and the run continues as a carried review. The `--all` branch has no migration: every `--all` run is a fresh snapshot.
 
-1. If state file absent: pass 1, `$LAST_REVIEWED_SHA = null`. **Run Phase 0.6 (Resolve config) FIRST** (it is unconditional — the `$CONFIG_*` vars MUST be bound before any consumer), THEN proceed to Phase 0.7 (first-run setup will create `.turingmind/state/` if needed; Phase 4.5 creates `format-53/` parents), then to Phase 1. Skip the rest of Phase 0.5.
+**Saved-progress owner check (every route; review and Close out runs).** Saved progress belongs to exactly one review: its kind (default, PR, range or GSD phase) plus the exact branch name, the pull request (its number in this repository, whether it was typed as a number or as this repository's web address), the range text as typed, or the phase folder name. The state filename alone does not tell them apart: `feat/a` and `feat-a`, or PR 12 and PR 13 on one branch, share one file. So after the forward migration above and before anything reads the state, run in its own Bash call, on every route and on `--finalize` runs too (in `--all` mode, `05-state-all.md` runs its own owner check instead of this one):
+```bash
+case "<kind>" in default) TV=$(git branch --show-current) ;; *) TV="<value>" ;; esac
+python3 "$VC_ROOT/scripts/scope_bind.py" target-check --state "$STATE_FILE" --kind "<kind>" --value "$TV" --repo "$(git rev-parse --show-toplevel | xargs basename)" --finalize "<finalize-mode>" --command "<review|deep-review>" || exit 1
+```
+Every placeholder is a fixed word or a printed literal, substituted as written (a shell variable does not survive into a separate Bash call):
+- `<kind>`: `default` (no scope argument), `pr`, `range` or `gsd`.
+- `<value>`: for a PR, the literal printed after `PR_TARGET=` by 00-scope.md (the PR's identity: the number for this repository's PR however it was typed, or `<host>/<owner>/<repo>#<n>` for another repository's), never the `PR_REF=` literal; for a range, the literal printed after `RANGE=`; for a GSD phase, the same phase id substituted for `${PHASE_ID}` in the key fence above (the full resolved folder name); for a default review, leave it empty (the fence reads the exact branch name from git itself, so `feat/a` is never confused with `feat-a`).
+- `<finalize-mode>`: the literal printed after `FINALIZE_MODE=` by Phase 0. Any other value (a placeholder left in place, for example) makes the helper refuse and the fence stop, so a Close out run is never treated as a review run by omission.
+- `<review|deep-review>`: `review` when this run was invoked as `/review`, `deep-review` for `/deep-review`.
+- `"$STATE_FILE"`: the literal printed after `STATE_FILE=` above.
 
-   If state file present: skip Phase 0.7 (already initialized) and continue with step 2 below.
+What the check prints, and what to do:
+- `TARGET=new`: there is no saved progress. Take step 1's "state file absent" branch.
+- `TARGET=match` or `TARGET=adopt`: the saved progress belongs to this review (`adopt` is a GSD phase file saved before owners were recorded, whose identity the saved data proves). Take step 1's "state file present" branch; everything from there on is unchanged.
+- `TARGET=set-aside`, with `SUPERSEDED=` and `NOTICE=`: the saved progress belonged to a different review. Print the text after `NOTICE=` to the user as message text; never substitute it into a command. The state file is no longer at its key, so take step 1's "state file absent" branch (pass 1).
+- A non-zero exit: print the fence's message as message text and STOP. On a `--finalize` run this is the Close out refusal: do not read `90-finalize.md`, do not run `finalize_inputs.py`, write no report and archive nothing.
+
+On a review run, a file that belongs to a different review is archived next to the state file under `<name>.superseded-<date>`; nothing is deleted. On a `--finalize` run nothing is archived or written: the run stops with a message that names the owner and both ways forward (close out the owner, or review this target, which archives that progress and starts at pass 1). Progress saved by an earlier version of vibe-check records no owner and is treated the same way, unless it is a GSD phase file whose identity the saved data proves. Never pick an owner by guessing.
+
+1. If state file absent (also the branch to take after `TARGET=new` or `TARGET=set-aside`): pass 1, `$LAST_REVIEWED_SHA = null`. **Run Phase 0.6 (Resolve config) FIRST** (it is unconditional — the `$CONFIG_*` vars MUST be bound before any consumer), THEN proceed to Phase 0.7 (first-run setup will create `.turingmind/state/` if needed; Phase 4.5 creates `format-53/` parents), then to Phase 1. Skip the rest of Phase 0.5.
+
+   If state file present (after `TARGET=match` or `TARGET=adopt`): skip Phase 0.7 (already initialized) and continue with step 2 below.
 
    **Phase 0.6 invariant (applies to EVERY Phase 0.5 exit).** Phase 0.6 (Resolve config) is unconditional and MUST run before ANY Phase 0.5 exit reaches Phase 0.7, Phase 1, or Phase 3 — so `$CONFIG_THRESHOLDS`/`$CONFIG_DISABLED`/`$CONFIG_TOP_MODEL`/`$CONFIG_MIN_CONFIDENCE`/`$CONFIG_IDIOM_FLOOR`/`$CONFIG_CODEX`/`$CONFIG_WARNINGS` are ALWAYS bound before any consumer (the Phase-2 Selection table, the Phase-3 score.py envelope, the Phase-4 config-health line, and `/deep-review`'s Phase-2c dispatch). This holds for the early-exit paths below (step 1's absent-state jump and step 5's carry-forward-only jump), NOT only the normal straight-through flow.
 
