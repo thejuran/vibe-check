@@ -745,6 +745,79 @@ class Wr01Lock(unittest.TestCase):
             [])
 
 
+README_BLOCK_HEADING = (
+    "**Also after 2.15.0 (not yet released) — which phase and which saved "
+    "progress a review binds to.**")
+README_UPGRADE = "After upgrading from 2.15.0"
+README_NOT_CARRIED = "not carried forward"
+README_KEY_PHRASES = (".superseded-", "HEAD@{1}", "v1-phases", README_UPGRADE,
+                      "feat/a", "web address", "same review",
+                      README_NOT_CARRIED, "<start>..HEAD", "nothing to close")
+# The owner dropped the advice to keep to one way of naming a pull request.
+README_DROPPED_ADVICE = ("same form", "one form")
+
+
+def readme_problems(text):
+    """The README's phase-binding block carries every user-visible change,
+    the upgrade consequence included, and not the dropped advice."""
+    problems = []
+    if README_BLOCK_HEADING not in text:
+        problems.append("README.md lacks the block heading %r"
+                        % README_BLOCK_HEADING)
+    for phrase in README_KEY_PHRASES:
+        if phrase not in text:
+            problems.append("README.md lacks %r" % phrase)
+    lowered = text.lower()
+    for advice in README_DROPPED_ADVICE:
+        if advice in lowered:
+            problems.append("README.md holds the dropped advice %r" % advice)
+    return problems
+
+
+def _readme_line(text, start):
+    lines = [ln for ln in text.splitlines(True) if ln.startswith(start)]
+    return lines
+
+
+class ReadmeChangesBlock(unittest.TestCase):
+    """README.md tells a user what changed in phase and scope binding."""
+
+    def readme(self):
+        return _read(os.path.join(tccv.REPO_ROOT, "README.md"))
+
+    def test_readme_changes_block_covers_phase_68(self):
+        text = self.readme()
+        self.assertEqual(readme_problems(text), [])
+        self.assertEqual(text.count(README_BLOCK_HEADING), 1)
+        self.assertEqual(text.count(README_UPGRADE), 1)
+
+    def test_readme_lock_mutant_upgrade_note_removed_trips(self):
+        text = self.readme()
+        lines = _readme_line(text, "- " + README_UPGRADE)
+        self.assertEqual(len(lines), 1)
+        mutant = text.replace(lines[0], "")
+        self.assertIn("README.md lacks %r" % README_UPGRADE,
+                      readme_problems(mutant))
+
+    def test_readme_lock_mutant_not_carried_forward_removed_trips(self):
+        text = self.readme()
+        sentence = "Open findings in the archived progress are not carried forward"
+        self.assertEqual(text.count(sentence), 1)
+        self.assertEqual(text.count(README_NOT_CARRIED), 1)
+        mutant = text.replace(sentence, "Open findings in the archived "
+                                        "progress stay in the archive")
+        self.assertIn("README.md lacks %r" % README_NOT_CARRIED,
+                      readme_problems(mutant))
+
+    def test_readme_lock_mutant_one_form_advice_restored_trips(self):
+        text = self.readme()
+        anchor = "A web address for a pull request in a different repository"
+        self.assertEqual(text.count(anchor), 1)
+        mutant = text.replace(anchor, "Use the same form each time. " + anchor)
+        self.assertIn("README.md holds the dropped advice %r" % "same form",
+                      readme_problems(mutant))
+
+
 # --------------------------------------------------------------------------- #
 # Typed arguments at the first shell fences (00-scope.md normalizer and the
 # 06-config.md flag fence).

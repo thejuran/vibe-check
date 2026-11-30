@@ -35,6 +35,19 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 - Every report has a `Reviewed:` line under its summary that names what was reviewed, and says so when you chose or confirmed the starting point.
 - Deleting the note is safe: the next review just asks again.
 
+**Also after 2.15.0 (not yet released) — which phase and which saved progress a review binds to.**
+- A GSD phase name that matches two folders with the same name stops the review and lists both folders. Review a commit range instead, or rename one of the folders.
+- A short phase id that matches several phases stops the review and lists each match with where it lives. Retry with the full folder name.
+- `phases`, `milestones` and milestone folder names such as `v1-phases` are not phases, and a review of them is refused.
+- A range must be two branch names, tags or commit IDs joined by `..` or `...`, for example `main..feat`, `origin/main...HEAD`, `main~3..main` or `HEAD^..HEAD`. One-sided ranges such as `main..` and reflog forms such as `HEAD@{1}` are refused; use the commit ID instead.
+- A pull request is given as its number or its web address. For a pull request in this repository the two are the same review: either one resumes the saved progress and either one can close it out. The address of one of the pull request's tabs (such as `.../pull/13/files`) works too. A web address for a pull request in a different repository is a separate review.
+- Saved progress belongs to one review: the branch for a plain review, the pull request, the range as typed, the GSD phase, or the `--all` path. A different review that finds it archives it next to the state file under a name ending `.superseded-<date>`, says so, and starts at pass 1. Nothing is deleted.
+- Close out never closes another review's progress. It stops, writes no report, and names both commands: the one that closes out the owner's review, and the one that reviews this scope to archive that progress and start fresh.
+- Branches named `feat/a` and `feat-a` now keep separate saved progress.
+- Each narrowed `--all` path keeps its own saved progress, separate from the whole tree.
+- After upgrading from 2.15.0: default, pull-request, range and `--all` reviews that were in progress are archived the first time you review that scope again, and restart at pass 1, because 2.15.0 did not record which review its saved progress belonged to. Close out of such a review stops until you have reviewed it again; GSD phase reviews resume as before, and the archived file is kept. A 2.15.0 run of `--all <path>` saved its progress under the whole-tree name, so `--all <path> --finalize` after upgrading answers that there is nothing to close; running `/review --all <path>` again clears that.
+- Open findings in the archived progress are not carried forward, and a plain `/review` covers only uncommitted changes at pass 1, so run `/review <start>..HEAD` to re-review committed work.
+
 **v2.15.0 (this release) — Close out works out its inputs in one tested helper. Not measured.** 2.15 is a lean-orchestration release. Close out (`--finalize`) used to have Claude run each of its fingerprint, counting and decision commands itself; one helper script now does that work and returns one result, and Claude acts on that result. It does not change what the reviewers look for, the scoring formula or any score (an archived replay of 170 past runs re-scores with no differences). It was not B3- or holdout-measured, so there are **no v2.15 false-alarm or catch numbers**; the last measured result is still v2.11's, below. It is covered by regression tests (4,126 passing at release).
 
 Same behaviour as 2.14.1 except:
