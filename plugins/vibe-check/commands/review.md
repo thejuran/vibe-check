@@ -96,7 +96,7 @@ Runs on EVERY mode, unconditionally, after Phase 0.5 and before Phase 0.7 — in
 
 ## Finalize mode (`--finalize`)
 
-Runs iff Phase 0 printed `FINALIZE_MODE=1`, and REPLACES everything after Phase 0.6. Run Phase 0, then Phase 0.5 — which binds `$STATE_FILE` and reads the state; its routing into Phase 0.7, Phase 1 or the carry-forward steps does not apply here — then the unconditional Phase 0.6. **Then Read $VC_ROOT/phases/shared/90-finalize.md** — do not execute finalize from memory. Do NOT run Phases 0.2, 0.3, 0.7, 1, 1.5, 2, 3, 4 or 4.5, and do NOT dispatch agents. Phase 5 runs only if the finalize card routes a fix set into the fix-loop card. On `FINALIZE_MODE=0`, never read the file.
+Runs iff Phase 0 printed `FINALIZE_MODE=1`, and REPLACES everything after Phase 0.6. Run Phase 0, then Phase 0.5 — which binds `$STATE_FILE` and reads the state; its routing into Phase 0.7, Phase 1 or the carry-forward steps does not apply here — then the unconditional Phase 0.6. If Phase 0.5's saved-progress owner check stops the run (the saved progress belongs to a different review), stop there: do not read `90-finalize.md`. **Then Read $VC_ROOT/phases/shared/90-finalize.md** — do not execute finalize from memory. Do NOT run Phases 0.2, 0.3, 0.7, 1, 1.5, 2, 3, 4 or 4.5, and do NOT dispatch agents. Phase 5 runs only if the finalize card routes a fix set into the fix-loop card. On `FINALIZE_MODE=0`, never read the file.
 
 ## Phase 0.7 — First-run setup
 

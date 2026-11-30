@@ -1303,8 +1303,9 @@ PERSIST_REL = "plugins/vibe-check/phases/review/45-persist.md"
 SCHEMA_REL = "plugins/vibe-check/scripts/fixtures/future-schema.json"
 DIFF_RANGE_ROW = "| `diff_range` |"
 MODE_ROW = "| `mode` |"
-DIFF_RANGE_NEEDLES = ("printed after `DIFF_RANGE=`", "pr:<ref>",
-                      "the range text")
+DIFF_RANGE_NEEDLES = ("printed after `DIFF_RANGE=`",
+                      "`pr:` followed by the literal printed after `PR_REF=`",
+                      "printed after `RANGE=`")
 NOTHING_ELSE = "Nothing else goes into the pass entry"
 STATE_SHAPE_PY = os.path.join(SCRIPTS_DIR, "state_shape.py")
 
@@ -1318,6 +1319,35 @@ def _at_phase_base(rel):
         raise AssertionError("cannot read %s at %s (needs full history)"
                              % (rel, PHASE_BASE))
     return proc.stdout.decode("utf-8")
+
+
+PHASE68_PURPOSE = (" v2.16 Phase 68 (D-04) added the optional root key `target` "
+                   "(`{kind, value}`: the review that owns the saved progress), "
+                   "written only by `scope_bind.py target-stamp`; a state "
+                   "without it stays valid and no state is migrated; rollback "
+                   "per `_rollback.phase68_added`.")
+PHASE68_PROCEDURE = (" For a state written by 2.16 or later, also remove the root "
+                     "key listed in `phase68_added` from the root object (a "
+                     "dropped target only means the next review of that scope "
+                     "archives the file and starts at pass 1, or adopts it when "
+                     "it is a GSD phase file).")
+
+
+def schema_minus_phase68(schema):
+    """The future schema with exactly the recorded Phase 68 addition (root
+    `target`, `_rollback.phase68_added` and its two sentences) removed."""
+    out = json.loads(json.dumps(schema))
+    if out.get("root_optional", [])[-1:] == ["target"]:
+        out["root_optional"] = out["root_optional"][:-1]
+    rollback = out.get("_rollback", {})
+    if rollback.get("phase68_added") == {"root": ["target"]}:
+        del rollback["phase68_added"]
+    for holder, key, text in ((out, "_purpose", PHASE68_PURPOSE),
+                              (rollback, "procedure", PHASE68_PROCEDURE)):
+        value = holder.get(key, "")
+        if value.endswith(text):
+            holder[key] = value[:-len(text)]
+    return out
 
 
 def _pass_entry_block(text):
@@ -1381,10 +1411,31 @@ class PersistDiffRange(unittest.TestCase):
         self.assertNotEqual(diff_range_holds(mutant, self.base_text), [])
 
     def test_diff_range_schema_unchanged(self):
+        """The effective range lives in the existing pass key: no schema
+        change. The one later schema change is v2.16 Phase 68's root
+        `target` (D-04); after removing exactly that recorded addition, the
+        schema equals the phase base."""
         with open(os.path.join(SCRIPTS_DIR, "fixtures", "future-schema.json"),
                   encoding="utf-8") as fh:
-            now = fh.read()
-        self.assertEqual(now, _at_phase_base(SCHEMA_REL))
+            now = json.loads(fh.read())
+        base = json.loads(_at_phase_base(SCHEMA_REL))
+        self.assertEqual(schema_minus_phase68(now), base)
+
+    def test_diff_range_schema_lock_trips(self):
+        base = json.loads(_at_phase_base(SCHEMA_REL))
+        with open(os.path.join(SCRIPTS_DIR, "fixtures", "future-schema.json"),
+                  encoding="utf-8") as fh:
+            now = json.loads(fh.read())
+        mutants = (
+            dict(now, pass_optional=now["pass_optional"] + ["range_reason"]),
+            dict(now, root_optional=now["root_optional"] + ["owner"]),
+            dict(now, _rollback=dict(now["_rollback"], extra={"pass": ["x"]})),
+            dict(now, _purpose=now["_purpose"] + " More."),
+        )
+        for mutant in mutants:
+            with self.subTest(mutant=sorted(k for k in mutant
+                                            if mutant[k] != now.get(k))):
+                self.assertNotEqual(schema_minus_phase68(mutant), base)
 
     def test_diff_range_shape_passes_future_schema(self):
         sha_a, sha_b = "a" * 40, "b" * 40

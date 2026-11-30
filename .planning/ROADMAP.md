@@ -38,7 +38,7 @@ Audit tech_debt, 17/17 requirements, integration 7/7, flows 2/2 ([audit](milesto
 
 - [x] **Phase 66: Close out freshness** - Close out refuses stale deferred/dismissed decisions and asks for a fresh review; the three legacy wrong-keep shapes get repair, safe refusal or recorded non-reproduction (999.40, 999.44) — completed 2026-11-19 (12/12 plans; re-verified passed 18/18, offline evidence; live checks owned by Phase 71)
 - [x] **Phase 67: Trusted incremental scope** - A crafted commit id in repository state cannot hide a committed change from an incremental review; the effective range is shown (999.27) — completed 2026-11-29 (7/7 plans + review fixes CR-01/WR-01/IN-03 at 5b875d22; verified 12/12 offline, owner-approved; 3 live checks owned by Phase 71)
-- [ ] **Phase 68: Unambiguous phase and scope binding** - Ambiguous phase names and container names are refused before state is touched; narrowed `--all`, colliding branch keys and PR/range identities get explicit outcomes (999.39 SA-01/WR-01, 999.45)
+- [x] **Phase 68: Unambiguous phase and scope binding** - Ambiguous phase names and container names are refused before state is touched; narrowed `--all`, colliding branch keys and PR/range identities get explicit outcomes (999.39 SA-01/WR-01, 999.45) — completed 2026-11-30 (10/10 plans + review fixes WR-01..04/IN-03/IN-07 at 9ee54fc8; verified 15/15 offline, owner-approved; 8 live checks owned by Phase 71; carries in 999.50)
 - [ ] **Phase 69: Safe helper invocation** - Repository Python startup code cannot run through helper or hook calls; empty or missing helper paths refuse (999.43)
 - [ ] **Phase 70: Submission packaging and truthful claims** - Plugin-folder README, Python and companion setup docs, configured-default Codex labels, 12/15 beside 15/15, cost-estimate clarity, candidate check record (999.41)
 - [ ] **Phase 71: Release gate — publication readiness** - Reproduction/regression evidence per repair, offline suite and replay against 2.15.0 on the exact candidate, offline and live evidence recorded separately, ship via the existing close-and-publish workflow; no portal submission (GATE-07..09)
@@ -150,7 +150,42 @@ Plans:
   2. Unique phases still resolve in both supported layouts (fixtures for each), and the `05-state.md` state-isolation sentence claims only what the check enforces.
   3. Narrowed `--all` (narrow-A vs narrow-B vs whole tree), colliding branch names (`feat/a` vs `feat-a`) and distinct PR/range identities each have a recorded outcome through resume and Close out: existing protection proven by a journey fixture, a concrete wrong-target failure repaired, or a conservative refusal. No general state-format migration; existing state and archives are preserved.
 
-**Plans**: TBD
+**Plans:** 10 plans
+
+Plans:
+**Wave 1**
+
+- [x] 68-01-PLAN.md — TDD: 999.39 reproduction on literal 2.15.0 (d5acc19) + scope_bind.py contract + phase lookup that refuses duplicates, ambiguous prefixes and container names
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 68-02-PLAN.md — Lookup fence calls the helper; both-layout fixtures; differential vs literal 2.15.0; state-isolation wording corrected (WR-01)
+- [x] 68-03-PLAN.md — TDD: range-text allowlist (999.48) and PR-reference allowlist in the helper
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 68-04-PLAN.md — Typed arguments reach Phase 0 and Phase 0.6 only through a quoted here-document (two-sided test vs 2.15.0)
+- [x] 68-05-PLAN.md — TDD: saved-progress owner (schema key, superseded archive name, owner check and single-writer stamp)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [x] 68-06-PLAN.md — Range and PR reference checked once before any command, reused as printed literals at every site
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [x] 68-07-PLAN.md — Narrowed `--all` binds the printed narrow literal for its selection and its state key
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [x] 68-08-PLAN.md — Phase 0.5 checks the saved-progress owner, Phase 4.5 records it, Close out stops before Finalize on a different owner
+
+**Wave 7** *(blocked on Wave 6 completion)*
+
+- [x] 68-09-PLAN.md — Journeys: range identity, narrowed `--all`, saved progress without an owner; every refusal clears by its named commands; state keys unchanged vs 2.15.0
+
+**Wave 8** *(blocked on Wave 7 completion)*
+
+- [x] 68-10-PLAN.md — README changes and upgrade note; gate: full suite, stdlib, replay vs 2.15.0, intended-difference record (68-REPLAY.md), validation and backlog records
 
 ### Phase 69: Safe helper invocation
 
@@ -384,6 +419,8 @@ Not scheduled.
 
 **2026-11-16 reassessment:** SA-01 and its WR-01 wording correction are selected for Publication readiness (v2.16 Phase 68, BIND-01..02); the other carries remain deferred. Executing the current `00-scope.md` lookup fence in a temporary layout selected one of two `01-setup` directories without refusing, and accepted `phases` as a phase id. This freshly verifies lookup behavior; the wrong-close consequence follows from basename-keyed state and was recorded by the Phase 65 review. No live GSD session was run. Preserve the historical ship-with-backlog ruling above.
 
+**Repaired in Phase 68 (offline evidence, 2026-11-29):** The phase lookup now refuses same-named phase folders, ambiguous short ids and container names (`phases`, `milestones`, names ending `-phases`) with the candidates listed, before any saved state is read; unique phases resolve in both the flat and the milestone layouts with the same id and state key as 2.15.0. The `05-state.md` isolation wording now claims only what is enforced ("refused at lookup"). The reproduction on literal 2.15.0 and the lookup differential are recorded in `68-REPLAY.md`. Live checks pending (Phase 71).
+
 ### 999.40: Keep: Close out freshness for ordinary owner decisions
 
 **Selected for Publication readiness (v2.16 Phase 66, FRESH-01..02); repaired in Phase 66 (offline evidence, see the repair note below).** New offline evidence from the 2026-11-16 assessment at `c1461c5e` / 2.15.0: create a temporary Git repo with `test_decision_continuity.base_file()` at `src/a.py`, commit it, build pass-1 state with `pass1(lines, conf=95, kind=...)`, and record actual HEAD and `HEAD^{tree}`. For each of `defer` and `dismiss`, change source line 10 to `line_10 = danger()` and run the real `finalize_inputs.py` CLI with that state, a fresh empty blob file and all three switches false. Both exited 0 with `action: write`, `next: write-review-md`, and all outstanding counts zero despite the source diff. Temporary fixtures were removed; this record describes an assessment reproduction, not a committed regression test or live-model run.
@@ -432,6 +469,8 @@ All three shapes have an allowed outcome: shape 1 repaired (gap closure), shape 
 
 Within the existing scope item, exercise narrow-A versus narrow-B/whole-tree, colliding branch names, and different PR/range identities through resume and Close out. Stop once each named shape has an outcome: existing guard proven, concrete wrong-target failure repaired, or conservative refusal. Do not build a general state migration just to rename filenames. Spaces/quotes in the repository folder remain cosmetic/deferred unless a wrong target is demonstrated. Preserve existing state and archives.
 
+**Repaired in Phase 68 (offline evidence, 2026-11-29):** Narrowed `--all`, colliding branch names (`feat/a` vs `feat-a`) and distinct PR / range / default identities each reproduced as a wrong target on 2.15.0 and were repaired: each narrow has its own saved progress; saved progress records its owner; a different review archives it (kept as `.superseded-<date>`) and starts at pass 1; Close out refuses and names both commands. There is no state-format migration. Upgrade consequence: in-progress default, PR, range and `--all` reviews from 2.15.0 are archived on the next review and cannot be closed out until reviewed again; GSD phase reviews resume. Evidence in `68-REPLAY.md`. Live checks pending (Phase 71).
+
 ### 999.46: Carried: Phase 66 code-review minor items and review-side flagged-file snapshot
 
 Source: `.planning/phases/66-close-out-freshness/66-REVIEW.md` (2026-11-18). Not scheduled; none met the add-work classes at review time. Phase 66 fixed CR-01, WR-01 (owner ruling: Close out refuses decisions on `skip-worktree`/`assume-unchanged` files with "clear the flag, then review again") and WR-02.
@@ -462,6 +501,8 @@ Promote an item only if it reproduces as a wrong keep, a refusal loop or silent 
 
 **Owner ruling 2026-11-29: fold into v2.16 Phase 68 (PR/range identities).** Source: `.planning/phases/67-trusted-incremental-scope/67-REVIEW.md` SA-01. Range text typed by the user (e.g. `main..feat`) reaches a shell command without a character allowlist: pre-existing in `phases/review/00-scope.md` on 2.15.0, and Phase 67 added a second use in `40-render.md` (`scope_trust.py range-line --range "<range>"`, inside double quotes). Exposure is unchanged from 2.15.0, but it conflicts with the standing rule that user input never reaches a shell without an allowlist or structured arguments. Repair shape: one allowlist check at the point Phase 0 reads the range (refuse anything outside git revision syntax before any command runs), covering both uses; first reproduce with a fixture on 2.15.0 code.
 
+**Repaired in Phase 68 (offline evidence, 2026-11-29):** The typed range is allowlisted before any command runs and reused as a printed literal at every later site. The same repair was applied to the typed arguments, the PR reference (a number and this repository's web address are one review) and the `--all` narrow. The reproduction on literal 2.15.0 is recorded in `68-REPLAY.md`. Live checks pending (Phase 71).
+
 ### 999.49: Carried: Phase 67 code-review items
 
 Source: `.planning/phases/67-trusted-incremental-scope/67-REVIEW.md` (2026-11-20). Phase 67 fixed CR-01 (PR/range pass recorded HEAD as trusted), WR-01 (record could save a stale `head_sha`) and IN-03; SA-01 moved to 999.48. Not scheduled; none met the add-work classes at review time.
@@ -473,6 +514,19 @@ Source: `.planning/phases/67-trusted-incremental-scope/67-REVIEW.md` (2026-11-20
 - **IN-04:** the `test_scope_args.py` lock on the "No new changes" message checks less of the wording than before.
 
 Promote an item only if it reproduces as a wrong keep, a refusal loop or silent finding loss.
+
+### 999.50: Carried: Phase 68 code-review items
+
+Source: `.planning/phases/68-unambiguous-phase-and-scope-binding/68-REVIEW.md` (2026-11-29). Phase 68 fixed WR-01..WR-04, IN-03 and IN-07 (see `68-REVIEW-FIX.md`). Owner rulings 2026-11-29: WR-03 key fixed in Phase 68; SA-01 carried here; SA-02 and SA-03 accepted as known limits (recorded in `68-REPLAY.md`). Not scheduled.
+
+- **SA-01:** in a GSD project, a digits-only argument (`/review 12`) still routes to PR mode, not phase `12-…` (same as 2.15.0). Also on the Phase 71 live list.
+- **IN-01:** the default review's owner branch is read from git separately in the key, owner-check and stamp fences instead of being printed once; a mid-review branch switch mislabels the saved progress.
+- **IN-02:** `--repo "$(… | xargs basename)"` comes out empty for a repo folder whose name holds a quote, so 2.15 GSD progress there is archived instead of adopted.
+- **IN-04:** the refusal-list mask misses C1 controls and format (Cf) characters in folder names.
+- **IN-05:** the detached-HEAD Close out refusal says "Check out that commit" though no commit was recorded.
+- **IN-06:** a PR address on another repository is always suggested with `https://`.
+
+Promote an item only if it reproduces as a wrong target, a refusal loop or silent finding loss.
 
 ### 999.12: Narrow: Cost visibility feasibility — Lean orchestration
 

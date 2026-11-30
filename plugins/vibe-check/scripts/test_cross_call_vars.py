@@ -781,7 +781,7 @@ class TestMutants(LockCase):
         names = {"CONFIG_REPO_ROOT", "MIN_CONFIDENCE_FLAG_VAL",
                  "CODEX_FLAG_VAL"}
         self.assertFalse(names & flagged_names(text))
-        head = "```bash\nCONFIG_REPO_ROOT="
+        head = "\nCONFIG_REPO_ROOT=$(git rev-parse"
         start = text.index(head)
         split_at = text.index("\nif [ -n \"$CONFIG_PY\" ]", start)
         mutant = text[:split_at] + "\n```\n\n```bash" + text[split_at:]
@@ -1057,6 +1057,8 @@ class TestClassify(unittest.TestCase):
 # anything is changed). `fixture` names the TestRepro63 test that reproduces it.
 # --------------------------------------------------------------------------- #
 SCOPE_REL = "phases/review/00-scope.md"
+# The one 00-scope.md fence that looks the phase folder up.
+LOOKUP_NEEDLE = 'scope_bind.py" phase'
 ALL_STATE_REL = "phases/review/05-state-all.md"
 CONFIG_REL = "phases/review/06-config.md"
 # What the owner decided for each row (63-REPRO.md, "Owner decision"): a
@@ -1262,7 +1264,7 @@ class TestRepro63(unittest.TestCase):
         gitfixture.git(repo, "commit", "-qm", "phase")
 
     def test_x1_phase_dir(self):
-        setter = substitute(fence_holding(SCOPE_REL, "PHASE_DIR=$(find"),
+        setter = substitute(fence_holding(SCOPE_REL, LOOKUP_NEEDLE),
                             [("<arg>", "02")])
         readers = [
             fence_holding(SCOPE_REL,
@@ -1538,12 +1540,14 @@ class TestRepro63(unittest.TestCase):
 
     @staticmethod
     def all_state_path(repo):
-        """The `--all` key statepath.py gives this repo on its branch."""
+        """The whole-tree `--all` key statepath.py gives this repo on its
+        branch, for the scope token 05-state-all.md passes for the whole
+        tree (`:whole-tree` since 68-REVIEW WR-03)."""
         branch = gitfixture.git(repo, "branch", "--show-current").stdout.strip()
         proc = subprocess.run(
             ["python3", "-I", os.path.join(PLUGIN_ROOT, "scripts", "statepath.py")],
             input=json.dumps({"mode": "all", "repo": os.path.basename(repo),
-                              "branch": branch, "narrow": ""}),
+                              "branch": branch, "narrow": ":whole-tree"}),
             capture_output=True, text=True, timeout=30, check=True)
         return json.loads(proc.stdout)["current_path"]
 
@@ -1562,11 +1566,14 @@ class TestRepro63(unittest.TestCase):
     def saved_all_review_run(self, label):
         """Like saved_review_run on `--all`; the state literal is whatever
         the setter printed after `STATE_FILE=` (empty when it printed none,
-        which is what the model would then have to paste)."""
+        which is what the model would then have to paste). The setter takes
+        the printed narrow literal; a whole-tree review has none, so the
+        prose's empty literal is pasted for `"<narrow>"`."""
         work = os.path.join(self.tmp, label)
         os.makedirs(work)
         run = ShellRun(work, self.build_saved_all_review)
-        setter = fence_holding(ALL_STATE_REL, self.ALL_SETTER_NEEDLE)
+        setter = substitute(fence_holding(ALL_STATE_REL, self.ALL_SETTER_NEEDLE),
+                            [('"<narrow>"', '""')])
         first = run.fresh([setter])
         lines = [l[len("STATE_FILE="):] for l in first[0][1].splitlines()
                  if l.startswith("STATE_FILE=")]
@@ -1617,10 +1624,12 @@ class TestRepro63(unittest.TestCase):
                          tree_files(run.control_repo))
 
     # -- 06-config.md ------------------------------------------------------ #
-    # The owner's invocation, substituted for "$ARGUMENTS", and a repo config
-    # that disables one agent. The invoke block prints nothing, so the same
-    # one observation line is appended to it in both runs.
-    CONFIG_ARGS = '"--min-confidence 45 --codex off"'
+    # The owner's invocation and a repo config that disables one agent. The
+    # typed text fills the fence's one `<typed arguments>` line (the body of
+    # its quoted here-document), never a quoted shell word. The same one
+    # observation line is appended to the block in both runs.
+    CONFIG_TYPED = "\n--min-confidence 45 --codex off\n"
+    TYPED_LINE = "\n<typed arguments>\n"
     CONFIG_PROBE = "printf 'CONFIG_JSON=%s\\n' \"$CONFIG_JSON\""
 
     @staticmethod
@@ -1637,9 +1646,9 @@ class TestRepro63(unittest.TestCase):
         setter = fence_holding(CONFIG_REL, needle)
         reader = fence_holding(CONFIG_REL, "CONFIG_JSON=$(REPO_ROOT=")
         fences = [setter] if setter == reader else [setter, reader]
-        fences = [b.replace('"$ARGUMENTS"', self.CONFIG_ARGS) for b in fences]
-        self.assertTrue(any(self.CONFIG_ARGS in b for b in fences)
-                        or needle.startswith("CONFIG_REPO_ROOT"))
+        fences = [b.replace(self.TYPED_LINE, self.CONFIG_TYPED) for b in fences]
+        self.assertTrue(any(self.TYPED_LINE in b for b in [setter, reader]))
+        self.assertFalse(any(self.TYPED_LINE in b for b in fences))
         fences[-1] += "\n" + self.CONFIG_PROBE
         fresh, control, outcome, _, _ = self.run_pair(
             label, self.build_config, fences)

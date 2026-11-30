@@ -121,12 +121,33 @@ def sandbox_regex(text):
     return re.compile(pattern)
 
 
+TYPED_ARGS_LINE = "<typed arguments>"
+
+
+def with_typed_arguments(block, arguments):
+    """The block with its one `<typed arguments>` line replaced by the typed
+    text, as the prose tells the model to fill it."""
+    lines = block.split("\n")
+    hits = [i for i, ln in enumerate(lines) if ln == TYPED_ARGS_LINE]
+    if len(hits) != 1:
+        raise AssertionError("want one %r line in the fence, found %d"
+                             % (TYPED_ARGS_LINE, len(hits)))
+    lines[hits[0]] = arguments
+    return "\n".join(lines)
+
+
+def env_without_arguments():
+    """os.environ with no ARGUMENTS key: the fence reads its own here-document."""
+    return {k: v for k, v in os.environ.items() if k != "ARGUMENTS"}
+
+
 def scope_args(block, arguments, shell="/bin/bash"):
+    block = with_typed_arguments(block, arguments)
     flags = ["-f"] if shell.endswith("zsh") else []
     proc = subprocess.run(
         [shell, *flags, "-c",
          "{\n" + block + '\n} >/dev/null\nprintf "%s" "$SCOPE_ARGS"\n'],
-        env=dict(os.environ, ARGUMENTS=arguments),
+        env=env_without_arguments(),
         capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     return proc.stdout
@@ -135,10 +156,11 @@ def scope_args(block, arguments, shell="/bin/bash"):
 def finalize_mode(block, arguments, shell="/bin/bash"):
     """Run the normalizer fence and return the value of its one
     `FINALIZE_MODE=<0|1>` output line (which must equal $FINALIZE_MODE)."""
+    block = with_typed_arguments(block, arguments)
     flags = ["-f"] if shell.endswith("zsh") else []
     proc = subprocess.run(
         [shell, *flags, "-c", block + '\nprintf "VAR=%s\\n" "$FINALIZE_MODE"\n'],
-        env=dict(os.environ, ARGUMENTS=arguments),
+        env=env_without_arguments(),
         capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     lines = proc.stdout.splitlines()
@@ -268,6 +290,22 @@ class TestMutants(_Base):
         self.assertNotEqual(mutant, self.block)
         self.assertEqual(finalize_mode(self.block, "foo--finalize"), "0")
         self.assertEqual(finalize_mode(mutant, "foo--finalize"), "1")
+
+
+class TestTypedArgumentsSource(_Base):
+    def test_environment_arguments_no_longer_reach_the_fence(self):
+        """The fence reads only its here-document: an ARGUMENTS variable in
+        the environment with an empty typed line decides nothing."""
+        block = with_typed_arguments(self.block, "")
+        for shell in SHELLS:
+            with self.subTest(shell=shell):
+                flags = ["-f"] if shell.endswith("zsh") else []
+                proc = subprocess.run(
+                    [shell, *flags, "-c", block],
+                    env=dict(os.environ, ARGUMENTS="--finalize"),
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn("FINALIZE_MODE=0", proc.stdout.splitlines())
 
 
 class TestBoundary(unittest.TestCase):
@@ -443,11 +481,12 @@ def carrier_flag(block, arguments, shell="/bin/bash"):
     """Run the normalizer fence and return the value of its one
     `CLOSE_OUT_AFTER_RERUN=<0|1>` output line (which must equal
     $CLOSE_OUT_AFTER_RERUN)."""
+    block = with_typed_arguments(block, arguments)
     flags = ["-f"] if shell.endswith("zsh") else []
     proc = subprocess.run(
         [shell, *flags, "-c",
          block + '\nprintf "VAR=%s\\n" "$CLOSE_OUT_AFTER_RERUN"\n'],
-        env=dict(os.environ, ARGUMENTS=arguments),
+        env=env_without_arguments(),
         capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     lines = proc.stdout.splitlines()

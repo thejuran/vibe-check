@@ -11,13 +11,13 @@ In order:
 
 0. **`on` marker.** If `$CONFIG_CODEX == on`, set `CODEX_ON=1`. That marker is the ONLY `on`-specific behavior: Phase 3 reads it to render a skip outcome line in the PROMINENT style. `on` takes the SAME decision as `auto` (run iff available AND representable) — it NEVER forces a launch onto a skip the gate decides (D-09/Pitfall 3). `auto` (the default) is unchanged.
 
-1. **Gather the facts and ask the gate (one Bash call).** The rule the gate implements: run Codex ONLY when its representable review range provably EQUALS the Phase-0-resolved diff for the active mode, else skip and run native-only. A wrong skip costs a second opinion; a wrong run silently misses defects Codex never saw, because the Phase-3 `in_diff` clip can drop extra findings but cannot recover unreviewed ones. `codex_gate.py` fails closed on anything it cannot decide — an unknown mode, a missing fact, or a fact that is not a JSON boolean — so every fact below is exactly `true` or `false`. Substitute the values Phase 0 resolved and the `$VC_ROOT` the bootstrap printed:
+1. **Gather the facts and ask the gate (one Bash call).** The rule the gate implements: run Codex ONLY when its representable review range provably EQUALS the Phase-0-resolved diff for the active mode, else skip and run native-only. A wrong skip costs a second opinion; a wrong run silently misses defects Codex never saw, because the Phase-3 `in_diff` clip can drop extra findings but cannot recover unreviewed ones. `codex_gate.py` fails closed on anything it cannot decide — an unknown mode, a missing fact, or a fact that is not a JSON boolean — so every fact below is exactly `true` or `false`. Substitute the values Phase 0 resolved and the `$VC_ROOT` the bootstrap printed. `RANGE_A` and `RANGE_B` are the text before and after the `..` or `...` of the literal printed after `RANGE=` by 00-scope.md, and are never taken from the typed arguments. In the PR lines, `"<pr-ref>"` is the literal printed after `PR_REF=` by 00-scope.md, never the typed arguments:
    ```bash
    # Mode, from Phase 0's resolution: all (--all) | default (no args) | gsd-empty-range | gsd-range | pr | range.
    CODEX_MODE="<mode>"
    PHASE_START="<gsd-range only: the phase's start ref>"
-   RANGE_A="<range only: A of A..B>"; RANGE_B="<range only: B of A..B>"
-   PR_HEAD_SHA="<pr only: headRefOid from gh pr view <ref> --json headRefOid,baseRefName,baseRefOid>"
+   RANGE_A="<range only: the text before the .. or ... of the RANGE= literal>"; RANGE_B="<range only: the text after it>"
+   PR_HEAD_SHA="<pr only: headRefOid from gh pr view "<pr-ref>" --json headRefOid,baseRefName,baseRefOid>"
    PR_BASE_REF="<pr only: the local ref for baseRefName>"; PR_DIFF_BASE="<pr only: baseRefOid>"
 
    # Companion path: newest versioned cache dir (.../codex/<version>), sort -V, marketplace fallback.

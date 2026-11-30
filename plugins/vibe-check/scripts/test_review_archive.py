@@ -799,6 +799,74 @@ class TestCLI(TmpCase):
                 self.assertEqual(proc.stdout, b"")
 
 
+class TestSuperseded(TmpCase):
+    """A state set aside because it belongs to a different review is kept
+    under `<state>.superseded-<date>[-N]`, no-clobber, and that name never
+    marks the key closed (only a close-out's `.archived-` name does)."""
+
+    def setUp(self):
+        super().setUp()
+        self.state = os.path.join(self.dir, "state")
+        self.cur_dir = os.path.join(self.state, "format-53")
+        os.makedirs(self.cur_dir)
+        self.legacy = os.path.join(self.state, "54-x.json")
+        self.current = os.path.join(self.cur_dir, "54-x.json")
+
+    def test_supersede_two_same_day_both_preserved(self):
+        base = getattr(review_archive, "superseded_base", None)
+        self.assertIsNotNone(base, "review_archive.superseded_base is missing")
+        name = base(self.current, DATE)
+        self.assertEqual(name, "54-x.json.superseded-" + DATE)
+        _write(self.current, '{"pass": 1}')
+        p1 = review_archive.archive(self.current, self.cur_dir, name, "")
+        _write(self.current, '{"pass": 2}')
+        p2 = review_archive.archive(self.current, self.cur_dir, name, "")
+        self.assertEqual(os.path.basename(p1), "54-x.json.superseded-" + DATE)
+        self.assertEqual(os.path.basename(p2),
+                         "54-x.json.superseded-%s-2" % DATE)
+        self.assertEqual(_read(p1), '{"pass": 1}')
+        self.assertEqual(_read(p2), '{"pass": 2}')
+        self.assertFalse(os.path.exists(self.current))
+
+    def test_supersede_base_uses_the_basename_only(self):
+        base = getattr(review_archive, "superseded_base", None)
+        self.assertIsNotNone(base, "review_archive.superseded_base is missing")
+        self.assertEqual(base("a/b/c.json", DATE), "c.json.superseded-" + DATE)
+
+    def test_supersede_has_no_cli_arm(self):
+        _write(self.current, "keep")
+        proc = subprocess.run(
+            [sys.executable, REVIEW_ARCHIVE_PY, "supersede", "--state-file",
+             self.current], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=30)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn(b"invalid choice", proc.stderr)
+        self.assertEqual(proc.stdout, b"")
+        self.assertEqual(_read(self.current), "keep")
+        self.assertEqual(os.listdir(self.cur_dir), ["54-x.json"])
+
+    def test_supersede_does_not_close_the_key(self):
+        base = getattr(review_archive, "superseded_base", None)
+        self.assertIsNotNone(base, "review_archive.superseded_base is missing")
+        _write(os.path.join(self.cur_dir, base(self.current, DATE)), "set aside")
+        self.assertFalse(review_archive._closed_under_current(self.current))
+        _write(self.legacy, '{"passes": []}\n')
+        msg = review_archive.migrate(self.legacy, self.current)
+        self.assertEqual(_read(self.current), '{"passes": []}\n')
+        self.assertIn("migrated forward", msg)
+
+    def test_supersede_control_archived_closes_the_key(self):
+        _write(self.current + ".archived-" + DATE, "closed")
+        self.assertTrue(review_archive._closed_under_current(self.current))
+
+    def test_superseded_infix_is_not_the_archived_prefix(self):
+        infix = getattr(review_archive, "SUPERSEDED_INFIX", None)
+        self.assertEqual(infix, ".superseded-")
+        self.assertFalse(infix.startswith(".archived-"))
+        self.assertFalse(".archived-".startswith(infix))
+        self.assertNotEqual(infix, review_archive.MIGRATED_SUFFIX)
+
+
 class TestImportSet(unittest.TestCase):
     ALLOWED = {"argparse", "datetime", "os", "sys"}
     FORBIDDEN = {"subprocess", "shutil", "json", "pathlib", "glob"}
