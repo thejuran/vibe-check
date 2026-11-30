@@ -45,9 +45,11 @@ not safe to start (it lacks `-E` or `-s`, carries `-I`/`-P`, or has a
 relative or unrecognised operand).
 """
 
+import codecs
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -607,6 +609,22 @@ class InterpreterFacts(unittest.TestCase):
         self.assertIn(missing, proc.stderr)
         self.assertEqual(planted.seen(), [])
 
+    def test_control_env_encoding_override_is_ignored_under_the_flags(self):
+        # The one environment difference the flags bring besides the startup
+        # code: `-E` drops a user-set PYTHONIOENCODING (and PYTHONUTF8).
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+               "PYTHONIOENCODING": "latin-1"}
+        probe = "import sys; print(sys.stdout.encoding)"
+        plain = subprocess.run(["python3", "-c", probe], env=env,
+                               capture_output=True, text=True,
+                               timeout=CALL_TIMEOUT)
+        flagged = subprocess.run(["python3", "-E", "-s", "-c", probe],
+                                 env=env, capture_output=True, text=True,
+                                 timeout=CALL_TIMEOUT)
+        latin = codecs.lookup("latin-1").name
+        self.assertEqual(codecs.lookup(plain.stdout.strip()).name, latin)
+        self.assertNotEqual(codecs.lookup(flagged.stdout.strip()).name, latin)
+
 
 # --------------------------------------------------------------------------- #
 # The invocation inventory.
@@ -1016,6 +1034,686 @@ class Inventory(unittest.TestCase):
             with self.subTest(mutant=name):
                 self.assertEqual(len(flag_problems([hook_python_call(text)])),
                                  1)
+
+
+# --------------------------------------------------------------------------- #
+# Startup flags on every instruction-file call (HELP-01) and the same-call
+# refusal of a `$VC_ROOT` call whose root is empty or stale (HELP-02 Tier A).
+# --------------------------------------------------------------------------- #
+
+FLAGS = ("-E", "-s")
+
+# A bound-variable operand -> the script the TRUST-01 resolver binds it to.
+VARIABLE_SCRIPTS = {"$GUARD_PY": "guard.py", "$CONFIG_PY": "config.py",
+                    "$SCORE_PY": "score.py"}
+
+
+def instruction_calls():
+    """Every inventoried call outside the hook file."""
+    return [c for c in all_calls() if c.rel != HOOK_REL]
+
+
+def tier_a_calls():
+    """The inventoried instruction-file calls whose operand is a composed
+    `$VC_ROOT/scripts/<x>.py` path, fence and prose alike, in inventory
+    order. The TierA table takes its rows from here and nowhere else."""
+    return [c for c in instruction_calls()
+            if c.operand.startswith("$VC_ROOT/")]
+
+
+def call_source(call):
+    """The text of `call` in its instruction file, from the interpreter word
+    through the operand word, exactly as written."""
+    text = tccv.read_rel(call.rel)
+    found = []
+    for m, options, operand in _scan(text):
+        line = text.count("\n", 0, m.start()) + 1
+        if line != call.line or operand != call.operand:
+            continue
+        words = _words(text, m.end())
+        for word, end in words:
+            if word.startswith("-"):
+                if word in VALUE_OPTIONS:
+                    next(words, None)
+                continue
+            found.append(text[m.start():end])
+            break
+    if len(found) != 1:
+        raise AssertionError("%s:%d: %d calls of %s (want 1)"
+                             % (call.rel, call.line, len(found), call.operand))
+    return found[0]
+
+
+def script_of(call):
+    """The scripts/ basename a call runs: the `$VC_ROOT` script, or the one
+    a bound variable names."""
+    if call.operand in VARIABLE_SCRIPTS:
+        return VARIABLE_SCRIPTS[call.operand]
+    return target_name(call)
+
+
+def one_call_per_script():
+    """{script: the first instruction-file call that runs it}."""
+    picked = {}
+    for call in instruction_calls():
+        picked.setdefault(script_of(call), call)
+    return picked
+
+
+def run_argv(argv, planted):
+    proc = subprocess.run(argv, cwd=planted.repo, env=planted.env(),
+                          stdin=subprocess.DEVNULL, capture_output=True,
+                          timeout=CALL_TIMEOUT)
+    return (proc.returncode, proc.stdout.decode("utf-8", "replace"),
+            proc.stderr.decode("utf-8", "replace"))
+
+
+def live_script(name):
+    return os.path.join(tccv.PLUGIN_ROOT, "scripts", name)
+
+
+class EveryCallCarriesFlags(unittest.TestCase):
+    """The tree-wide lock: no instruction-file call starts Python without
+    ` -E -s` (the hook is checked by its own lock in test_gitguard)."""
+
+    def test_every_instruction_call_carries_the_flags(self):
+        calls = instruction_calls()
+        self.assertEqual(len(calls), sum(EXPECTED_COUNTS.values()) - 1)
+        self.assertEqual(flag_problems(calls), [])
+        for call in calls:
+            with self.subTest(rel=call.rel, line=call.line,
+                              operand=call.operand):
+                self.assertEqual(call.options, FLAGS)
+                self.assertIn("python3 -E -s ", call_source(call))
+
+
+class TierA(unittest.TestCase):
+    """A `$VC_ROOT` call with an empty or stale root refuses in the same
+    call: exit 2, one stderr line (Python's own), nothing on stdout, and no
+    code from the reviewed repository runs."""
+
+    def test_selector_is_the_table(self):
+        rows = tier_a_calls()
+        self.assertEqual(len(rows), EXPECTED_TARGETS["VC_ROOT"])
+        for call in rows:
+            self.assertTrue(call.operand.startswith("$VC_ROOT/scripts/"),
+                            call)
+        kinds = Counter(c.kind for c in rows)
+        self.assertGreater(kinds["prose"], 0)
+        self.assertGreater(kinds["fence"], 0)
+        # Mutant: a selector that keeps only the fence calls is caught by
+        # the count above.
+        fence_only = [c for c in rows if c.kind == "fence"]
+        self.assertNotEqual(len(fence_only), EXPECTED_TARGETS["VC_ROOT"])
+
+    def _refuses(self, root_value):
+        planted = PlantedRepo(self)
+        for call in tier_a_calls():
+            source = call_source(call)
+            for shell in SHELLS:
+                with self.subTest(rel=call.rel, line=call.line,
+                                  script=target_name(call), shell=shell):
+                    planted.reset()
+                    rc, out, err = run_in(shell, source, planted.repo,
+                                          planted.env({"VC_ROOT":
+                                                       root_value}))
+                    self.assertEqual(planted.seen(), [], err)
+                    self.assertEqual(rc, 2, err)
+                    self.assertEqual(out, "")
+                    lines = [l for l in err.splitlines() if l.strip()]
+                    self.assertEqual(len(lines), 1, err)
+                    self.assertIn(OLD_HOOK_MISSING, lines[0])
+                    self.assertIn("/scripts/%s" % target_name(call), lines[0])
+
+    def test_empty_root_refuses_in_the_same_call(self):
+        self._refuses("")
+
+    def test_stale_root_refuses_in_the_same_call(self):
+        stale = os.path.join(tsbp._temp_dir(self, "helper-stale-"), "gone")
+        self._refuses(stale)
+
+
+class Planted(unittest.TestCase):
+    """Every script with a call site starts under its site's flags with no
+    planted startup code and no import error."""
+
+    def test_no_marker_through_any_script_with_a_call_site(self):
+        planted = PlantedRepo(self)
+        picked = one_call_per_script()
+        expected = ({target_name(c) for c in tier_a_calls()}
+                    | set(VARIABLE_SCRIPTS.values()))
+        self.assertEqual(set(picked), expected)
+        for name, call in sorted(picked.items()):
+            with self.subTest(script=name, rel=call.rel, line=call.line):
+                planted.reset()
+                argv = ([call.interpreter] + list(call.options)
+                        + [live_script(name)])
+                rc, out, err = run_argv(argv, planted)
+                self.assertEqual(planted.seen(), [], err)
+                self.assertNotIn("ModuleNotFoundError", err)
+                self.assertNotIn("ImportError", err)
+
+
+def git_fixture(base):
+    """A fresh repo at `<base>/w/repo` with two fixed-date commits (src/a.py
+    `a` then `a b`) and `.turingmind/state/s.json` = `{}`; the same bytes and
+    commit ids on every call -> repo path."""
+    work = os.path.join(base, "w")
+    shutil.rmtree(work, ignore_errors=True)
+    repo = os.path.join(work, "repo")
+    os.makedirs(os.path.join(repo, "src"))
+    env = dict(tsbp.clean_env(), GIT_AUTHOR_DATE="2026-01-01T00:00:00Z",
+               GIT_COMMITTER_DATE="2026-01-01T00:00:00Z")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t",
+                        "-c", "commit.gpgsign=false"] + list(args),
+                       cwd=repo, env=env, check=True, capture_output=True,
+                       timeout=CALL_TIMEOUT)
+
+    git("init", "-q", "-b", "main")
+    for body, message in (("a\n", "one"), ("a\nb\n", "two")):
+        with open(os.path.join(repo, "src", "a.py"), "w",
+                  encoding="utf-8") as fh:
+            fh.write(body)
+        git("add", "-A")
+        git("commit", "-qm", message)
+    os.makedirs(os.path.join(repo, ".turingmind", "state"))
+    with open(os.path.join(repo, ".turingmind", "state", "s.json"), "w",
+              encoding="utf-8") as fh:
+        fh.write("{}\n")
+    return os.path.realpath(repo)
+
+
+class Sibling(unittest.TestCase):
+    """The two scripts that import a sibling through `sys.path[0]`
+    (worktree_snap.py, codex_translate.py) and the statepath fence still
+    work through their real fences."""
+
+    def _env(self, base):
+        home = os.path.join(base, "home")
+        tmp = os.path.join(base, "tmp")
+        for path in (home, tmp):
+            os.makedirs(path, exist_ok=True)
+        return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "HOME": home, "TMPDIR": tmp, "VC_ROOT": tccv.PLUGIN_ROOT,
+                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def _live_fence(self, rel, keep, drop=()):
+        bodies = [b for _, b in tccv.bash_fences(tccv.read_rel(rel))
+                  if keep in b and not any(d in b for d in drop)]
+        self.assertEqual(len(bodies), 1, (rel, keep))
+        return bodies[0]
+
+    def test_real_fences_still_work(self):
+        base = tsbp._temp_dir(self, "helper-sibling-")
+        repo = git_fixture(base)
+        env = self._env(base)
+        snap = self._live_fence("phases/review/00-scope.md",
+                                'worktree_snap.py" take --root "$GREPO"',
+                                ("--pr-head", "--range"))
+        state = tccv.substitute(
+            self._live_fence("phases/review/05-state-all.md",
+                             'scripts/statepath.py"'),
+            [("<narrow>", "")])
+        codex_dir = os.path.join(base, "codex")
+        os.makedirs(codex_dir)
+        with open(os.path.join(codex_dir, "payload.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump(CODEX_PAYLOAD, fh)
+        codex = tccv.substitute(
+            self._live_fence("phases/deep-review/30-codex-collect.md",
+                             'scripts/codex_translate.py"'),
+            [("<printed in Phase 2c step 3>", codex_dir),
+             ("<the Phase-0 range arguments>", "HEAD~1 HEAD")])
+        for shell in SHELLS:
+            with self.subTest(fence="worktree_snap take", shell=shell):
+                rc, out, err = run_in(shell, snap, repo, env)
+                self.assertEqual(rc, 0, err)
+                self.assertRegex(out, r"(?m)^REVIEWED_SNAPSHOT=[0-9a-f]{32}$")
+                self.assertNotIn("ModuleNotFoundError", err)
+            with self.subTest(fence="statepath", shell=shell):
+                rc, out, err = run_in(shell, state, repo, env)
+                self.assertEqual(rc, 0, err)
+                self.assertRegex(out, r"(?m)^STATE_FILE=\.turingmind/state/"
+                                      r"format-53/by-mode/all/[0-9a-f]{12}"
+                                      r"\.json$")
+            with self.subTest(fence="codex_translate", shell=shell):
+                rc, out, err = run_in(shell, codex, repo, env)
+                self.assertEqual(rc, 0, err)
+                self.assertNotIn("ModuleNotFoundError", err)
+                self.assertIn('"agent": "codex-adversarial"', out)
+                self.assertNotIn("__CODEX_UNTRANSLATABLE__", out)
+
+
+# The two scripts that need their own folder as sys.path[0].
+SIBLING_IMPORTERS = ("worktree_snap.py", "codex_translate.py")
+
+
+def _without(options, *letters):
+    return [o for o in options if o not in ["-" + l for l in letters]]
+
+
+class FlagMutants(unittest.TestCase):
+    """Each flag earns its place, and `-I` is not a substitute."""
+
+    def _each_call(self, change, check):
+        planted = PlantedRepo(self)
+        for name, call in sorted(one_call_per_script().items()):
+            with self.subTest(script=name, rel=call.rel, line=call.line):
+                planted.reset()
+                argv = ([call.interpreter] + change(list(call.options))
+                        + [live_script(name)])
+                check(name, run_argv(argv, planted), planted)
+
+    def test_mutant_without_dash_capital_e(self):
+        def check(name, result, planted):
+            self.assertIn(SITECUSTOMIZE_RAN, planted.seen())
+        self._each_call(lambda o: _without(o, "E"), check)
+
+    def test_mutant_without_dash_s(self):
+        def check(name, result, planted):
+            self.assertIn(USERCUSTOMIZE_SITE_RAN, planted.seen())
+        self._each_call(lambda o: _without(o, "s"), check)
+
+    def test_mutant_dash_capital_i(self):
+        # Isolated mode leaves the script's folder out of sys.path on every
+        # Python 3 version (observed on 3.9.6 and 3.14), so the two scripts
+        # that import a sibling through sys.path[0] fail to start.
+        picked = one_call_per_script()
+        planted = PlantedRepo(self)
+        for name in SIBLING_IMPORTERS:
+            call = picked[name]
+            with self.subTest(script=name):
+                argv = ([call.interpreter, "-I"]
+                        + _without(call.options, "E", "s")
+                        + [live_script(name)])
+                rc, out, err = run_argv(argv, planted)
+                self.assertIn("ModuleNotFoundError", err)
+                self.assertNotEqual(rc, 0)
+
+    def test_static_mutants_trip_the_lock(self):
+        rel = "phases/review/50-fix-loop.md"
+        text = tccv.read_rel(rel).replace('python3 -E -s "$', 'python3 "$')
+        forced = text.replace('python3 "$', 'python3 -E -s "$')
+        self.assertGreater(len(helper_calls(forced, rel)), 10)
+        self.assertEqual(flag_problems(helper_calls(forced, rel)), [])
+        for name, replacement in (("dropped", 'python3 "$'),
+                                  ("isolated", 'python3 -I "$')):
+            with self.subTest(mutant=name):
+                mutant = forced.replace('python3 -E -s "$', replacement, 1)
+                self.assertEqual(len(flag_problems(helper_calls(mutant,
+                                                                rel))), 1)
+
+
+# --------------------------------------------------------------------------- #
+# Clean-environment differential against the literal 2.15.0 fences.
+# --------------------------------------------------------------------------- #
+
+# The two frozen commits a sampled helper must be the same blob at: the
+# 2.15.0 release and the base this phase was researched on. Never the
+# working tree, which other plans of the same phase edit.
+FROZEN_BASE = "7a7bb828"
+FROZEN_COMMITS = (V215_COMMIT, FROZEN_BASE)
+
+CODEX_PAYLOAD = {"result": {"verdict": "x", "summary": "s", "findings": [
+    {"file": "src/a.py", "line_start": 1, "line_end": 1, "title": "t",
+     "body": "b", "recommendation": "r", "severity": "high",
+     "confidence": 0.9}]}}
+
+# Placeholder fills for the sampled fences (the same on both sides).
+DIFF_FILL = (("<A>", "1"),
+             ("<subset path>", "src/a.py"),
+             ("<range source>", "git diff --no-color HEAD~1 HEAD"),
+             ("<the Phase-0 range arguments>", "HEAD~1 HEAD"))
+CODEX_DIR_TOKEN = "<printed in Phase 2c step 3>"
+# Shell arrays the coverage-gate fence reads (an environment cannot carry
+# an array); prepended to every sampled fence on both sides.
+DIFF_PREFIX = "TS_FOUND=(src/a.py); TS_INJECTED=()\n"
+DIFF_JSON_INPUTS = {
+    "CHUNK_INPUT_JSON": '{"files": [{"path": "src/a.py", "lines": 10, '
+                        '"bytes": 100, "churn": 1}], "mode": "review"}',
+    "CHUNK_COUNTS_INPUT_JSON": '{"files": [{"path": "src/a.py", "lines": 10, '
+                               '"bytes": 100, "churn": 1}], '
+                               '"mode": "review", "compliance": false}',
+    "COVERAGE_INPUT_JSON": '{"total": 3, "reviewed": 2, "skip_reasons": '
+                           '{"triage-skipped": 1}, "non_regular_skipped": 0}',
+    "DEDUP_INPUT_JSON": '{"findings": [{"id": "f1", "category": "bug", '
+                        '"title": "x", "file": "src/a.py", "line": 1, '
+                        '"orchestrator_score": 90}]}',
+}
+DIFF_FILE_VARS = ("ROWSFILE", "ANSWERFILE", "SUGGESTFILE", "REFSFILE",
+                  "RESOLVEFILE", "PRIORROWSFILE", "BLOBFILE", "DECFILE")
+
+# A `mktemp "${TMPDIR:-/tmp}/vc.XXXXXX"` name: random on each run, so the
+# comparison reads it as one token (as it does each side's plugin root).
+_MKTEMP_NAME = re.compile(r"/vc\.[A-Za-z0-9]{6}(?![A-Za-z0-9])")
+
+DiffRow = namedtuple("DiffRow", "rel script index rc success")
+
+# The pinned sample: (file, first script of the fence, n-th sampled fence of
+# that file and script, exit code on this fixture, success-only literal or
+# None for a fence sampled on its refusal arm).
+DIFF_ROWS = [DiffRow(*r) for r in (
+    ("agents/fix.md", "fixstage.py", 0, 0, None),
+    ("agents/fix.md", "fixstage.py", 1, 0, None),
+    ("agents/fix.md", "fixstage.py", 2, 0, None),
+    ("agents/fix.md", "fixcheck.py", 0, 0, None),
+    ("agents/fix.md", "fixstage.py", 3, 0, None),
+    ("agents/fix.md", "fixstage.py", 4, 0, None),
+    ("phases/deep-review/01d-coverage.md", "coverage_gate.py", 0, 0,
+     '"dispatch": '),
+    ("phases/deep-review/30-codex-collect.md", "codex_translate.py", 0, 0,
+     '"agent": "codex-adversarial"'),
+    ("phases/review/02-chunk-plan.md", "chunks.py", 0, 0,
+     '"chunk_total": 1'),
+    ("phases/review/03-estimate-gate.md", "chunks.py", 0, 0,
+     '"chunk_total": 1'),
+    ("phases/review/05-state.md", "gitsnap.py", 0, 0,
+     "git-safety snapshot taken"),
+    ("phases/review/10-triage.md", "gitsnap.py", 0, 0,
+     "git-safety snapshot taken"),
+    ("phases/review/30-collect-score.md", "gitsnap.py", 0, 0, None),
+    ("phases/review/30-collect-score.md", "diff_ranges.py", 0, 0,
+     '{"src/a.py": [[2, 2]]}'),
+    ("phases/review/40-render-all.md", "coverage.py", 0, 0,
+     '"identity_ok": true'),
+    ("phases/review/40-render-all.md", "dedup.py", 0, 0,
+     '"occurrence_count": 1'),
+    ("phases/review/50-fix-loop.md", "batch_card.py", 0, 1, None),
+    ("phases/review/50-fix-loop.md", "batch_card.py", 1, 1, None),
+    ("phases/review/50-fix-loop.md", "batch_card.py", 2, 0, None),
+    ("phases/review/50-fix-loop.md", "batch_card.py", 3, 0, None),
+    ("phases/review/50-fix-loop.md", "batch_card.py", 4, 0, None),
+    ("phases/review/50-fix-loop.md", "batch_card.py", 5, 0, None),
+    ("phases/review/50-fix-loop.md", "batch_card.py", 6, 0, None),
+    ("phases/review/50-fix-loop.md", "fixstage.py", 0, 0,
+     "fix preflight passed"),
+    ("phases/review/50-fix-loop.md", "batch_card.py", 7, 0, None),
+    ("phases/review/50-fix-loop.md", "fixstage.py", 1, 0,
+     "fix preflight passed"),
+    ("phases/review/50-fix-loop.md", "fixstage.py", 2, 0, None),
+    ("phases/review/50-fix-loop.md", "fixstage.py", 3, 0, None),
+    ("phases/review/50-fix-loop.md", "fixstage.py", 4, 0, None),
+    ("phases/review/50-fix-loop.md", "fixcheck.py", 0, 0, None),
+    ("phases/review/50-fix-loop.md", "fixstage.py", 5, 0, None),
+    ("phases/review/50-fix-loop.md", "fixstage.py", 6, 0, None),
+    ("phases/shared/90-finalize.md", "batch_card.py", 0, 1, None),
+    ("phases/shared/90-finalize.md", "batch_card.py", 1, 0, None),
+    ("phases/shared/90-finalize.md", "batch_card.py", 2, 0, None),
+    ("phases/shared/90-finalize.md", "batch_card.py", 3, 0, None),
+    ("phases/shared/90-finalize.md", "batch_card.py", 4, 0, None),
+)]
+
+LISTED_DIFFERENCES = ("planted-pythonpath-sitecustomize",
+                      "fake-home-user-site",
+                      "empty-root-sitecustomize-before-refusal")
+
+DiffFence = namedtuple("DiffFence", "rel script index live old")
+
+
+def frozen_blob(commit, rel):
+    """The blob id of the plugin file `rel` at `commit`."""
+    return _git_text("rev-parse", "%s:%s%s"
+                     % (commit, V215_PREFIX, rel)).strip()
+
+
+def frozen_same_helper(script, commits=FROZEN_COMMITS, blob=frozen_blob):
+    """True when `scripts/<script>` is one blob at every frozen commit."""
+    return len({blob(c, "scripts/" + script) for c in commits}) == 1
+
+
+def differential_selection(same_helper=frozen_same_helper):
+    """[DiffFence] for every live Bash fence holding an inventoried
+    `$VC_ROOT` call that names no bound variable, whose text without
+    ` -E -s` is a fence of the same file at d5acc19, and whose every helper
+    passes `same_helper`; in inventory order."""
+    old_bodies = {}
+    seen, picked, counter = set(), [], Counter()
+    for call in tier_a_calls():
+        if call.kind != "fence" or (call.rel, call.unit) in seen:
+            continue
+        seen.add((call.rel, call.unit))
+        if any(v in call.unit for v in BOUND_VARS):
+            continue
+        if call.rel not in old_bodies:
+            text = tsbp._git_show("%s:%s%s" % (V215_COMMIT, V215_PREFIX,
+                                               call.rel)).decode("utf-8")
+            old_bodies[call.rel] = [b for _, b in tccv.bash_fences(text)]
+        old = call.unit.replace(" -E -s", "")
+        if old not in old_bodies[call.rel]:
+            continue
+        names = [target_name(c) for c in tier_a_calls()
+                 if c.rel == call.rel and c.unit == call.unit]
+        if not all(same_helper(n) for n in names):
+            continue
+        script = names[0]
+        picked.append(DiffFence(call.rel, script,
+                                counter[(call.rel, script)], call.unit, old))
+        counter[(call.rel, script)] += 1
+    return picked
+
+
+def _diff_env(base, root):
+    env = {k: v for k, v in tsbp.clean_env().items()
+           if not k.startswith("PYTHON") and k != "VIBE_CHECK_PLUGIN_ROOT"}
+    files = os.path.join(base, "files")
+    env.update({"VC_ROOT": root, "CLAUDE_PLUGIN_ROOT": root,
+                "HOME": os.path.join(base, "home"),
+                "TMPDIR": os.path.join(base, "tmp"),
+                "STATE_FILE": ".turingmind/state/s.json",
+                "FINALIZE_MODE": "0"})
+    env.update(DIFF_JSON_INPUTS)
+    for name in DIFF_FILE_VARS:
+        env[name] = os.path.join(files, name.lower())
+    return env
+
+
+def _diff_fill(body, base, fill=DIFF_FILL):
+    for token, literal in fill:
+        body = body.replace(token, literal)
+    return body.replace(CODEX_DIR_TOKEN, os.path.join(base, "codex"))
+
+
+def run_diff_side(base, body, root, shell, extra_env=None):
+    """`body` run under `shell` in a fresh copy of the fixed fixture at the
+    same paths, with plugin root `root` -> (rc, out, err), each side's root
+    and each mktemp name replaced by one token."""
+    for sub in ("home", "tmp", "files", "codex"):
+        shutil.rmtree(os.path.join(base, sub), ignore_errors=True)
+        os.makedirs(os.path.join(base, sub))
+    with open(os.path.join(base, "codex", "payload.json"), "w",
+              encoding="utf-8") as fh:
+        json.dump(CODEX_PAYLOAD, fh)
+    repo = git_fixture(base)
+    env = _diff_env(base, root)
+    env.update(extra_env or {})
+    rc, out, err = run_in(shell, DIFF_PREFIX + body, repo, env)
+
+    def norm(s):
+        if root:
+            s = s.replace(root, "<ROOT>")
+        return _MKTEMP_NAME.sub("/vc.<TMP>", s)
+
+    return rc, norm(out), norm(err)
+
+
+def differential_problems(row, old_result, new_result):
+    """Named problems for one sampled fence: the two sides differ, the
+    candidate's exit code is not the pinned one, or the candidate does not
+    print the row's success literal."""
+    problems = []
+    for i, part in enumerate(("rc", "stdout", "stderr")):
+        if old_result[i] != new_result[i]:
+            problems.append("%s/%s#%d: %s differs from 2.15.0"
+                            % (row.rel, row.script, row.index, part))
+    if new_result[0] != row.rc:
+        problems.append("%s/%s#%d: exit %r, pinned %r"
+                        % (row.rel, row.script, row.index, new_result[0],
+                           row.rc))
+    if row.success is not None and row.success not in new_result[1]:
+        problems.append("%s/%s#%d: success literal %r missing"
+                        % (row.rel, row.script, row.index, row.success))
+    return problems
+
+
+def _row_for(fence):
+    for row in DIFF_ROWS:
+        if (row.rel, row.script, row.index) == (fence.rel, fence.script,
+                                                fence.index):
+            return row
+    raise AssertionError("no pinned row for %s/%s#%d"
+                         % (fence.rel, fence.script, fence.index))
+
+
+class CleanEnvDifferential(unittest.TestCase):
+    """In a clean environment the sampled `$VC_ROOT` fences print the same
+    output and exit code as the literal 2.15.0 fences; the only differences
+    are the listed ones. Fences that name `$GUARD_PY`, `$CONFIG_PY` or
+    `$SCORE_PY` are compared by 69-04's BoundVarDifferential."""
+
+    def setUp(self):
+        self.old_root = materialize_v215(self)
+
+    def test_selection_is_the_pinned_sample(self):
+        picked = differential_selection()
+        self.assertTrue(picked)
+        self.assertEqual([(f.rel, f.script, f.index) for f in picked],
+                         [(r.rel, r.script, r.index) for r in DIFF_ROWS])
+        self.assertGreaterEqual(len({f.script for f in picked}), 4)
+        for fence in picked:
+            for var in BOUND_VARS:
+                self.assertNotIn(var, fence.live)
+                self.assertNotIn(var, fence.old)
+
+    def test_selection_uses_frozen_commits_only(self):
+        asked = []
+
+        def logged_blob(commit, rel):
+            asked.append(commit)
+            return frozen_blob(commit, rel)
+
+        picked = differential_selection(
+            lambda s: frozen_same_helper(s, blob=logged_blob))
+        self.assertEqual(set(asked), set(FROZEN_COMMITS))
+        names_gitguard = [f for f in picked if "gitguard.py" in f.live]
+        self.assertGreaterEqual(len(names_gitguard), 3)
+
+        # Mutant: compare the working-tree hash of a scratch copy whose
+        # gitguard.py docstring changed -> the gitguard pairs drop out.
+        scratch = tsbp._temp_dir(self, "helper-frozen-")
+        for name in os.listdir(SCRIPTS_DIR):
+            if name.endswith(".py"):
+                shutil.copy(os.path.join(SCRIPTS_DIR, name), scratch)
+        path = os.path.join(scratch, "gitguard.py")
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().split("\n")
+        lines[1] = lines[1] + " (edited)"
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines))
+
+        def worktree_same(script):
+            now = subprocess.run(
+                ["git", "hash-object", "--no-filters",
+                 os.path.join(scratch, script)], cwd=SCRIPTS_DIR,
+                env=tsbp.clean_env(), capture_output=True, text=True,
+                timeout=CALL_TIMEOUT).stdout.strip()
+            return now == frozen_blob(V215_COMMIT, "scripts/" + script)
+
+        mutant = differential_selection(worktree_same)
+        self.assertEqual([f for f in mutant if "gitguard.py" in f.live], [])
+        self.assertNotEqual([(f.rel, f.script, f.index) for f in mutant],
+                            [(r.rel, r.script, r.index) for r in DIFF_ROWS])
+
+    def test_must_not_differ_from_2_15_0(self):
+        base = tsbp._temp_dir(self, "helper-diff-")
+        live_root = tccv.PLUGIN_ROOT
+        success = {r.script for r in DIFF_ROWS
+                   if r.rc == 0 and r.success is not None}
+        self.assertGreaterEqual(len(success), 4, success)
+        for fence in differential_selection():
+            row = _row_for(fence)
+            for shell in SHELLS:
+                with self.subTest(rel=fence.rel, script=fence.script,
+                                  index=fence.index, shell=shell):
+                    old = run_diff_side(base, _diff_fill(fence.old, base),
+                                        self.old_root, shell)
+                    new = run_diff_side(base, _diff_fill(fence.live, base),
+                                        live_root, shell)
+                    self.assertEqual(differential_problems(row, old, new), [])
+
+    def _diff_ranges_fence(self):
+        fences = [f for f in differential_selection()
+                  if f.script == "diff_ranges.py"]
+        self.assertEqual(len(fences), 1)
+        return fences[0], _row_for(fences[0])
+
+    def test_must_not_differ_catches_two_equal_failures(self):
+        base = tsbp._temp_dir(self, "helper-diff-")
+        fence, row = self._diff_ranges_fence()
+        self.assertEqual(row.rc, 0)
+        self.assertIsNotNone(row.success)
+        # The range-source placeholder left unfilled on BOTH sides.
+        broken = tuple(p for p in DIFF_FILL if p[0] != "<range source>")
+        old = run_diff_side(base, _diff_fill(fence.old, base, broken),
+                            self.old_root, BASH)
+        new = run_diff_side(base, _diff_fill(fence.live, base, broken),
+                            tccv.PLUGIN_ROOT, BASH)
+        self.assertEqual(old, new)
+        problems = differential_problems(row, old, new)
+        self.assertTrue(any("pinned" in p for p in problems), problems)
+        self.assertTrue(any("success literal" in p for p in problems),
+                        problems)
+        # Two-sided: the same row, filled, gives no problem.
+        old = run_diff_side(base, _diff_fill(fence.old, base),
+                            self.old_root, BASH)
+        new = run_diff_side(base, _diff_fill(fence.live, base),
+                            tccv.PLUGIN_ROOT, BASH)
+        self.assertEqual(differential_problems(row, old, new), [])
+
+    def _listed_case(self, case_id, planted, old_body, new_body):
+        """(old markers, old result, new markers, new result) for one
+        listed difference."""
+        extra = {"VC_ROOT": ""} if case_id == LISTED_DIFFERENCES[2] else {}
+        results = []
+        for body, root in ((old_body, self.old_root),
+                           (new_body, tccv.PLUGIN_ROOT)):
+            planted.reset()
+            env = planted.env(dict(DIFF_JSON_INPUTS, VC_ROOT=root))
+            if case_id == "fake-home-user-site":
+                env.pop("PYTHONPATH")
+            env.update(extra)
+            result = run_in(BASH, body, planted.repo, env)
+            results.append((planted.seen(), result))
+        return results
+
+    def test_listed_differences_and_no_others(self):
+        self.assertEqual(LISTED_DIFFERENCES,
+                         ("planted-pythonpath-sitecustomize",
+                          "fake-home-user-site",
+                          "empty-root-sitecustomize-before-refusal"))
+        fences = [f for f in differential_selection()
+                  if f.script == "chunks.py"]
+        self.assertTrue(fences)
+        fence = fences[0]
+        planted = PlantedRepo(self)
+        for case_id in LISTED_DIFFERENCES:
+            with self.subTest(case=case_id):
+                (old_seen, old), (new_seen, new) = self._listed_case(
+                    case_id, planted, fence.old, fence.live)
+                self.assertEqual(new_seen, [], new)
+                if case_id == "planted-pythonpath-sitecustomize":
+                    self.assertIn(SITECUSTOMIZE_RAN, old_seen)
+                    self.assertEqual(old[0], new[0])
+                    self.assertEqual(old[1], new[1])
+                elif case_id == "fake-home-user-site":
+                    self.assertEqual(old_seen, [USERCUSTOMIZE_SITE_RAN])
+                    self.assertEqual(old[0], new[0])
+                    self.assertEqual(old[1], new[1])
+                else:
+                    self.assertIn(SITECUSTOMIZE_RAN, old_seen)
+                    self.assertIn(OLD_HOOK_MISSING, old[2])
+                    self.assertIn(OLD_HOOK_MISSING, new[2])
 
 
 if __name__ == "__main__":
