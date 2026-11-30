@@ -3424,5 +3424,424 @@ class OwnerStamp(OwnerCase):
                     ["%s: owner-stop sentence not found" % label])
 
 
+# --------------------------------------------------------------------------- #
+# Recorded outcomes through resume and Close out: range identity, narrowed
+# `--all`, and saved progress from before owners were recorded. Every run
+# goes through the live fences (range check, narrow guard, key, migrate,
+# owner check, stamp) exactly as `Journey` plays them.
+# --------------------------------------------------------------------------- #
+RANGE_STEPS_HEAD = "**Steps 3-5 apply to default and GSD modes only.**"
+RANGE_STEPS_PHRASES = (
+    "PR and range modes never use the saved commit to choose what is "
+    "reviewed",
+    "skip steps 3, 4 and 5",
+    "with the route's fixed diff from Phase 0 on every pass")
+FEAT_MOVED_LINE = "feat moved after pass 1"
+MAIN_MOVED_FILE = "main-only.txt"
+OTHER_ENDPOINTS = ("main..HEAD", "feat..main", "main~1..feat")
+ALL_SCOPES = ("src/api", "src/web", "")
+MIGRATED_SUFFIX = ".migrated-format-53"
+ARCHIVED_SUFFIX = ".archived-2026-01-01"
+GSD_PROVEN_ID = "02-code-review"     # cannot be `repo-<branch>`
+GSD_UNPROVEN_ID = "repo-feat"        # folder `repo` on branch `feat` gives it
+
+
+def range_never_narrowed_problems(state_text):
+    """[] when 05-state.md has one paragraph starting with RANGE_STEPS_HEAD
+    and it holds every phrase of RANGE_STEPS_PHRASES (a resumed PR or range
+    review always reviews the route's fixed diff, never a narrowed one)."""
+    lines = [l for l in state_text.split("\n")
+             if l.strip().startswith(RANGE_STEPS_HEAD)]
+    if len(lines) != 1:
+        return ["want one paragraph starting %r, found %d"
+                % (RANGE_STEPS_HEAD, len(lines))]
+    return ["paragraph lacks %r" % p for p in RANGE_STEPS_PHRASES
+            if p not in lines[0]]
+
+
+def range_diff(j, literal):
+    """The live `git diff "<range>"` fence of 00-scope.md with the printed
+    RANGE= literal -> its stdout."""
+    fence = tccv.substitute(tccv.fence_holding(SCOPE_REL, NEW_RANGE_DIFF),
+                            [('"<range>"', '"%s"' % literal)])
+    rc, out, err = j.run(fence)
+    if rc != 0:
+        raise AssertionError("range diff fence failed: %s" % err)
+    return out
+
+
+def commit_file(repo, rel, text, message):
+    gitfixture.write(repo, rel, text)
+    gitfixture.git(repo, "add", "-A")
+    gitfixture.git(repo, "commit", "-qm", message)
+
+
+def read_file(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+
+
+class RangeIdentity(OwnerCase):
+    """A range's identity is its text as typed (D-06)."""
+
+    def test_range_identity_same_text_resumes_after_both_ends_moved(self):
+        repo = range_repo(self)
+        j = self.journey(repo)
+        value = j.range("main..feat")
+        self.assertEqual(value, "main..feat")
+        self.assert_target(j.review("range", "range", value), "new")
+        self.assert_owner(j, "range", "main..feat")
+        key, before = j.state_file, j.state_bytes()
+        self.assertNotIn(FEAT_MOVED_LINE, range_diff(j, value))
+        # Both ends move after pass 1.
+        commit_file(repo, MAIN_MOVED_FILE, "main\n", "main moved")
+        j.checkout("feat")
+        commit_file(repo, "a.txt", "a\nb\n%s\n" % FEAT_MOVED_LINE,
+                    "feat moved")
+        j.checkout("main")
+        again = j.range("main..feat")
+        self.assertEqual(again, value)
+        self.assertEqual(j.bind("range"), key)
+        j.migrate()
+        self.assert_target(j.check("range", again, "0"), "match")
+        self.assertEqual(j.state_bytes(), before)
+        self.assertEqual(j.superseded(), [])
+        # The resumed pass reviews the updated code.
+        self.assertIn("+" + FEAT_MOVED_LINE, range_diff(j, again).split("\n"))
+        j.persist(2)
+        self.assertEqual(j.stamp("range", again),
+                         (0, "TARGET_RECORD=unchanged\n", ""))
+        self.assertEqual([p["pass_number"] for p in j.state()["passes"]],
+                         [1, 2])
+        self.assert_target(j.check("range", again, "1"), "match")
+
+    def assert_different_range_targets(self, owner_typed, this_typed):
+        # Review: the other range's progress is archived, bytes kept.
+        j = self.journey(range_repo(self))
+        owner = j.range(owner_typed)
+        self.assert_target(j.review("range", "range", owner), "new")
+        before = j.state_bytes()
+        this = j.range(this_typed)
+        self.assertNotEqual(this, owner)
+        j.bind("range")
+        j.migrate()
+        self.assert_set_aside(j, j.check("range", this, "0"), before,
+                              "range " + owner, "range " + this)
+        # Close out: refused, naming both commands; nothing touched.
+        k = self.journey(range_repo(self))
+        self.assert_target(k.review("range", "range", k.range(owner_typed)),
+                           "new")
+        before = k.state_bytes()
+        k.bind("range")
+        k.migrate()
+        self.assert_refused(k, k.check("range", k.range(this_typed), "1"),
+                            before, "range " + owner, "range " + this,
+                            "Run /review %s --finalize" % owner,
+                            "/review " + this)
+
+    def test_range_identity_two_dots_vs_three_dots_are_different_targets(self):
+        for owner, this in (("main..feat", "main...feat"),
+                            ("main...feat", "main..feat")):
+            with self.subTest(owner=owner, this=this):
+                self.assert_different_range_targets(owner, this)
+
+    def test_range_identity_different_endpoints_are_different_targets(self):
+        for this in OTHER_ENDPOINTS:
+            with self.subTest(this=this):
+                self.assert_different_range_targets("main..feat", this)
+
+    def test_range_identity_resumed_range_is_never_narrowed(self):
+        self.assertEqual(range_never_narrowed_problems(
+            tccv.read_rel(STATE_REL)), [])
+
+    def test_mutant_range_identity_never_narrowed_lock_trips(self):
+        live = tccv.read_rel(STATE_REL)
+        self.assertEqual(range_never_narrowed_problems(live), [])
+        for phrase in RANGE_STEPS_PHRASES:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(live.count(phrase), 1)
+                self.assertEqual(
+                    range_never_narrowed_problems(live.replace(phrase, "")),
+                    ["paragraph lacks %r" % phrase])
+        self.assertEqual(len(range_never_narrowed_problems(
+            live.replace(RANGE_STEPS_HEAD, ""))), 1)
+
+
+class AllNarrowCloseOut(OwnerCase):
+    """Narrowed `--all` (999.45, SC 3) through resume and Close out."""
+
+    def setUp(self):
+        self.repo = all_repo(self)
+
+    def literal(self, typed):
+        return narrow_literal_for(
+            typed, lambda t: tpng.run_bash(new_guard(t), self.repo))
+
+    def mark(self, j, marker):
+        """Give the last persisted pass a distinguishing timestamp."""
+        state = j.state()
+        state["passes"][-1]["timestamp"] = marker
+        self.assertEqual(state_shape.check_state(
+            state, state_shape.load_schema("future")), [])
+        write_json(j.path(), state)
+
+    def test_all_narrow_close_out_binds_its_own_state(self):
+        files, markers = {}, {}
+        for i, scope in enumerate(ALL_SCOPES):
+            literal = self.literal(scope)
+            self.assertEqual(literal, scope)
+            j = self.journey(self.repo)
+            j.bind("all", literal)
+            self.assert_target(j.check("all", literal, "0"), "new")
+            j.persist(1)
+            markers[scope] = "2026-11-0%dT00:00:00Z" % (i + 1)
+            self.mark(j, markers[scope])
+            self.assertEqual(j.stamp("all", literal),
+                             (0, "TARGET_RECORD=written\n", ""))
+            files[scope] = j.state_file
+        self.assertEqual(len(set(files.values())), 3, files)
+        statepath = live_statepath()
+        for scope in ALL_SCOPES:
+            with self.subTest(scope=scope or "whole tree"):
+                literal = self.literal(scope)
+                j = self.journey(self.repo)
+                self.assertEqual(j.bind("all", literal), files[scope])
+                self.assertEqual(files[scope], all_key(statepath, scope))
+                self.assert_target(j.check("all", literal, "1"), "match")
+                self.assert_owner(j, "all", scope)
+                self.assertEqual([p["timestamp"] for p in j.state()["passes"]],
+                                 [markers[scope]])
+                self.assertEqual(j.superseded(), [])
+
+    def test_all_narrow_rerun_same_scope_matches_and_appends(self):
+        literal = self.literal("src/api")
+        j = self.journey(self.repo)
+        self.assert_target(j.review("all", "all", literal, literal), "new")
+        before = j.state_bytes()
+        j.bind("all", literal)
+        self.assert_target(j.check("all", literal, "0"), "match")
+        self.assertEqual(j.state_bytes(), before)
+        # Every `--all` run is a fresh snapshot at pass 1, appended to the
+        # same file (05-state-all.md (ii); 45-persist.md "Append").
+        j.persist(1)
+        self.assertEqual(j.stamp("all", literal),
+                         (0, "TARGET_RECORD=unchanged\n", ""))
+        self.assertEqual([p["pass_number"] for p in j.state()["passes"]],
+                         [1, 1])
+        self.assertEqual(j.superseded(), [])
+        self.assert_owner(j, "all", "src/api")
+
+    def test_all_narrow_legacy_whole_tree_file_is_archived(self):
+        # 2.15.0 bound every fresh-shell `--all` run, narrowed or not, to the
+        # whole-tree key, so a file there may have been written by any scope.
+        j = self.journey(self.repo)
+        j.bind("all", "")
+        j.plant(None)
+        before = j.state_bytes()
+        # A narrowed run binds its own key now and never touches it.
+        for scope in ("src/api", "src/web"):
+            literal = self.literal(scope)
+            k = self.journey(self.repo)
+            self.assertNotEqual(k.bind("all", literal), j.state_file)
+            self.assert_target(k.check("all", literal, "0"), "new")
+            self.assertEqual(j.state_bytes(), before)
+        # Close out of the scope bound to that key: refused, untouched.
+        result = j.check("all", "", "1")
+        self.assertEqual((result["rc"], result["out"]), (1, ""))
+        self.assertEqual(result["err"], scope_bind.REFUSE_LEGACY % (
+            "/review --all", "--all (whole tree)"))
+        self.assertEqual(j.state_bytes(), before)
+        self.assertEqual(j.superseded(), [])
+        # Review of that scope: archived, bytes kept, earlier-version notice.
+        result = j.check("all", "", "0")
+        self.assert_target(result, "set-aside")
+        self.assertIsNone(j.state_bytes())
+        self.assertEqual(j.superseded(), [result["superseded"]])
+        self.assertEqual(read_file(j.path(result["superseded"])), before)
+        self.assertEqual(result["notice"], scope_bind.NOTICE_LEGACY % (
+            result["superseded"], "--all (whole tree)")
+            + scope_bind.NOTICE_TAIL % "review")
+
+
+# The three non-GSD kinds of saved progress from before owners were
+# recorded: (kind, how this review is named, its review command).
+LEGACY_KINDS = (("default", "branch feat/a", "/review"),
+                ("pr", "PR #13", "/review 13"),
+                ("range", "range main..feat/a", "/review main..feat/a"))
+
+
+class LegacyState(OwnerCase):
+    """Saved progress with no recorded owner (D-09)."""
+
+    def route(self, kind):
+        """(journey, owner-check value) for a `kind` review on feat/a; the
+        key is not bound yet."""
+        if kind == "pr":
+            j = self.journey(owner_repo(self, origin=SAME_REPO_ORIGIN),
+                             path=stub_gh(self))
+            return j, j.pr("13")[1]
+        j = self.journey(owner_repo(self))
+        return j, (j.range("main..feat/a") if kind == "range" else "")
+
+    def test_legacy_gsd_proven_is_adopted_then_stamped(self):
+        j = self.journey(owner_repo(self))
+        j.bind("gsd", GSD_PROVEN_ID)
+        j.plant(None)
+        before = j.state_bytes()
+        j.migrate()
+        for finalize in ("0", "1"):
+            self.assert_target(j.check("gsd", GSD_PROVEN_ID, finalize),
+                               "adopt")
+            self.assertEqual(j.state_bytes(), before)
+            self.assertEqual(j.superseded(), [])
+        j.persist(2)
+        self.assertEqual(j.stamp("gsd", GSD_PROVEN_ID),
+                         (0, "TARGET_RECORD=written\n", ""))
+        self.assert_owner(j, "gsd", GSD_PROVEN_ID)
+        self.assertEqual([p["pass_number"] for p in j.state()["passes"]],
+                         [1, 2])
+        j.bind("gsd", GSD_PROVEN_ID)
+        j.migrate()
+        for finalize in ("0", "1"):
+            self.assert_target(j.check("gsd", GSD_PROVEN_ID, finalize),
+                               "match")
+
+    def test_legacy_gsd_not_proven_when_id_could_be_a_branch_key(self):
+        # Folder `repo` on branch `feat` wrote this same key in 2.15.0.
+        j = self.journey(owner_repo(self, branches=("feat",), start="feat"))
+        self.assertEqual(j.bind("default"), j.bind("gsd", GSD_UNPROVEN_ID))
+        j.plant(None)
+        before = j.state_bytes()
+        j.migrate()
+        result = j.check("gsd", GSD_UNPROVEN_ID, "1")
+        self.assertEqual((result["rc"], result["out"]), (1, ""))
+        self.assertEqual(result["err"], scope_bind.REFUSE_LEGACY % (
+            "/review " + GSD_UNPROVEN_ID, "phase " + GSD_UNPROVEN_ID))
+        self.assertEqual(j.state_bytes(), before)
+        self.assertEqual(j.superseded(), [])
+        result = j.check("gsd", GSD_UNPROVEN_ID, "0")
+        self.assert_target(result, "set-aside")
+        self.assertEqual(read_file(j.path(result["superseded"])), before)
+        self.assertEqual(result["notice"], scope_bind.NOTICE_LEGACY % (
+            result["superseded"], "phase " + GSD_UNPROVEN_ID)
+            + scope_bind.NOTICE_TAIL % "review")
+        # Control: in a folder whose name the id does not start with, the
+        # same id is proven and adopted.
+        k = self.journey(owner_repo(self, name="other"))
+        k.bind("gsd", GSD_UNPROVEN_ID)
+        k.plant(None)
+        k.migrate()
+        self.assert_target(k.check("gsd", GSD_UNPROVEN_ID, "0"), "adopt")
+
+    def test_legacy_default_pr_range_archived_on_review_bytes_kept(self):
+        for kind, this, _command in LEGACY_KINDS:
+            with self.subTest(kind=kind):
+                j, value = self.route(kind)
+                j.bind(kind)
+                j.plant(None)
+                before = j.state_bytes()
+                j.migrate()
+                result = j.check(kind, value, "0")
+                self.assert_target(result, "set-aside")
+                self.assertIsNone(j.state_bytes())
+                self.assertEqual(j.superseded(), [result["superseded"]])
+                self.assertEqual(read_file(j.path(result["superseded"])),
+                                 before)
+                self.assertEqual(result["notice"], scope_bind.NOTICE_LEGACY % (
+                    result["superseded"], this)
+                    + scope_bind.NOTICE_TAIL % "review")
+
+    def test_legacy_default_pr_range_refused_on_close_out(self):
+        for kind, this, command in LEGACY_KINDS:
+            with self.subTest(kind=kind):
+                j, value = self.route(kind)
+                j.bind(kind)
+                j.plant(None)
+                before = j.state_bytes()
+                j.migrate()
+                result = j.check(kind, value, "1")
+                self.assertEqual((result["rc"], result["out"]), (1, ""))
+                self.assertEqual(result["err"], scope_bind.REFUSE_LEGACY % (
+                    command, this))
+                self.assertEqual(j.state_bytes(), before)
+                self.assertEqual(j.superseded(), [])
+                self.assertFalse(j.has_report())
+
+    def test_legacy_previous_format_file_is_migrated_then_archived(self):
+        for kind, this, _command in LEGACY_KINDS:
+            with self.subTest(kind=kind):
+                j, value = self.route(kind)
+                j.bind(kind)
+                legacy = j.path(j.legacy_state_file)
+                write_json(legacy, owned_state(None))
+                before = read_file(legacy)
+                self.assertIsNone(j.state_bytes())
+                j.migrate()
+                # Brought forward, the original archived beside it ...
+                self.assertEqual(j.state_bytes(), before)
+                self.assertFalse(os.path.exists(legacy))
+                self.assertEqual(read_file(legacy + MIGRATED_SUFFIX), before)
+                # ... THEN checked: the copy is archived, never resumed.
+                result = j.check(kind, value, "0")
+                self.assert_target(result, "set-aside")
+                self.assertIsNone(j.state_bytes())
+                self.assertEqual(read_file(j.path(result["superseded"])),
+                                 before)
+                self.assertEqual(read_file(legacy + MIGRATED_SUFFIX), before)
+                self.assertEqual(result["notice"], scope_bind.NOTICE_LEGACY % (
+                    result["superseded"], this)
+                    + scope_bind.NOTICE_TAIL % "review")
+
+    def plant_archives(self, j):
+        """`.archived-` and `.migrated-format-53` files next to the state
+        and the old-location file -> {path: bytes}."""
+        planted = {}
+        for n, path in enumerate((j.path() + ARCHIVED_SUFFIX,
+                                  j.path() + MIGRATED_SUFFIX,
+                                  j.path(j.legacy_state_file)
+                                  + MIGRATED_SUFFIX)):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            data = json.dumps(owned_state(target("default", "old-%d" % n)))
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(data)
+            planted[path] = data.encode("utf-8")
+        return planted
+
+    def test_legacy_existing_archives_are_untouched(self):
+        for journey in ("legacy review", "legacy close out",
+                        "owner close out refused", "owner review then close out"):
+            with self.subTest(journey=journey):
+                j = self.journey(owner_repo(self))
+                j.bind("default")
+                legacy = journey.startswith("legacy")
+                j.plant(None if legacy else target("default", "feat/a"))
+                planted = self.plant_archives(j)
+                if not legacy:
+                    j.checkout("feat-a")
+                    j.bind("default")
+                j.migrate()
+                finalize = "1" if "close out" in journey else "0"
+                if journey == "owner review then close out":
+                    finalize = "0"
+                result = j.check("default", "", finalize)
+                if finalize == "0":
+                    self.assert_target(result, "set-aside")
+                    j.persist(1)
+                    j.stamp("default", "")
+                    j.bind("default")
+                    j.migrate()
+                    self.assert_target(j.check("default", "", "1"), "match")
+                else:
+                    self.assertEqual(result["rc"], 1)
+                for path, data in planted.items():
+                    self.assertEqual(read_file(path), data, path)
+
+
 if __name__ == "__main__":
     unittest.main()
