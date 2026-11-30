@@ -217,7 +217,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 69-05-PLAN.md — Per-consumer proof that a helper that cannot run is never reported as a completed step; the fences with no branch walked one by one
+- [x] 69-05-PLAN.md — Per-consumer proof that a helper that cannot run is never reported as a completed step; the fences with no branch walked one by one
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
