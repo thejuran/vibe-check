@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
 status: ready_to_plan
-last_updated: 2026-11-30T22:39:50.623Z
-last_activity: "2026-11-30 -- Phase 69 complete: 6/6 plans + code-review fixes (CR-01 hook -X utf8, WR-01, IN-01, IN-02); verified 14/14 offline; Linux CI run 46527664662 green at 25c3d7de; owner rulings WR-02 known limit, SA-01 to Phase 71 live list (999.51)"
+last_updated: "2026-11-30T22:43:19.805Z"
+last_activity: "2026-11-30 -- Phase 69 shipped, PR #16 opened (CI green at 25c3d7de)"
 progress:
   total_phases: 6
   completed_phases: 4
   total_plans: 35
   completed_plans: 35
   percent: 67
-stopped_at: Phase 69 complete (6/6) — ready to discuss Phase 70
+stopped_at: Phase 69 shipped (PR #16 open) — ready to discuss Phase 70
 ---
 
 # Project State
@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 
 Phase: 70
 Plan: Not started
-Status: Ready to plan
-Last activity: 2026-11-30
+Status: Ready to plan (Phase 69 PR #16 open)
+Last activity: 2026-11-30 -- Phase 69 shipped, PR #16 opened (CI green at 25c3d7de)
 
 ## Operator Next Steps
 
