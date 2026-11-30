@@ -3281,5 +3281,148 @@ class OwnerCheckMutants(OwnerCase):
         self.assertTrue(problems[0].startswith("05-state.md:"), problems)
 
 
+SINGLE_WRITER_PHRASE = ("written ONLY by `scope_bind.py target-stamp`, the "
+                        "only write path for the root `target` key")
+STAMP_SECTION_HEAD = ("Then, on every route (default, PR, range, GSD phase "
+                      "and `--all`), run in its own Bash call:")
+STAMP_SECTION_TAIL = "Do not write, edit or delete `target` by hand.\n"
+SPINE_STOP_SENTENCE = (
+    "If Phase 0.5's saved-progress owner check stops the run (the saved "
+    "progress belongs to a different review), stop there: do not read "
+    "`90-finalize.md`.")
+REVIEW_SPINE_REL = "commands/review.md"
+DEEP_SPINE_REL = "commands/deep-review.md"
+
+
+def persist_prose_problems(text):
+    """[] when 45-persist.md names `scope_bind.py target-stamp` as the one
+    writer of root `target` and runs the stamp fence before the
+    scope_trust record fence."""
+    problems = []
+    if SINGLE_WRITER_PHRASE not in text:
+        problems.append("single-writer phrase for `target` not found")
+    stamp, record = text.find(STAMP_NEEDLE), text.find(RECORD_NEEDLE)
+    if stamp < 0 or record < 0:
+        problems.append("stamp or record fence not found")
+    elif stamp > record:
+        problems.append("stamp fence comes after the scope_trust record fence")
+    return problems
+
+
+def stamp_moved_after_record(text):
+    """A mutant: the stamp fence and its paragraph moved to just after the
+    scope_trust record fence."""
+    start = text.index(STAMP_SECTION_HEAD)
+    end = text.index(STAMP_SECTION_TAIL, start) + len(STAMP_SECTION_TAIL)
+    section = text[start:end]
+    rest = text[:start] + text[end:]
+    record = rest.index(RECORD_NEEDLE)
+    after = rest.index("\n```\n", record) + len("\n```\n")
+    return rest[:after] + "\n" + section + rest[after:]
+
+
+def spine_stop_problems(review_text, deep_review_text):
+    """[] when both command spines stop a Close out at a Phase 0.5 owner
+    stop before reading 90-finalize.md."""
+    return ["%s: owner-stop sentence not found" % label
+            for label, text in (("review.md", review_text),
+                                ("deep-review.md", deep_review_text))
+            if SPINE_STOP_SENTENCE not in text]
+
+
+def same_branch_resume_problems(case, texts):
+    """A default review on feat/a persisted and stamped through the prose
+    in `texts`, then run again on feat/a: [] when the second run resumes."""
+    j = Journey(case, owner_repo(case), texts=texts, strict=False)
+    j.review("default", "default", "")
+    j.bind("default")
+    j.migrate()
+    result = j.check("default", "", "0")
+    if result is None or result["target"] != "match":
+        return ["second run did not resume (%s)"
+                % (result and (result["target"] or result["err"].strip()))]
+    return []
+
+
+class OwnerStamp(OwnerCase):
+
+    def test_target_kinds_all_scope_resumes_and_other_scope_is_archived(self):
+        repo = all_repo(self)
+        j = self.journey(repo)
+        literal = narrow_literal_for(
+            ALL_OWNER_NARROW, lambda t: tpng.run_bash(new_guard(t), repo))
+        self.assert_target(j.review("all", "all", literal, literal), "new")
+        self.assert_owner(j, "all", ALL_OWNER_NARROW)
+        j.bind("all", literal)
+        self.assert_target(j.check("all", literal, "0"), "match")
+        # The owner of a key is the scope that stamped it: another scope's
+        # progress found there (planted) is archived, never resumed.
+        j.plant(target("all", ALL_OTHER_OWNER))
+        before = j.state_bytes()
+        result = j.check("all", literal, "0")
+        self.assert_set_aside(j, result, before, "--all " + ALL_OTHER_OWNER,
+                              "--all " + ALL_OWNER_NARROW)
+
+    def test_stamp_refuses_a_different_owner(self):
+        j = self.journey(owner_repo(self))
+        j.bind("default")
+        j.plant(target("default", "feat/a"))
+        before = j.state_bytes()
+        j.checkout("feat-a")
+        rc, out, err = j.stamp("default", "")
+        self.assertEqual((rc, out, err),
+                         (1, "", scope_bind.HALT_STAMP_OTHER))
+        self.assertEqual(j.state_bytes(), before)
+
+    def test_mutant_stamp_fence_removed_trips(self):
+        self.assertEqual(same_branch_resume_problems(self, {}), [])
+        mutant = without_fence(tccv.read_rel(PERSIST_REL), STAMP_NEEDLE)
+        self.assertEqual(_fences(mutant, STAMP_NEEDLE), [])
+        self.assertEqual(len(same_branch_resume_problems(
+            self, {PERSIST_REL: mutant})), 1)
+
+    def test_persist_prose_names_the_single_writer(self):
+        self.assertEqual(persist_prose_problems(tccv.read_rel(PERSIST_REL)),
+                         [])
+
+    def test_mutant_persist_single_writer_phrase_removed_trips(self):
+        live = tccv.read_rel(PERSIST_REL)
+        self.assertEqual(persist_prose_problems(live), [])
+        self.assertEqual(live.count(SINGLE_WRITER_PHRASE), 1)
+        self.assertEqual(
+            persist_prose_problems(live.replace(SINGLE_WRITER_PHRASE, "")),
+            ["single-writer phrase for `target` not found"])
+
+    def test_mutant_stamp_after_record_order_trips(self):
+        live = tccv.read_rel(PERSIST_REL)
+        self.assertEqual(persist_prose_problems(live), [])
+        mutant = stamp_moved_after_record(live)
+        self.assertEqual(len(_fences(mutant, STAMP_NEEDLE)), 1)
+        self.assertEqual(persist_prose_problems(mutant),
+                         ["stamp fence comes after the scope_trust record "
+                          "fence"])
+
+    def test_spines_stop_before_finalize_on_owner_stop(self):
+        self.assertEqual(spine_stop_problems(
+            tccv.read_rel(REVIEW_SPINE_REL), tccv.read_rel(DEEP_SPINE_REL)),
+            [])
+
+    def test_mutant_spine_owner_stop_sentence_removed_trips(self):
+        texts = {REVIEW_SPINE_REL: tccv.read_rel(REVIEW_SPINE_REL),
+                 DEEP_SPINE_REL: tccv.read_rel(DEEP_SPINE_REL)}
+        self.assertEqual(spine_stop_problems(texts[REVIEW_SPINE_REL],
+                                             texts[DEEP_SPINE_REL]), [])
+        for rel, label in ((REVIEW_SPINE_REL, "review.md"),
+                           (DEEP_SPINE_REL, "deep-review.md")):
+            with self.subTest(spine=rel):
+                mutant = dict(texts)
+                self.assertEqual(mutant[rel].count(SPINE_STOP_SENTENCE), 1)
+                mutant[rel] = mutant[rel].replace(SPINE_STOP_SENTENCE, "")
+                self.assertEqual(
+                    spine_stop_problems(mutant[REVIEW_SPINE_REL],
+                                        mutant[DEEP_SPINE_REL]),
+                    ["%s: owner-stop sentence not found" % label])
+
+
 if __name__ == "__main__":
     unittest.main()

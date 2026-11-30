@@ -49,7 +49,7 @@ The `codex` record has exactly these four keys and no others. A `/review` pass t
 
 If `$ALL_MODE` is set, **Read $VC_ROOT/phases/review/45-persist-all.md** with the Read tool before continuing — it adds the capped-run facts to THIS pass entry. On a plain diff review, do not read it.
 
-**New state file.** If the state file does not exist yet, create it with this exact root, then append the pass entry to its `passes` array. Both root keys are REQUIRED by `scripts/fixtures/future-schema.json` (`root_required`), and no other root key is allowed:
+**New state file.** If the state file does not exist yet, create it with this exact root, then append the pass entry to its `passes` array. Both root keys are REQUIRED by `scripts/fixtures/future-schema.json` (`root_required`). The fresh root is exactly these two keys; the owner key `target` is added afterwards by the owner-stamp fence below, never by hand:
 
 ````json
 {
@@ -60,11 +60,20 @@ If `$ALL_MODE` is set, **Read $VC_ROOT/phases/review/45-persist-all.md** with th
 
 `medium_acknowledgments` is a JSON object (never an array, never omitted), keyed by a finding's `stable_hash` — a legacy family that Finalize only reads (`phases/shared/90-finalize.md`; owner decisions now go to root `decisions`). A fresh state starts it as the empty object `{}`.
 
-The root may LATER gain `decisions` (written only by Finalize and by the fix-loop card via `carry_state.py record-decisions`) and `fix_verdicts` (written only by Phase 5 via `carry_state.py record-fix-verdicts`). Phase 4.5 never creates, copies into, or edits either — a fresh root is exactly the two keys above (the schema's `root_required`).
+The root may LATER gain `decisions` (written only by Finalize and by the fix-loop card via `carry_state.py record-decisions`), `fix_verdicts` (written only by Phase 5 via `carry_state.py record-fix-verdicts`) and `target` (`{kind, value}`: the review that owns this saved progress), written ONLY by `scope_bind.py target-stamp`, the only write path for the root `target` key. Phase 4.5's own write never creates, copies into, or edits any of the three — a fresh root is exactly the two keys above (the schema's `root_required`).
 
-**Existing state file.** Keep every root key it already has, unchanged — never drop, rename, or reset `medium_acknowledgments`, `decisions` or `fix_verdicts`. If an older file lacks `medium_acknowledgments`, add it as `{}`.
+**Existing state file.** Keep every root key it already has, unchanged — never drop, rename, or reset `medium_acknowledgments`, `decisions`, `fix_verdicts` or `target`. If an older file lacks `medium_acknowledgments`, add it as `{}`.
 
 Append to `state.passes`, write to state file. Create parent dirs as needed (`.turingmind/state/format-53/`, and `by-mode/all/` under it for `--all`).
+
+Then, on every route (default, PR, range, GSD phase and `--all`), run in its own Bash call:
+
+```bash
+case "<kind>" in default) TV=$(git branch --show-current) ;; *) TV="<value>" ;; esac
+python3 "$VC_ROOT/scripts/scope_bind.py" target-stamp --state "$STATE_FILE" --kind "<kind>" --value "$TV" || exit 1
+```
+
+Run it after the state write, never before it. `"$STATE_FILE"` is the literal printed after `STATE_FILE=` by Phase 0.5; `<kind>` and `<value>` are the same fixed word and printed literal the Phase 0.5 owner check used: `<kind>` is `default` (no scope argument), `pr`, `range`, `gsd` or `all`; `<value>` is, for a PR, the literal printed after `PR_TARGET=` (never the `PR_REF=` literal); for a range, the literal printed after `RANGE=`; for a GSD phase, the phase id the key fence used; for `--all`, the literal printed after `NARROW=` (empty for the whole tree); for a default review, empty (the fence reads the exact branch name from git itself). Substitute all of them as written (a shell variable does not survive into a separate Bash call). The helper adds the owner to a state that has none (`TARGET_RECORD=written`), changes nothing when the same owner is already recorded (`TARGET_RECORD=unchanged`), and refuses when a different owner is present. On a non-zero exit print the fence's message as message text and STOP before Phase 5: a different owner at this point means the owner check was skipped. Do not write, edit or delete `target` by hand.
 
 Then, on a default or GSD pass only, run in its own Bash call:
 
