@@ -177,7 +177,7 @@ Plans:
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
-- [ ] 68-08-PLAN.md — Phase 0.5 checks the saved-progress owner, Phase 4.5 records it, Close out stops before Finalize on a different owner
+- [x] 68-08-PLAN.md — Phase 0.5 checks the saved-progress owner, Phase 4.5 records it, Close out stops before Finalize on a different owner
 
 **Wave 7** *(blocked on Wave 6 completion)*
 
