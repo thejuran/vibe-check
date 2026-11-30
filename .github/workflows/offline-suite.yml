@@ -31,7 +31,10 @@ jobs:
       - name: Test-only tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q zsh
+          sudo apt-get install -y -q zsh locales
+          # Non-UTF-8 locale for the git-safety hook's locale tests (Phase 69 CR-01);
+          # without it those tests skip and the skip guard below fails the run.
+          sudo localedef -i ja_JP -f EUC-JP ja_JP.eucJP
           python -m pip install pytest==9.0.3
 
       - name: Stdlib-only check
