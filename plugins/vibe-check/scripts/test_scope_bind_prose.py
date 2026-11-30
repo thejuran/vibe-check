@@ -26,6 +26,8 @@ phase lookup (`find .planning/phases .planning/milestones -maxdepth 2
                     sits inside a double-quoted shell word
 """
 
+import importlib.util
+import json
 import os
 import re
 import shutil
@@ -1804,6 +1806,393 @@ class PrFenceMutants(unittest.TestCase):
             "address) for every run of one review.")
         self.assertNotEqual(mutant, text)
         self.assertEqual(len(one_review_problems(mutant)), 2)
+
+
+# --------------------------------------------------------------------------- #
+# The narrowed `--all` scope (999.45, OQ-4). On 2.15.0 nothing sets
+# `$NARROW` inside a Bash call, so in a fresh shell the state-key fence
+# hashes every narrow to the whole-tree key and the selection fence selects
+# the whole tree. The candidate's guard fence prints `NARROW=`; every later
+# fence takes that printed literal in place of `"<narrow>"`.
+# --------------------------------------------------------------------------- #
+SCOPE_ALL_REL = "phases/review/00-scope-all.md"
+ALL_STATE_REL = tccv.ALL_STATE_REL
+NARROW_PLACEHOLDER = "<narrow as typed>"
+NARROW_LITERAL = '"<narrow>"'
+NARROW_TERMINATOR = "VC_TYPED_NARROW_e2a7"
+GUARD_NARROW_NEEDLE = "printf 'NARROW=%s"
+STATE_ALL_NEEDLE = "statepath.py"
+SELECT_NEEDLE = "PATHSPEC=()"
+CONTAIN_NEEDLE = "LITERAL_PREFIX="
+LINE_BREAK_NEEDLE = "holds a line break"
+NARROW_BIND_LINE = 'NARROW="<narrow>"'
+# Frozen 2.15.0 needles of the two guard stages (each its own fence there).
+OLD_STAGE_I_NEEDLE = "Invalid --all path/glob (absolute"
+OLD_STAGE_II_NEEDLE = "grep -Eq '^[A-Za-z0-9._*/-]+$'"
+ALL_BRANCH = "feat/x"
+ALL_FILES = ("src/api/a.py", "src/web/b.py", "top.py")
+SYMLINK_ESCAPE = "out/x"
+CONTAIN_REFUSAL = "--all narrow scope escaped the repo root — refusing."
+NARROW_SILENT_SITE = (SCOPE_ALL_REL, "NARROW=")
+EMPTY_NARROW_PHRASE = "`<narrow>` is the empty string"
+EMPTY_NARROW_RULE = "ONLY when no narrow was typed"
+UNQUOTED_TOKEN_PHRASE = "without surrounding quotes"
+WHOLE_TREE_STATE_DIR = ".turingmind/state/format-53/by-mode/all"
+
+# (label, typed narrow, refused by 2.15.0 when NARROW was set in the shell)
+NARROW_REFUSE_ROWS = (
+    ("dollar", "$(touch %s)" % tpng.MARKER, True),
+    ("backtick", "a`touch %s`b" % tpng.MARKER, True),
+    ("double-quote", 'a"b', True),
+    ("pasted-double-quotes", '"src/api"', True),
+    ("pasted-single-quotes", "'src/api'", True),
+    ("traversal", "../x", True),
+    ("option", "-x", True),
+    ("absolute", "/etc", True),
+    ("pathspec-magic", ":(top)*", True),
+    ("space", "a b", True),
+    ("two-lines", "src/api\nsrc/web", False),
+)
+
+
+class ScopeRefused(Exception):
+    """The guard fence refused the typed narrow (non-zero exit)."""
+
+    def __init__(self, result):
+        super().__init__(result[1] + result[2])
+        self.result = result
+
+
+class ScopeStop(Exception):
+    """The guard fence printed neither `NARROW=` nor a refusal: STOP."""
+
+    def __init__(self, result):
+        super().__init__("silent guard: %r" % (result,))
+        self.result = result
+
+
+def narrow_literal_for(typed, guard_run):
+    """The prose rule for the narrow every later `--all` fence uses.
+    No narrow typed -> "" without running the guard. Otherwise the guard
+    runs once: exactly one `NARROW=` line on exit 0 -> its value; a
+    non-zero exit -> ScopeRefused; anything else -> ScopeStop (a silent
+    guard never means the whole tree)."""
+    if typed == "":
+        return ""
+    result = guard_run(typed)
+    rc, out, _err = result
+    if rc != 0:
+        raise ScopeRefused(result)
+    found = tpng.printed(out, "NARROW")
+    if len(found) == 1:
+        return found[0]
+    raise ScopeStop(result)
+
+
+def all_repo(case, symlink=False):
+    """A temp git repo on branch feat/x tracking ALL_FILES; with `symlink`,
+    also a tracked symlink `out` to a directory outside the repository."""
+    _base, work = _fixture_base(case, "all-repo-")
+    repo = gitfixture.make_repo(work)
+    for rel in ALL_FILES:
+        gitfixture.write(repo, rel, "x = 1\n")
+    if symlink:
+        os.symlink(_temp_dir(case, "outside-"), os.path.join(repo, "out"))
+    gitfixture.git(repo, "add", "-A")
+    gitfixture.git(repo, "commit", "-qm", "all")
+    gitfixture.git(repo, "checkout", "-qb", ALL_BRANCH)
+    return repo
+
+
+def load_statepath(path, name):
+    """statepath.py imported from `path` under module name `name`."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def all_key(module, narrow):
+    """The `--all` key `module` gives repo `repo` on ALL_BRANCH."""
+    path, reason = module.resolve_current("all", repo="repo",
+                                          branch=ALL_BRANCH, narrow=narrow)
+    if path is None:
+        raise AssertionError("statepath refused %r: %s" % (narrow, reason))
+    return path
+
+
+def live_statepath():
+    return load_statepath(os.path.join(SCRIPTS_DIR, "statepath.py"),
+                          "statepath_live_68_07")
+
+
+def guard_narrow_text():
+    """The live narrow guard fence, exactly as extracted."""
+    return tccv.fence_holding(SCOPE_ALL_REL, GUARD_NARROW_NEEDLE)
+
+
+def new_guard(typed, fence=None):
+    return paste_line(fence if fence is not None else guard_narrow_text(),
+                      NARROW_PLACEHOLDER, typed)
+
+
+def bind_narrow(fence, literal):
+    """`fence` with `"<narrow>"` replaced by the printed literal."""
+    return tccv.substitute(fence, [(NARROW_LITERAL, '"%s"' % literal)])
+
+
+def state_all_text():
+    return tccv.fence_holding(ALL_STATE_REL, STATE_ALL_NEEDLE)
+
+
+def select_text():
+    return tccv.fence_holding(SCOPE_ALL_REL, SELECT_NEEDLE)
+
+
+def contain_text():
+    return tccv.fence_holding(SCOPE_ALL_REL, CONTAIN_NEEDLE)
+
+
+def state_file_of(result):
+    rc, out, err = result
+    if rc != 0:
+        raise AssertionError("state-key fence failed: %r" % (result,))
+    return tccv.printed_literal(out, "STATE_FILE")
+
+
+def review_set_of(result):
+    rc, out, err = result
+    if rc != 0:
+        raise AssertionError("selection fence failed: %r" % (result,))
+    return json.loads(out)["review_set"]
+
+
+SELECT_ENV = {"INCLUDE_DOCS": "0"}
+
+
+def all_journey(typed, cwd, ran, guard_fence=None, select_fence=None,
+                state_fence=None):
+    """Every `--all` fence in order, each in its own shell, as the model
+    runs them: the guard (only when a narrow was typed), the containment
+    fence (likewise), the selection fence and the state-key fence, each
+    later one given the printed literal. `ran` collects the fence names.
+    -> {"literal", "review_set", "state_file"}; ScopeRefused / ScopeStop
+    propagate before any later fence runs."""
+    def guard_run(t):
+        ran.append("guard")
+        return tpng.run_bash(new_guard(t, guard_fence), cwd)
+
+    literal = narrow_literal_for(typed, guard_run)
+    if typed:
+        ran.append("contain")
+        result = tpng.run_bash(bind_narrow(contain_text(), literal), cwd)
+        if result[0] != 0:
+            raise ScopeRefused(result)
+    ran.append("select")
+    review_set = review_set_of(tpng.run_bash(
+        bind_narrow(select_fence or select_text(), literal), cwd, SELECT_ENV))
+    ran.append("state")
+    state_file = state_file_of(tpng.run_bash(
+        bind_narrow(state_fence or state_all_text(), literal), cwd))
+    return {"literal": literal, "review_set": review_set,
+            "state_file": state_file}
+
+
+def old_guard_refusal(root, typed, cwd):
+    """The 2.15.0 two-stage guard (its stage (i) and stage (ii) fences, in
+    order, each in its own shell) with NARROW set in the shell, as a same-
+    shell run would have it -> the refusing fence's stdout, or None."""
+    for needle in (OLD_STAGE_I_NEEDLE, OLD_STAGE_II_NEEDLE):
+        rc, out, _err = tpng.run_bash(old_fence(root, SCOPE_ALL_REL, needle),
+                                      cwd, {"NARROW": typed})
+        if rc != 0:
+            return out
+    return None
+
+
+def empty_narrow_problems(text):
+    """[] when one sentence ties the empty `<narrow>` to no narrow typed."""
+    if any(EMPTY_NARROW_PHRASE in s and EMPTY_NARROW_RULE in s
+           for s in _sentences(text)):
+        return []
+    return ["00-scope-all.md: no sentence ties %s to %r"
+            % (EMPTY_NARROW_PHRASE, EMPTY_NARROW_RULE)]
+
+
+class ReproAllNarrow(unittest.TestCase):
+    """999.45 and OQ-4 on the literal 2.15.0 prose. These run only old
+    code, so they pass before and after the repair."""
+
+    def setUp(self):
+        self.old_root = materialize_v215_scope(self)
+        self.old_statepath = load_statepath(
+            os.path.join(self.old_root, "scripts", "statepath.py"),
+            "statepath_v215_68_07")
+        self.repo = all_repo(self)
+        self.env = {"VC_ROOT": self.old_root}
+
+    def old_state_fence(self):
+        return old_fence(self.old_root, ALL_STATE_REL, STATE_ALL_NEEDLE)
+
+    def test_repro_all_narrow_old_fresh_shell_one_key(self):
+        fence = self.old_state_fence()
+        self.assertIn(OLD_NARROW_ARG, fence)
+        keys = {}
+        for narrow in ("src/api", "src/web", ""):
+            # A fresh shell: the narrow the model parsed is in no variable.
+            keys[narrow] = state_file_of(
+                tpng.run_bash(fence, self.repo, self.env))
+        self.assertEqual(len(set(keys.values())), 1, keys)
+        self.assertEqual(keys[""], all_key(self.old_statepath, ""))
+
+    def test_repro_all_narrow_old_same_shell_control_three_keys(self):
+        fence = self.old_state_fence()
+        keys = {}
+        for narrow in ("src/api", "src/web", ""):
+            keys[narrow] = state_file_of(tpng.run_bash(
+                fence, self.repo, dict(self.env, NARROW=narrow)))
+            self.assertEqual(keys[narrow], all_key(self.old_statepath, narrow))
+        self.assertEqual(len(set(keys.values())), 3, keys)
+
+    def test_repro_all_narrow_old_selection_selects_whole_tree(self):
+        # select_files.py is byte-identical to 2.15.0, so the working-tree
+        # copy runs the old selection.
+        rel = "scripts/select_files.py"
+        with open(os.path.join(tccv.PLUGIN_ROOT, rel), "rb") as fh:
+            self.assertEqual(fh.read(),
+                             _git_show(V215_COMMIT + ":" + V215_PREFIX + rel))
+        fence = old_fence(self.old_root, SCOPE_ALL_REL, SELECT_NEEDLE)
+        fresh = review_set_of(tpng.run_bash(fence, self.repo, SELECT_ENV))
+        self.assertEqual(fresh, sorted(ALL_FILES))
+        control = review_set_of(tpng.run_bash(
+            fence, self.repo, dict(SELECT_ENV, NARROW="src/api")))
+        self.assertEqual(control, ["src/api/a.py"])
+
+
+class AllNarrow(unittest.TestCase):
+    """The candidate: the guard prints `NARROW=`; the containment,
+    selection and state-key fences take that literal."""
+
+    def setUp(self):
+        self.repo = all_repo(self)
+        self.statepath = live_statepath()
+
+    def literal(self, typed):
+        return narrow_literal_for(
+            typed, lambda t: tpng.run_bash(new_guard(t), self.repo))
+
+    def test_all_narrow_candidate_three_distinct_keys(self):
+        keys = {}
+        for narrow in ("src/api", "src/web", ""):
+            literal = self.literal(narrow)
+            self.assertEqual(literal, narrow)
+            keys[narrow] = state_file_of(tpng.run_bash(
+                bind_narrow(state_all_text(), literal), self.repo))
+            self.assertEqual(keys[narrow], all_key(self.statepath, narrow))
+        self.assertEqual(len(set(keys.values())), 3, keys)
+
+    def test_all_narrow_candidate_selection_is_narrowed(self):
+        for typed, want in (("src/api", ["src/api/a.py"]),
+                            ("", sorted(ALL_FILES))):
+            with self.subTest(typed=typed):
+                ran = []
+                journey = all_journey(typed, self.repo, ran)
+                self.assertEqual(journey["review_set"], want)
+                self.assertEqual(journey["state_file"],
+                                 all_key(self.statepath, typed))
+
+    def test_all_narrow_guard_refuses_bad_input(self):
+        old_root = materialize_v215_scope(self)
+        for label, typed, old_refused in NARROW_REFUSE_ROWS:
+            with self.subTest(row=label):
+                repo = all_repo(self)
+                rc, out, err = tpng.run_bash(new_guard(typed), repo)
+                self.assertEqual(rc, 1, (out, err))
+                self.assertEqual(tpng.printed(out, "NARROW"), [])
+                self.assertEqual(tpng.markers(repo), [])
+                if old_refused:
+                    self.assertEqual(out, old_guard_refusal(old_root, typed,
+                                                            repo))
+
+    def test_all_narrow_reentry_uses_the_latest_literal(self):
+        guard = lambda t: tpng.run_bash(new_guard(t), self.repo)
+        for first in ("", "src/api"):
+            with self.subTest(first=first or "whole tree"):
+                transcript = ""
+                if first:
+                    transcript += guard(first)[1]
+                transcript += guard("src/web")[1]
+                latest = tpng.printed(transcript, "NARROW")[-1]
+                key = state_file_of(tpng.run_bash(
+                    bind_narrow(state_all_text(), latest), self.repo))
+                self.assertEqual(key, all_key(self.statepath, "src/web"))
+                self.assertNotEqual(key, all_key(self.statepath, ""))
+
+    def test_all_narrow_guard_refuses_a_line_break(self):
+        for typed in ("src/api\nsrc/web", "src/\rapi"):
+            with self.subTest(typed=typed):
+                rc, out, err = tpng.run_bash(new_guard(typed), self.repo)
+                self.assertEqual(rc, 1, (out, err))
+                self.assertIn(HALTED, err)
+                self.assertEqual(tpng.printed(out, "NARROW"), [])
+
+    def test_all_narrow_containment_refuses_a_symlink_escape(self):
+        repo = all_repo(self, symlink=True)
+        guard_py = os.path.join(tccv.PLUGIN_ROOT, "scripts", "guard.py")
+        rc, out, err = tpng.run_bash(new_guard(SYMLINK_ESCAPE), repo)
+        self.assertEqual((rc, tpng.printed(out, "NARROW")),
+                         (0, [SYMLINK_ESCAPE]), err)
+        rc, out, err = tpng.run_bash(bind_narrow(contain_text(),
+                                                 SYMLINK_ESCAPE),
+                                     repo, {"GUARD_PY": guard_py})
+        self.assertEqual(rc, 1, (out, err))
+        self.assertIn(CONTAIN_REFUSAL, out)
+        rc, out, err = tpng.run_bash(bind_narrow(contain_text(), "src/api"),
+                                     repo, {"GUARD_PY": guard_py})
+        self.assertEqual(rc, 0, (out, err))
+
+    def test_all_narrow_guard_prints_in_both_shells(self):
+        for shell in (tpng.BASH, ZSH):
+            with self.subTest(shell=shell):
+                rc, out, err = run_shell(shell, new_guard("src/api"),
+                                         self.repo)
+                self.assertEqual((rc, tpng.printed(out, "NARROW")),
+                                 (0, ["src/api"]), err)
+
+    def test_all_narrow_silent_guard_never_selects_the_whole_tree(self):
+        live = guard_narrow_text()
+        rc, out, _err = tpng.run_bash(new_guard("src/api", live), self.repo)
+        self.assertEqual((rc, tpng.printed(out, "NARROW")), (0, ["src/api"]))
+        line = "\n%s\n" % NARROW_TERMINATOR
+        self.assertEqual(live.count(line), 1)
+        silent = live.replace(line, "\n      %s\n" % NARROW_TERMINATOR)
+        rc, out, _err = tpng.run_bash(new_guard("src/api", silent), self.repo)
+        self.assertEqual((rc, out), (0, ""))
+        ran = []
+        with self.assertRaises(ScopeStop):
+            all_journey("src/api", self.repo, ran, guard_fence=silent)
+        self.assertEqual(ran, ["guard"])
+        self.assertFalse(os.path.exists(
+            os.path.join(self.repo, WHOLE_TREE_STATE_DIR)))
+
+        def never(_typed):
+            raise AssertionError("the guard ran for an empty narrow")
+        self.assertEqual(narrow_literal_for("", never), "")
+
+    def test_all_narrow_prose_stops_on_a_silent_guard(self):
+        texts = phases_texts()
+        self.assertEqual(
+            silent_fence_problems(texts, [NARROW_SILENT_SITE])
+            + empty_narrow_problems(texts[SCOPE_ALL_REL]), [])
+
+    def test_all_narrow_whole_tree_key_unchanged_from_2_15_0(self):
+        old_root = materialize_v215_scope(self)
+        old = state_file_of(tpng.run_bash(
+            old_fence(old_root, ALL_STATE_REL, STATE_ALL_NEEDLE), self.repo,
+            {"VC_ROOT": old_root}))
+        new = state_file_of(tpng.run_bash(
+            bind_narrow(state_all_text(), ""), self.repo))
+        self.assertEqual(new, old)
 
 
 if __name__ == "__main__":
