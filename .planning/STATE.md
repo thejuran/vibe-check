@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
-status: ready_to_plan
-last_updated: 2026-11-30T04:01:26.269Z
-last_activity: "2026-11-30 -- Phase 68 complete: 10/10 plans + code-review fixes WR-01..WR-04, IN-03, IN-07 (fb9e5664..9ee54fc8; WR-03 whole-tree --all key now :whole-tree per owner ruling); full suite on 9ee54fc8 5317 passed, 3 skipped; verification human_needed 15/15 offline, owner approved; 8 live checks -> Phase 71 (68-HUMAN-UAT.md); SA-01 + IN-01/02/04/05/06 -> backlog 999.50; SA-02/SA-03 accepted"
+status: "Phase 68 executed — PR #15 open, in review (not merged); next: discuss Phase 69"
+last_updated: "2026-11-30T04:35:05.000Z"
+last_activity: "2026-11-29 -- PR #15 opened for Phase 68 (feat/v2.16-phase-68 -> main; CI green on 241f9401; 8 live checks -> Phase 71)"
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 29
   completed_plans: 29
   percent: 50
-stopped_at: Phase 68 complete (10/10) — ready to discuss Phase 69
+stopped_at: Phase 68 PR #15 open, in review — ready to discuss Phase 69
 ---
 
 # Project State
@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 
 Phase: 69
 Plan: Not started
-Status: Ready to plan
-Last activity: 2026-11-30
+Status: Phase 68 executed — PR #15 open, in review (not merged)
+Last activity: 2026-11-29
 
 ## Operator Next Steps
 
