@@ -199,7 +199,29 @@ Plans:
   2. After the repair, the benign markers never execute through any inventoried helper or hook command form, while trusted sibling imports between the plugin's own scripts keep working and the offline suite passes.
   3. An empty or missing helper path refuses in the same call with a one-line message and runs nothing; normal helper and hook calls behave as on 2.15.0. Trusted interpreter, git/node configuration and OS permissions remain documented prerequisites, not sandboxed.
 
-**Plans**: TBD
+**Plans:** 6 plans
+
+Plans:
+**Wave 1**
+
+- [ ] 69-01-PLAN.md — Suite baseline; 999.43 reproductions on literal 2.15.0 (d5acc19) under bash and zsh; inventory of every helper and hook invocation with pinned counts
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 69-02-PLAN.md — `-E -s` on every instruction-file helper call; tree-wide lock, per-site empty-root refusal table, sibling-import and mutant tests; differential vs literal 2.15.0
+- [ ] 69-03-PLAN.md — Git-safety hook: `sh` exec-form wrapper that ignores startup settings and blocks with reinstall steps when its script is missing; decisions identical to 2.15.0
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 69-04-PLAN.md — Same-call `[ -f ]` check on the 12 guard / config / scorer calls: guard refuses, scorer halts, config uses defaults with a visible notice
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 69-05-PLAN.md — Per-consumer proof that a helper that cannot run is never reported as a completed step; the fences with no branch walked one by one
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 69-06-PLAN.md — README note (owner's wording); gate: full suite, stdlib, replay vs 2.15.0, intended-difference record (69-REPLAY.md), validation and backlog records
 
 ### Phase 70: Submission packaging and truthful claims
 
