@@ -25,9 +25,9 @@ Detection agents do NOT produce patches; you do. A finding gives you `file`, `li
    # /TRUST-01 resolver
 
    # step 0 gate — validate EVERY path known for this finding BEFORE the first Read/Edit.
-   # FAIL CLOSED: an unresolved $GUARD_PY, or any refused path, must make step 1 UNREACHABLE
+   # FAIL CLOSED: an unresolved or missing $GUARD_PY, or any refused path, must make step 1 UNREACHABLE
    # for this finding — not print a note and continue.
-   if [ -n "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$GREPO" --path "<path-1>" --path "<path-2>"; then
+   if [ -f "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$GREPO" --path "<path-1>" --path "<path-2>"; then
      : # every known path is contained — step 1 (Read) may now proceed for this finding
    else
      # record `errored` for the WHOLE finding and move on. Nothing has been read or written.
@@ -43,7 +43,7 @@ Detection agents do NOT produce patches; you do. A finding gives you `file`, `li
    **Siblings discovered later.** Step 0 validates every path you have AT DISPATCH: `finding.file` plus any path the orchestrator supplied. A sibling discovered while designing the fix (step 3/4) is validated by this SAME gate **BEFORE you READ it**, and it is re-validated with the complete set at step 6. A path you did not have at step 0 is never read and never edited unvalidated:
 
    ```bash
-   if [ -n "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$GREPO" --path "<sibling-path>"; then
+   if [ -f "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$GREPO" --path "<sibling-path>"; then
      : # this sibling may now be READ, and then edited
    else
      echo "sibling path refused — recording errored for this finding; the sibling was not read" >&2

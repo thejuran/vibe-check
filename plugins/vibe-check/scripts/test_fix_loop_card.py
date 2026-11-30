@@ -37,10 +37,14 @@ FIX_MD = os.path.join(PLUGIN_DIR, "agents", "fix.md")
 
 # sha256 of agents/fix.md after the D-08 commit-title paragraph (titles are
 # sanitized into the allowlist, never refused over punctuation), with every
-# helper call started as `python3 -E -s` (Python startup settings ignored).
+# helper call started as `python3 -E -s` (Python startup settings ignored),
+# and each `$GUARD_PY` call checked with `[ -f "$GUARD_PY" ]` (an empty,
+# missing or directory path refuses). With `-f` turned back into `-n` and the
+# step-0 comment's "or missing" removed, the file hashes to the previous pin
+# 6693bdd40b2e25f8077d964a1d6dfa707a69497bb70f2ed891575ecd21f8df3b.
 # Any further edit must re-pin deliberately.
 FIX_MD_SHA256 = (
-    "6693bdd40b2e25f8077d964a1d6dfa707a69497bb70f2ed891575ecd21f8df3b")
+    "15d995480849492216e030d7c2350673d5ee0d4f2411f79e75b7d9df2bcb49bb")
 
 CARD_HEADING = "### The fix-loop card"
 STEP_B_HEADING = "### Step B"

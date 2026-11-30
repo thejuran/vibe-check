@@ -42,10 +42,10 @@ VC_TYPED_NARROW_e2a7
       LITERAL_PREFIX="${NARROW%%\**}"          # everything before the first '*' ('' for a bare glob like *.md)
       if [ -z "$LITERAL_PREFIX" ]; then
         CONTAINED=1                            # empty prefix → repo root → contained
-      elif [ -n "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$ROOT" --path "$LITERAL_PREFIX"; then
+      elif [ -f "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$ROOT" --path "$LITERAL_PREFIX"; then
         CONTAINED=1                            # guard.py exit 0 — contained (missing-path tolerant)
       else
-        CONTAINED=0                            # escaped repo, OR $GUARD_PY unresolved (fail closed)
+        CONTAINED=0                            # escaped repo, OR $GUARD_PY unresolved or missing (fail closed)
       fi
       [ "$CONTAINED" = 1 ] || { echo "--all narrow scope escaped the repo root — refusing."; exit 1; }
       ```

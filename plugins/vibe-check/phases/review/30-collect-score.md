@@ -115,7 +115,7 @@ Tag policy: a NEW tag appearing mid-pass (e.g. `git fetch --tags`) is allowed an
    `$SCORE_PY` was bound ONCE by the Phase-0 TRUST-01 resolver and carried forward like `$CONFIG_THRESHOLDS` — substitute that resolved absolute path here and do NOT re-resolve (no repo-relative lookup, no cache glob, no marketplace path: a reviewed diff must never supply the scorer). Then apply THIS consumer's terminal arm — FAIL CLOSED (D-13):
    ```bash
    # (4) FAIL CLOSED — none resolved.
-   [ -n "$SCORE_PY" ] || { echo "score.py not found under the trusted plugin root (\$VC_ROOT='$VC_ROOT') — scoring cannot run, review HALTED." >&2; exit 1; }
+   [ -f "$SCORE_PY" ] || { echo "score.py not found under the trusted plugin root (\$VC_ROOT='$VC_ROOT') — scoring cannot run, review HALTED." >&2; exit 1; }
    ```
 
 4. **Build the envelope and INVOKE the script** (one JSON object on stdin → one enriched JSON object on stdout), using the same compound-Bash shape as the mode-5 `python3` heredoc in `$VC_ROOT/phases/review/00-scope-all.md` (`$(… python3 … )`, data in on stdin, stdout captured to a shell var, no temp file). Do NOT add `python3` to the frontmatter `allowed-tools` — it runs under the existing compound-Bash convention (only add `Bash(python3:*)` if a live permission prompt actually fires). The envelope keys:
@@ -132,13 +132,14 @@ Tag policy: a NEW tag appearing mid-pass (e.g. `git fetch --tags`) is allowed an
      **Round-trip in one line:** OMIT ⇒ `medium` cap ACTIVE (A1 default); inject `"off"` ⇒ cap DISABLED; inject a band name (including `"low"`) ⇒ cap at that band. score.py re-validates the injected value independently ("don't trust your input") and falls back to the `medium` cap on any unrecognized value, so a bad envelope value never crashes the scorer nor silently disables the cap. `/deep-review` inherits this key via its Phase-3 delegation — there is NO deep-review-side `idiom_floor` edit.
    ```bash
    # $SCORE_PY is the dev-safe-resolved path, always ending in scripts/score.py (step 3).
+   [ -f "$SCORE_PY" ] || { echo "score.py not found under the trusted plugin root (\$VC_ROOT='$VC_ROOT') — scoring cannot run, review HALTED." >&2; exit 1; }
    SCORED=$(printf '%s' "$FINDINGS_ENVELOPE_JSON" | python3 -E -s "$SCORE_PY")   # python3 … scripts/score.py
    SCORE_EXIT=$?
    ```
    The script returns `{ scored_by_script: true, findings: [survivors with `orchestrator_score`/`band`/`status`/`stable_hash`/`attribution` added], fixed_since_last: [...], filtered: [{file,line,title,reason}, …] }`. Dropped findings are ABSENT from `findings[]` and present in `filtered[]`; survivors are the cross-agent-deduped set with `attribution` already set and the `<threshold>` already applied. Phase 4 renders the `filtered[]` counts. The script also returns `resolved: [...]` — present only when a carried record was verified resolved; each entry carries `resolution` evidence (`source`, `agents`, `head_sha`); Phase 4 renders it and Phase 4.5 copies it unchanged. Every returned finding now carries `snapshot` (scorer-written; never edit it). A returned finding MAY carry `kept_open` (`below-min-confidence` | `sub-threshold`): a carried row this pass's filters dropped from scoring, re-emitted with its prior-pass scored fields so the obligation stays open (D-02) — it is a finding like any other for Phase 4/4.5/Finalize; copy it unchanged.
 
 5. **FAIL-CLOSED check (CRITICAL — the un-skippability point, CORE-03).** Immediately after the invocation, STOP the review (do NOT proceed to Phase 4 render) if ANY of these is true:
-   - the resolved `$SCORE_PY` did not exist (already handled fail-closed in step 3), or `python3` is unavailable;
+   - the resolved `$SCORE_PY` did not exist (already handled fail-closed in step 3, and stopped by the invocation fence itself, which prints the `review HALTED` line and exits 1 before `SCORED` is assigned), or `python3` is unavailable;
    - the process exited **NON-ZERO** (`$SCORE_EXIT` ≠ 0 — e.g. the script's fail-closed shim on unparseable stdin);
    - stdout (`$SCORED`) is empty or NOT valid JSON;
    - the top-level `scored_by_script` is not `true`;

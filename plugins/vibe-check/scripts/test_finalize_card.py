@@ -1732,7 +1732,11 @@ FILL_HEAD = "\nFill from state:\n"
 # ` -E -s` after `python3` in the helper calls of that text (startup settings
 # ignored); with those flags removed the text hashes to the 2.14.1 digest
 # 4714f17cc2bc5ff8ba6a6f9c3a4cfef456d5aed9486d15959ad300e2afafcd28.
-FILL_RULES_SHA256 = ("39e95617f3f94506b22bcf56885353dfe3a95ea9f92e15c3be742e83443138c7")
+# Then the guard command of the fix-commit lookup became the self-contained
+# `if [ -f "$GUARD_PY" ]; then …; else echo "vibe-check: guard.py …" >&2;
+# false; fi` form; with that wrapper removed the text hashes to the previous
+# pin 39e95617f3f94506b22bcf56885353dfe3a95ea9f92e15c3be742e83443138c7.
+FILL_RULES_SHA256 = ("2d6677b04c5b3772b55b6b191260112862503a3ed8b5a5fbe583c4357fa641f9")
 
 
 def fill_rules(text):

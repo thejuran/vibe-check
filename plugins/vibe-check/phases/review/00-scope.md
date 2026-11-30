@@ -128,10 +128,10 @@ VC_TYPED_PHASE_3d9c
 
    **After resolution, verify containment.** Confirm the resolved phase dir is a descendant of `.planning/` (the common root of both layouts) via the ONE tested guard (Fable A7/B2 — the old inline `case "$PHASE_REAL/" in "$PLANNING_ROOT/"*` copy failed OPEN when `cd .planning` failed and left `$PLANNING_ROOT` empty). `$PHASE_DIR` here is the literal printed after `PHASE_DIR=` — substitute it; a shell variable does not survive into a separate Bash call. It is CWD-relative (`scope_bind.py phase` prints `.planning/...`), so absolutize it with `$PWD` — guard.py resolves a RELATIVE `--path` against `--root`, which would double the `.planning/` prefix here:
    ```bash
-   [ -n "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$PWD/.planning" --path "$PWD/$PHASE_DIR" \
+   [ -f "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$PWD/.planning" --path "$PWD/$PHASE_DIR" \
      || { echo "Phase resolution escaped .planning/ — refusing."; exit 1; }
    ```
-   (Fail closed both ways: an empty `$GUARD_PY` short-circuits `&&` to the refusal arm, and a non-zero guard exit refuses.)
+   (Fail closed both ways: an empty or missing `$GUARD_PY` short-circuits `&&` to the refusal arm, and a non-zero guard exit refuses.)
 
    Then, in its own Bash call BEFORE the phase diff is assembled, take the same working-tree snapshot as mode 1 (the mode-1 `worktree_snap.py take --root "$GREPO"` fence, run here) and carry its printed `REVIEWED_SNAPSHOT=` literal to Phase 3 the same way. Skip it on `--finalize` (`FINALIZE_MODE=1`), exactly as in mode 1: that run never reaches Phase 3's collect, so a snapshot would only be left behind.
 
