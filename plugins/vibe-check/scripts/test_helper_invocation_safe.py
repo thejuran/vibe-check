@@ -2397,5 +2397,128 @@ class BoundVarMutants(unittest.TestCase):
         self._each(lambda v: "true", "empty", check)
 
 
+# The owner's note on what helper safety covers (D-10), word for word. Both
+# READMEs carry it as one paragraph; later documentation must not contradict
+# it.
+HELPER_SAFETY_NOTE = (
+    "vibe-check prevents reviewed repositories from injecting Python startup "
+    "code into its helpers and refuses helper calls with empty or missing "
+    "paths. It trusts your Python interpreter and virtual environment, along "
+    "with your Git and Node installations and configuration; it does not "
+    "sandbox those prerequisites.")
+PLUGIN_README = os.path.join(tccv.PLUGIN_ROOT, "README.md")
+ROOT_README = os.path.join(tccv.REPO_ROOT, "README.md")
+README_SITES = (PLUGIN_README, ROOT_README)
+ROOT_README_HELPER_HEADING = (
+    "**Also after 2.15.0 (not yet released) — helper and hook safety.**")
+ROOT_README_HELPER_PHRASES = (
+    "no switch", "VIBE_CHECK_PLUGIN_ROOT", "default settings",
+    "separate terminal", "claude plugin uninstall vibe-check@thejuran",
+    "claude plugin install vibe-check@thejuran")
+SANDBOX_CLAIMS = ("sandboxes your", "isolates your interpreter")
+
+
+def _collapse(text):
+    return " ".join(text.split())
+
+
+def _read_text(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        return fh.read()
+
+
+def readme_note_problems(sites):
+    """One problem per (path, text) whose text, with runs of whitespace
+    collapsed, does not hold HELPER_SAFETY_NOTE."""
+    return ["%s lacks the helper safety note" % path
+            for path, text in sites
+            if HELPER_SAFETY_NOTE not in _collapse(text)]
+
+
+def root_readme_helper_block(text):
+    """The root README's helper-safety block: its heading through the line
+    before the next blank line; empty if the heading is absent."""
+    start = text.find(ROOT_README_HELPER_HEADING)
+    if start < 0:
+        return ""
+    end = text.find("\n\n", start)
+    return text[start:] if end < 0 else text[start:end]
+
+
+def _phase_69_text(path, text):
+    """The text this phase adds to `path`: the whole plugin README, or the
+    root README's helper-safety block."""
+    if path == ROOT_README:
+        return root_readme_helper_block(text)
+    return text
+
+
+class Readme(unittest.TestCase):
+    """The owner's note is in both READMEs word for word, the root README
+    says what a user will notice, and nothing claims a sandbox."""
+
+    def sites(self):
+        return [(path, _read_text(path)) for path in README_SITES]
+
+    def test_note_is_verbatim_in_every_copy(self):
+        self.assertEqual(readme_note_problems(self.sites()), [])
+
+    def _mutant_each_copy(self, mutate):
+        sites = self.sites()
+        for index, (path, text) in enumerate(sites):
+            with self.subTest(path=path):
+                mutated = mutate(text)
+                self.assertNotEqual(mutated, text)
+                mutant_sites = list(sites)
+                mutant_sites[index] = (path, mutated)
+                self.assertEqual(readme_note_problems(mutant_sites),
+                                 ["%s lacks the helper safety note" % path])
+
+    def test_mutant_dropping_the_note_trips(self):
+        def drop(text):
+            collapsed = _collapse(text)
+            self.assertIn(HELPER_SAFETY_NOTE, collapsed)
+            return collapsed.replace(HELPER_SAFETY_NOTE, "")
+        self._mutant_each_copy(drop)
+
+    def test_mutant_rewording_the_note_trips(self):
+        def reword(text):
+            collapsed = _collapse(text)
+            self.assertIn(HELPER_SAFETY_NOTE, collapsed)
+            return collapsed.replace(
+                HELPER_SAFETY_NOTE,
+                HELPER_SAFETY_NOTE.replace("sandbox", "isolate"))
+        self._mutant_each_copy(reword)
+
+    def test_note_is_one_paragraph_in_every_copy(self):
+        for path, text in self.sites():
+            with self.subTest(path=path):
+                paragraphs = [p for p in re.split(r"\n\s*\n", text)
+                              if HELPER_SAFETY_NOTE in _collapse(p)]
+                self.assertEqual(len(paragraphs), 1)
+
+    def test_root_readme_names_what_users_notice(self):
+        text = _read_text(ROOT_README)
+        self.assertEqual(text.count(ROOT_README_HELPER_HEADING), 1)
+        block = root_readme_helper_block(text)
+        self.assertIn(HELPER_SAFETY_NOTE, _collapse(block))
+        for phrase in ROOT_README_HELPER_PHRASES:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, block)
+
+    def test_readmes_claim_no_sandbox(self):
+        for path, text in self.sites():
+            added = _phase_69_text(path, text)
+            self.assertTrue(added.strip(), path)
+            for claim in SANDBOX_CLAIMS:
+                with self.subTest(path=path, claim=claim):
+                    self.assertNotIn(claim, added)
+
+    def test_plugin_readme_holds_no_helper_invocation(self):
+        text = _read_text(PLUGIN_README)
+        self.assertNotIn("python3", text)
+        self.assertEqual(helper_calls(text, "README.md"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
