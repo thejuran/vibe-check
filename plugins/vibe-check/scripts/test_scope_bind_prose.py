@@ -3843,5 +3843,538 @@ class LegacyState(OwnerCase):
                     self.assertEqual(read_file(path), data, path)
 
 
+# --------------------------------------------------------------------------- #
+# Every Close out refusal clears by the commands it names (D-08; Phase 66
+# D-16: no refusal loops). A named command is replayed the way Phase 0
+# routes it: its scope text goes through the live PR-check, range-check,
+# phase-lookup or narrow-guard fence, and the printed literal is what the
+# key fence and the owner check get.
+# --------------------------------------------------------------------------- #
+FINALIZE_FLAG = "--finalize"
+_SWITCH_STEP = re.compile(r"Switch to branch (\S+) and run (/\S.*)")
+CLEAR_FILES = {"src/api/a.py": "x = 1\n", "src/web/b.py": "x = 1\n",
+               "top.py": "x = 1\n", ".planning/phases/repo-x/.keep": "",
+               ".planning/phases/repo-feat/.keep": ""}
+OWNER_BRANCHES_CLEAR = ("feat/a", "feat-a", "x")
+THIS_BRANCHES_CLEAR = ("feat", "feat-a")
+
+
+class QuietJourney(Journey):
+    """A Journey whose persisted passes found nothing: the saved progress
+    holds no open finding, so a Close out that reaches Finalize may write
+    the report."""
+
+    def persist(self, pass_number):
+        super().persist(pass_number)
+        state = self.state()
+        state["passes"][-1]["findings"] = []
+        problems = state_shape.check_state(state,
+                                           state_shape.load_schema("future"))
+        if problems:
+            raise AssertionError("persisted state invalid: %r" % problems)
+        write_json(self.path(), state)
+
+
+def split_command(named, word):
+    """(scope text, finalize word) of a named `/<word> [scope] [--finalize]`
+    command."""
+    prefix = "/" + word
+    if named != prefix and not named.startswith(prefix + " "):
+        raise AssertionError("%r is not a /%s command" % (named, word))
+    words = named[len(prefix):].split()
+    finalize = "0"
+    if words and words[-1] == FINALIZE_FLAG:
+        finalize, words = "1", words[:-1]
+    return " ".join(words), finalize
+
+
+def replay(j, named, word="review"):
+    """Phase 0 and the Phase 0.5 key of the named command, through the live
+    fences, in the order 00-scope.md tries the routes (PR, range, GSD
+    phase; `--all` and no scope have their own) -> (kind, value, finalize
+    word). The key is bound and, off `--all`, the migration has run."""
+    scope, finalize = split_command(named, word)
+    if scope == "":
+        j.bind("default")
+        j.migrate()
+        return "default", "", finalize
+    if scope == "--all" or scope.startswith("--all "):
+        literal = narrow_literal_for(scope[len("--all"):].strip(),
+                                     lambda t: j.run(new_guard(t)))
+        j.bind("all", literal)
+        return "all", literal, finalize
+    if scope.isdigit() or scope.startswith("https://"):
+        kind, value = "pr", j.pr(scope)[1]
+        j.bind("pr")
+    elif ".." in scope:
+        kind, value = "range", j.range(scope)
+        j.bind("range")
+    else:
+        rc, out, err = j.run(new_lookup(scope))
+        if rc != 0:
+            raise AssertionError("phase lookup refused %r: %s" % (scope, err))
+        kind, value = "gsd", tccv.printed_literal(out, "PHASE_ID")
+        j.bind("gsd", value)
+    j.migrate()
+    return kind, value, finalize
+
+
+def parse_step(step):
+    """(branch to switch to, or None; command) of an owner close-out step."""
+    found = _SWITCH_STEP.fullmatch(step)
+    if found:
+        return found.group(1), found.group(2)
+    if step.startswith("Run "):
+        return None, step[len("Run "):]
+    raise AssertionError("not a close-out step: %r" % step)
+
+
+def named_command_problems(refusal, commands):
+    """[] when every command replayed is named, verbatim, in the refusal."""
+    return ["%r is not named in the refusal" % c for c in commands
+            if c not in refusal]
+
+
+def finalize_entry(case, j, kind):
+    """The working-tree finalize_inputs.py on the bound state file with a
+    fresh empty fingerprint file and the route's switches -> (rc, answer)."""
+    blob = os.path.join(_temp_dir(case, "blobs-"), "blobs.json")
+    with open(blob, "wb"):
+        pass
+    switches = {"pr_mode": kind == "pr", "range_mode": kind == "range"}
+    rc, out = tcf.run_new_cli(tcf.argv_for(j.path(), blob, switches), j.repo)
+    return rc, (json.loads(out) if rc == 0 else out)
+
+
+# (label, owner branch, owner command, this branch, this command, owner
+#  display, owner close-out step, this display); %s = the command word.
+OWNER_REFUSALS = (
+    ("default on another branch", "feat/a", "/%s", "feat-a", "/%s",
+     "branch feat/a", "Switch to branch feat/a and run /%s --finalize",
+     "branch feat-a"),
+    ("pr number", "feat/a", "/%s 12", "feat/a", "/%s 13",
+     "PR #12", "Run /%s 12 --finalize", "PR #13"),
+    ("pr in another repository", "feat/a",
+     "/%s https://github.com/other/repo/pull/12", "feat/a", "/%s 12",
+     "PR github.com/other/repo#12",
+     "Run /%s https://github.com/other/repo/pull/12 --finalize", "PR #12"),
+    ("range", "feat/a", "/%s main..feat/a", "feat/a", "/%s main...feat/a",
+     "range main..feat/a", "Run /%s main..feat/a --finalize",
+     "range main...feat/a"),
+    ("gsd", "x", "/%s repo-x", "x", "/%s",
+     "phase repo-x", "Run /%s repo-x --finalize", "branch x"),
+    ("all narrow", "feat/a", "/%s --all src/api", "feat/a",
+     "/%s --all src/web", "--all src/api", "Run /%s --all src/api --finalize",
+     "--all src/web"),
+    ("all whole tree", "feat/a", "/%s --all", "feat/a", "/%s --all src",
+     "--all (whole tree)", "Run /%s --all --finalize", "--all src"),
+)
+
+# Saved progress with no owner or an invalid one: only "start this" exists.
+# (label, stored target (absent = None), refusal template, this command,
+#  this display, this branch)
+NO_OWNER_REFUSALS = (
+    ("legacy default", None, "legacy", "/%s", "branch feat-a", "feat-a"),
+    ("legacy pr", None, "legacy", "/%s 13", "PR #13", "feat-a"),
+    ("legacy range", None, "legacy", "/%s main..feat", "range main..feat",
+     "feat-a"),
+    ("legacy all", None, "legacy", "/%s --all src/web", "--all src/web",
+     "feat-a"),
+    ("legacy gsd not proven", None, "legacy", "/%s repo-feat",
+     "phase repo-feat", "feat"),
+    ("invalid owner: a PR web address",
+     {"kind": "pr", "value": "https://github.com/hostile-o/r/pull/13"},
+     "unmatched", "/%s 13", "PR #13", "feat-a"),
+    ("invalid owner: unknown kind", {"kind": "branch", "value": "feat"},
+     "unmatched", "/%s", "branch feat", "feat"),
+    ("invalid owner: not an object", "feat-a", "unmatched", "/%s",
+     "branch feat-a", "feat-a"),
+)
+_NO_OWNER_TEMPLATE = {"legacy": scope_bind.REFUSE_LEGACY,
+                      "unmatched": scope_bind.REFUSE_UNMATCHED}
+
+
+def mismatch_start_rows():
+    """The 68-05 mismatch grid as start-this rows: (label, stored owner,
+    expected refusal template args, this command, this branch)."""
+    rows = []
+    for (label, owner, owner_disp, step, kind, value, this_disp,
+         cmd) in tsb.MISMATCH_ROWS:
+        rows.append((label, owner, (owner_disp, this_disp, step, owner_disp,
+                                    cmd, this_disp), cmd,
+                     value if kind == "default" else "feat-a", kind, value))
+    return rows
+
+
+class RefusalClears(OwnerCase):
+    """For a refusal R printed for (owner O, this target T, file F): the
+    owner step binds F again with TARGET=match and reaches Finalize; the
+    start-this step archives F and, after one persisted pass, T's Close out
+    is TARGET=match and reaches Finalize."""
+
+    def setUp(self):
+        self.gh = stub_gh(self)
+
+    def quiet(self, branches=OWNER_BRANCHES_CLEAR, start="feat/a"):
+        repo = owner_repo(self, origin=SAME_REPO_ORIGIN, branches=branches,
+                          start=start, files=CLEAR_FILES)
+        return QuietJourney(self, repo, path=self.gh)
+
+    def assert_reaches_finalize(self, j, kind):
+        rc, answer = finalize_entry(self, j, kind)
+        self.assertEqual(rc, 0, answer)
+        self.assertEqual((answer["action"], answer["next"]),
+                         ("write", "write-review-md"))
+
+    # -- producing a refusal ------------------------------------------- #
+    def owner_refusal(self, row, word):
+        """The owner reviewed for real, then this target's Close out ->
+        dict(j, err, owner (kind, value, file), this (kind, value, file),
+        before)."""
+        (_label, o_branch, o_cmd, t_branch, t_cmd, o_disp, step,
+         t_disp) = row
+        j = self.quiet()
+        j.checkout(o_branch)
+        kind_o, value_o, _fin = replay(j, o_cmd % word, word)
+        self.assert_target(j.check(kind_o, value_o, "0", command=word), "new")
+        j.persist(1)
+        self.assertEqual(j.stamp(kind_o, value_o),
+                         (0, "TARGET_RECORD=written\n", ""))
+        owner_file = j.state_file
+        j.checkout(t_branch)
+        kind_t, value_t, fin = replay(j, t_cmd % word + " " + FINALIZE_FLAG,
+                                      word)
+        self.assertEqual(fin, "1")
+        if j.state_file != owner_file:
+            # The `--all` key is a function of the narrow: another scope's
+            # progress reaches this key only as a copy.
+            self.assertEqual((kind_o, kind_t), ("all", "all"))
+            with open(j.path(), "wb") as fh:
+                fh.write(read_file(j.path(owner_file)))
+        before = j.state_bytes()
+        result = j.check(kind_t, value_t, "1", command=word)
+        self.assert_refused(j, result, before, o_disp, t_disp, step % word,
+                            t_cmd % word)
+        return {"j": j, "err": result["err"], "before": before,
+                "owner": (kind_o, value_o, owner_file),
+                "this": (kind_t, value_t, j.state_file)}
+
+    def start_refusal(self, stored, this_cmd, this_branch, want_err, word):
+        """`stored` saved at this target's key, then its Close out ->
+        dict(j, err, this (kind, value), before)."""
+        j = self.quiet(branches=THIS_BRANCHES_CLEAR, start="feat-a")
+        j.checkout(this_branch)
+        kind, value, fin = replay(j, this_cmd + " " + FINALIZE_FLAG, word)
+        self.assertEqual(fin, "1")
+        j.plant(stored)
+        before = j.state_bytes()
+        result = j.check(kind, value, "1", command=word)
+        self.assertEqual((result["rc"], result["out"], result["err"]),
+                         (1, "", want_err))
+        self.assertEqual(j.state_bytes(), before)
+        self.assertEqual(j.superseded(), [])
+        return {"j": j, "err": result["err"], "this": (kind, value),
+                "before": before}
+
+    def start_rows(self, word):
+        """Every start-this case -> [(label, refusal dict, this command)]."""
+        out = []
+        for (label, owner, args, cmd, branch, kind,
+             value) in mismatch_start_rows():
+            want = scope_bind.REFUSE_OWNER % (args[0], args[1],
+                                              args[2] % word, args[3],
+                                              args[4] % word, args[5])
+            got = self.start_refusal(owner, cmd % word, branch, want, word)
+            if kind == "default":
+                # The default owner value is read from git inside the fence.
+                self.assertEqual(gitfixture.git(
+                    got["j"].repo, "branch", "--show-current").stdout.strip(),
+                    value, label)
+                value = ""
+            self.assertEqual(got["this"], (kind, value), label)
+            out.append((label, got, cmd % word))
+        for label, stored, form, cmd, disp, branch in NO_OWNER_REFUSALS:
+            want = _NO_OWNER_TEMPLATE[form] % (cmd % word, disp)
+            out.append((label, self.start_refusal(stored, cmd % word, branch,
+                                                  want, word), cmd % word))
+        return out
+
+    # -- the two steps --------------------------------------------------- #
+    def clear_by_owner_step(self, row, word):
+        got = self.owner_refusal(row, word)
+        j = got["j"]
+        kind_o, value_o, owner_file = got["owner"]
+        this_file = got["this"][2]
+        branch, command = parse_step(row[6] % word)
+        self.assertEqual(named_command_problems(
+            got["err"], [row[6] % word, command]), [])
+        if branch is not None:
+            j.checkout(branch)
+        self.assertEqual(replay(j, command, word), (kind_o, value_o, "1"))
+        self.assert_target(j.check(kind_o, value_o, "1", command=word),
+                           "match")
+        if kind_o == "all":
+            # The owner's own progress, at the owner's own key; the copy at
+            # this scope's key is untouched (only start-this clears it).
+            self.assertEqual(j.state_file, owner_file)
+            self.assertNotEqual(owner_file, this_file)
+        else:
+            self.assertEqual(j.state_file, this_file)
+        self.assertEqual(read_file(j.path(this_file)), got["before"])
+        self.assert_reaches_finalize(j, kind_o)
+
+    def clear_by_start_this(self, got, command, word):
+        j = got["j"]
+        kind, value = got["this"]
+        self.assertEqual(named_command_problems(got["err"], [command]), [])
+        self.assertEqual(replay(j, command, word), (kind, value, "0"))
+        result = j.check(kind, value, "0", command=word)
+        self.assert_target(result, "set-aside")
+        self.assertEqual(read_file(j.path(result["superseded"])),
+                         got["before"])
+        j.persist(1)
+        self.assertEqual(j.stamp(kind, value),
+                         (0, "TARGET_RECORD=written\n", ""))
+        self.assertEqual(replay(j, command + " " + FINALIZE_FLAG, word),
+                         (kind, value, "1"))
+        self.assert_target(j.check(kind, value, "1", command=word), "match")
+        self.assert_reaches_finalize(j, kind)
+
+    # -- the tests ------------------------------------------------------- #
+    def test_refusal_clears_owner_step(self):
+        for row in OWNER_REFUSALS:
+            with self.subTest(owner=row[0]):
+                self.clear_by_owner_step(row, "review")
+
+    def test_refusal_clears_start_this_step(self):
+        for row in OWNER_REFUSALS:
+            with self.subTest(owner=row[0]):
+                got = self.owner_refusal(row, "review")
+                got["this"] = got["this"][:2]
+                self.clear_by_start_this(got, row[4] % "review", "review")
+        for label, got, command in self.start_rows("review"):
+            with self.subTest(pair=label):
+                self.clear_by_start_this(got, command, "review")
+
+    def test_refusal_names_commands_that_exist_in_the_message(self):
+        for row in OWNER_REFUSALS:
+            with self.subTest(owner=row[0]):
+                got = self.owner_refusal(row, "review")
+                step = row[6] % "review"
+                branch, command = parse_step(step)
+                named = [step, command, row[4] % "review"]
+                if branch is not None:
+                    named.append("Switch to branch %s " % branch)
+                self.assertEqual(named_command_problems(got["err"], named),
+                                 [])
+        for label, got, command in self.start_rows("review"):
+            with self.subTest(pair=label):
+                self.assertEqual(named_command_problems(got["err"],
+                                                        [command]), [])
+
+    def test_mutant_refusal_names_missing_command_trips(self):
+        row = OWNER_REFUSALS[1]
+        got = self.owner_refusal(row, "review")
+        step = row[6] % "review"
+        _branch, command = parse_step(step)
+        self.assertEqual(named_command_problems(got["err"], [command]), [])
+        self.assertEqual(got["err"].count(command), 1)
+        mutant = got["err"].replace(command, "Run the owner's close-out")
+        self.assertEqual(named_command_problems(mutant, [command]),
+                         ["%r is not named in the refusal" % command])
+        # A command the message does not name is reported, too.
+        self.assertEqual(named_command_problems(got["err"],
+                                                ["/review 14 --finalize"]),
+                         ["'/review 14 --finalize' is not named in the "
+                          "refusal"])
+
+    def test_refusal_deep_review_command_word(self):
+        for row in OWNER_REFUSALS:
+            with self.subTest(owner=row[0]):
+                self.clear_by_owner_step(row, "deep-review")
+        for label, got, command in self.start_rows("deep-review"):
+            with self.subTest(pair=label):
+                self.assertIn("/deep-review", got["err"])
+                self.assertNotIn("/review",
+                                 got["err"].replace("/deep-review", ""))
+                self.clear_by_start_this(got, command, "deep-review")
+
+    def test_refusal_never_fires_across_pr_forms(self):
+        for first in ("13", PR_ADDRESS):
+            for later in ("13", PR_ADDRESS, PR_ADDRESS + "/files",
+                          PR_ADDRESS + "/"):
+                with self.subTest(first=first, later=later):
+                    j = self.quiet()
+                    kind, value, _fin = replay(j, "/review " + first)
+                    self.assertEqual((kind, value), ("pr", "13"))
+                    self.assert_target(j.check(kind, value, "0"), "new")
+                    j.persist(1)
+                    j.stamp(kind, value)
+                    key, before = j.state_file, j.state_bytes()
+                    self.assertEqual(replay(j, "/review %s --finalize"
+                                            % later), ("pr", "13", "1"))
+                    self.assertEqual(j.state_file, key)
+                    self.assert_target(j.check("pr", "13", "1"), "match")
+                    self.assertEqual(j.state_bytes(), before)
+                    self.assertEqual(j.superseded(), [])
+                    self.assert_reaches_finalize(j, "pr")
+
+
+# --------------------------------------------------------------------------- #
+# The state key against the literal 2.15.0 key fences (BIND-03: no
+# state-format migration; D-05). Each fence runs in a fresh process; the
+# 2.15.0 `--all` fence is given nothing (a fresh shell has no NARROW).
+# --------------------------------------------------------------------------- #
+STATE_REPO_NAMES = ("r", "02", "my.repo")
+STATE_BRANCHES = ("main", "feat/a", "feat-a", "release/1.2")
+LONG_PHASE_ID = "07-a-phase-folder-name-of-sixty-characters-for-the-key-grids"
+STATE_GSD_IDS = ("02-code-review", LONG_PHASE_ID)
+STATE_NARROWS = ("", "src/api", "src/*.py")
+SLUG_STEP = " | tr '/' '-'"
+STATE_GRID = tuple(
+    [(route, name, branch, "") for route in ("default", "pr", "range")
+     for name in STATE_REPO_NAMES for branch in STATE_BRANCHES]
+    + [("gsd", name, "main", phase_id) for name in STATE_REPO_NAMES
+       for phase_id in STATE_GSD_IDS]
+    + [("all", name, branch, narrow) for name in STATE_REPO_NAMES
+       for branch in STATE_BRANCHES for narrow in STATE_NARROWS])
+# Case kinds whose STATE_FILE= and LEGACY_STATE_FILE= must equal 2.15.0's.
+MUST_NOT_DIFFER_STATE = ("default", "pr", "range", "gsd", "all whole tree")
+# The one listed difference: kind -> what differs.
+LISTED_STATE = {
+    "all narrowed": "fresh shell: 2.15.0 binds the whole-tree key, the "
+                    "candidate binds the narrow's own key (999.45)",
+}
+
+
+def state_case_kind(case):
+    route, _name, _branch, extra = case
+    if route != "all":
+        return route
+    return "all narrowed" if extra else "all whole tree"
+
+
+def _bound(result, legacy=True):
+    rc, out, err = result
+    if rc != 0:
+        return ("refused", err.strip())
+    return (tccv.printed_literal(out, "STATE_FILE"),
+            tccv.printed_literal(out, "LEGACY_STATE_FILE") if legacy else None)
+
+
+def state_repos(case):
+    return {name: owner_repo(case, name=name,
+                             branches=STATE_BRANCHES[1:], start="main")
+            for name in STATE_REPO_NAMES}
+
+
+def state_binding_differences(case, old_root, other_fence=None,
+                              all_fence=None):
+    """Every problem with the candidate key fences against the literal
+    2.15.0 ones over STATE_GRID: a MUST_NOT_DIFFER case that differs or does
+    not bind, or a LISTED case that does not differ the named way. [] when
+    only the listed difference exists."""
+    other_fence = other_fence or tccv.fence_holding(STATE_REL,
+                                                    OTHER_KEY_NEEDLE)
+    all_fence = all_fence or state_all_text()
+    gsd_fence = tccv.fence_holding(STATE_REL, GSD_KEY_NEEDLE)
+    old_other = old_fence(old_root, STATE_REL, OTHER_KEY_NEEDLE)
+    old_gsd = old_fence(old_root, STATE_REL, GSD_KEY_NEEDLE)
+    old_all = old_fence(old_root, ALL_STATE_REL, STATE_ALL_NEEDLE)
+    statepath = live_statepath()
+    repos = state_repos(case)
+    other = {}
+    problems = []
+    for item in STATE_GRID:
+        route, name, branch, extra = item
+        repo = repos[name]
+        gitfixture.git(repo, "checkout", "-q", branch)
+        if route in ("default", "pr", "range"):
+            # One fence serves all three routes, old and new alike.
+            if (name, branch) not in other:
+                other[(name, branch)] = (
+                    _bound(tpng.run_bash(old_other, repo)),
+                    _bound(tpng.run_bash(other_fence, repo)))
+            old, new = other[(name, branch)]
+        elif route == "gsd":
+            pair = [("${PHASE_ID}", extra)]
+            old = _bound(tpng.run_bash(tccv.substitute(old_gsd, pair), repo))
+            new = _bound(tpng.run_bash(tccv.substitute(gsd_fence, pair),
+                                       repo))
+        else:
+            old = _bound(tpng.run_bash(old_all, repo, {"VC_ROOT": old_root}),
+                         legacy=False)
+            new = _bound(tpng.run_bash(
+                all_fence.replace(NARROW_LITERAL, '"%s"' % extra), repo),
+                legacy=False)
+        label = "%s repo=%s branch=%s %r" % (route, name, branch, extra)
+        if state_case_kind(item) in LISTED_STATE:
+            whole = statepath.resolve_current("all", repo=name, branch=branch,
+                                              narrow="")[0]
+            want = statepath.resolve_current("all", repo=name, branch=branch,
+                                             narrow=extra)[0]
+            if old != (whole, None):
+                problems.append("%s: 2.15.0 gave %r, not the whole-tree key "
+                                "%r" % (label, old, whole))
+            if new != (want, None) or new == old:
+                problems.append("%s: listed difference absent (new %r, want "
+                                "%r)" % (label, new, want))
+        elif old != new:
+            problems.append("%s: unlisted difference: old %r != new %r"
+                            % (label, old, new))
+        elif old[0] == "refused":
+            problems.append("%s: did not bind (%r)" % (label, old))
+    return problems
+
+
+class OnlyIntendedStateBinding(unittest.TestCase):
+    """Both directions: the narrowed `--all` key is the one listed
+    difference, and no other state key moved from 2.15.0."""
+
+    def setUp(self):
+        self.old_root = materialize_v215_scope(self)
+
+    def test_only_intended_state_binding_differences_from_2_15_0(self):
+        self.assertEqual(state_binding_differences(self, self.old_root), [])
+
+    def test_only_intended_state_binding_list_is_exhaustive(self):
+        self.assertEqual(len(STATE_GRID), len(set(STATE_GRID)))
+        self.assertEqual(len(LONG_PHASE_ID), 60)
+        kinds = [state_case_kind(c) for c in STATE_GRID]
+        for kind in kinds:
+            self.assertEqual((kind in MUST_NOT_DIFFER_STATE)
+                             + (kind in LISTED_STATE), 1, kind)
+        # No dead entry: every listed kind occurs in the grid.
+        self.assertEqual(set(kinds),
+                         set(MUST_NOT_DIFFER_STATE) | set(LISTED_STATE))
+        self.assertEqual(len(LISTED_STATE), 1)
+        # The live fences are the ones the grid runs.
+        self.assertEqual(tccv.fence_holding(STATE_REL, OTHER_KEY_NEEDLE)
+                         .count(SLUG_STEP), 1)
+        self.assertEqual(state_all_text().count(NARROW_LITERAL), 1)
+
+    def test_only_intended_state_binding_mutant_slug_changed_trips(self):
+        live = tccv.fence_holding(STATE_REL, OTHER_KEY_NEEDLE)
+        self.assertEqual(live.count(SLUG_STEP), 1)
+        problems = state_binding_differences(
+            self, self.old_root, other_fence=live.replace(SLUG_STEP, ""))
+        slashed = [b for b in STATE_BRANCHES if "/" in b]
+        self.assertEqual(len(problems), 3 * len(STATE_REPO_NAMES)
+                         * len(slashed), problems)
+        self.assertTrue(all("unlisted difference" in p for p in problems),
+                        problems)
+
+    def test_only_intended_state_binding_mutant_narrow_ignored_trips(self):
+        live = state_all_text()
+        problems = state_binding_differences(
+            self, self.old_root,
+            all_fence=live.replace(NARROW_LITERAL, '""'))
+        narrowed = [n for n in STATE_NARROWS if n]
+        self.assertEqual(len(problems), len(STATE_REPO_NAMES)
+                         * len(STATE_BRANCHES) * len(narrowed), problems)
+        self.assertTrue(all("listed difference absent" in p
+                            for p in problems), problems)
+
+
 if __name__ == "__main__":
     unittest.main()
