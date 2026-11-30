@@ -41,7 +41,10 @@ sys.path.insert(0, SCRIPTS_DIR)
 
 import gitfixture  # noqa: E402  (shared temp-repo helper)
 import scope_bind  # noqa: E402  (the refusal messages, never re-typed)
+import state_shape  # noqa: E402  (a persisted pass is schema-valid)
+import test_closeout_fresh as tcf  # noqa: E402  (the d5acc19 finalize helper)
 import test_cross_call_vars as tccv  # noqa: E402  (fence extraction)
+import test_decision_continuity as tdc  # noqa: E402  (a real scored pass)
 import test_pasted_name_guard as tpng  # noqa: E402  (bash runner, markers)
 import test_scope_bind as tsb  # noqa: E402  (layout table)
 
@@ -2325,6 +2328,769 @@ class AllNarrowMutants(unittest.TestCase):
         self.assertIn(UNQUOTED_TOKEN_PHRASE, text)
         mutant = text.replace(UNQUOTED_TOKEN_PHRASE, "")
         self.assertEqual(len(narrow_token_prose_problems(mutant)), 1)
+
+
+# --------------------------------------------------------------------------- #
+# 999.45 / BIND-03: who owns the saved progress.
+#
+# OLD SIDE (ReproSharedState). On 2.15.0 the state filename is the only
+# identity a review has: branches `feat/a` and `feat-a` slug to one name; a
+# default review, PR 12, PR 13 and a range review on one branch share the
+# one "other modes" key; a repo folder `02` on branch `code-review` gets the
+# key GSD phase `02-code-review` gets; and the 2.15.0 Close out helper,
+# given the progress one of them saved, answers "write the report" from the
+# other's context.
+#
+# CANDIDATE SIDE. `Journey` plays one run through the REAL live fences, each
+# in a fresh shell, the way the model runs them: the key fence, the forward
+# migration, the Phase 0.5 owner check, the Phase 4.5 state write and the
+# Phase 4.5 owner stamp, with every placeholder replaced by the fixed word or
+# printed literal the prose names.
+# --------------------------------------------------------------------------- #
+CHECK_NEEDLE = 'scope_bind.py" target-check'
+STAMP_NEEDLE = 'scope_bind.py" target-stamp'
+MIGRATE_NEEDLE = 'review_archive.py" migrate'
+OTHER_KEY_NEEDLE = "BRANCH_SLUG=$(git branch --show-current"
+GSD_KEY_NEEDLE = "the phase id is empty"
+RECORD_NEEDLE = 'scope_trust.py" record'
+PERSIST_REL = "phases/review/45-persist.md"
+STEP1_PREFIX = "1. If state file absent"
+NEW_STATE_HEAD = "**New state file.**"
+SUPERSEDED_INFIX = ".superseded-"
+OLD_OTHER_MODES_LINE = "- Other modes (no args / PR / range):"
+OWNER_BRANCHES = ("feat/a", "feat-a")
+OTHER_REPO_ADDRESS = "https://github.com/other/repo/pull/13"
+OTHER_REPO_TARGET = "github.com/other/repo#13"
+_PLACEHOLDER = re.compile(r"<[A-Za-z][^<>\n]*>")
+
+
+def owner_repo(case, name="repo", origin=None, branches=OWNER_BRANCHES,
+               start="feat/a", files=None):
+    """A temp git repo in a folder named `name` (two levels below a
+    case-owned temp dir), one commit on main holding `files` (rel -> text),
+    each of `branches` created at it, `start` checked out, `.turingmind/`
+    excluded, and `origin` added when not None -> the repo path."""
+    _base, work = _fixture_base(case, "owner-repo-")
+    repo = os.path.join(work, name)
+    os.makedirs(repo)
+    gitfixture.git(repo, "init", "-q", "-b", "main")
+    for key, value in (("user.name", "t"), ("user.email", "t@t"),
+                       ("commit.gpgsign", "false")):
+        gitfixture.git(repo, "config", key, value)
+    with open(os.path.join(repo, ".git", "info", "exclude"), "a",
+              encoding="utf-8") as fh:
+        fh.write(".turingmind/\n")
+    for rel, text in (files or {"a.txt": "a\n"}).items():
+        gitfixture.write(repo, rel, text)
+    gitfixture.git(repo, "add", "-A")
+    gitfixture.git(repo, "commit", "-qm", "base")
+    for branch in branches:
+        gitfixture.git(repo, "branch", branch)
+    if start:
+        gitfixture.git(repo, "checkout", "-q", start)
+    if origin is not None:
+        gitfixture.git(repo, "remote", "add", "origin", origin)
+    return os.path.realpath(repo)
+
+
+_PASS_ENTRY = []
+
+
+def pass_entry(n):
+    """A schema-valid pass entry (a real scored pass 1 renumbered to `n`)."""
+    if not _PASS_ENTRY:
+        state, _h = tdc.pass1(tdc.base_file(), conf=95, kind="defer")
+        _PASS_ENTRY.append(json.dumps(state["passes"][0]))
+    entry = json.loads(_PASS_ENTRY[0])
+    entry["pass_number"] = n
+    return entry
+
+
+def owned_state(target):
+    """Saved progress with one pass; root `target` when `target` is not
+    None (None = a file saved before owners were recorded)."""
+    state = {"medium_acknowledgments": {}, "passes": [pass_entry(1)]}
+    if target is not None:
+        state["target"] = target
+    return state
+
+
+def new_state_root(persist_text):
+    """The exact fresh root 45-persist.md prescribes (its ````json block
+    after "New state file.")."""
+    at = persist_text.index(NEW_STATE_HEAD)
+    start = persist_text.index("````json\n", at) + len("````json\n")
+    end = persist_text.index("\n````", start)
+    return json.loads(persist_text[start:end])
+
+
+def _fences(text, needle):
+    return [b for _, b in tccv.bash_fences(text) if needle in b]
+
+
+def _swap(body, pairs, strict):
+    """`body` with each (token, literal) replaced; with `strict`, every token
+    must be present (tccv.substitute)."""
+    if strict:
+        return tccv.substitute(body, pairs)
+    for token, literal in pairs:
+        body = body.replace(token, literal)
+    return body
+
+
+class Journey:
+    """One review run through the live fences of `texts` (rel -> text; a
+    file not listed is read from the working tree at call time).
+
+    `strict` (the journey tests): a fence that is not in the prose is an
+    AssertionError and every placeholder must be present. Not strict (the
+    mutant scenarios): a fence the prose does not hold is not run, as a
+    model following that prose would not run it, and a placeholder that is
+    absent is not substituted."""
+
+    def __init__(self, case, repo, texts=None, strict=True, path=None):
+        self.case = case
+        self.repo = repo
+        self.texts = dict(texts or {})
+        self.strict = strict
+        self.env = {"PATH": path} if path else None
+        self.state_file = None
+        self.legacy_state_file = None
+
+    # -- plumbing ------------------------------------------------------- #
+    def text(self, rel):
+        return self.texts[rel] if rel in self.texts else tccv.read_rel(rel)
+
+    def fence(self, rel, needle):
+        bodies = _fences(self.text(rel), needle)
+        if len(bodies) == 1:
+            return bodies[0]
+        if not bodies and not self.strict:
+            return None
+        raise AssertionError("%s: %d Bash fences hold %r (want 1)"
+                             % (rel, len(bodies), needle))
+
+    def run(self, script):
+        return tpng.run_bash(script, self.repo, self.env)
+
+    def checkout(self, branch):
+        gitfixture.git(self.repo, "checkout", "-q", branch)
+
+    def path(self, rel=None):
+        return os.path.join(self.repo, rel if rel is not None
+                            else self.state_file)
+
+    # -- Phase 0 literals ----------------------------------------------- #
+    def pr(self, typed):
+        """The live PR-check fence on the typed reference -> (PR_REF,
+        PR_TARGET) as printed."""
+        rc, out, err = self.run(new_pr(typed))
+        if rc != 0:
+            raise AssertionError("PR check refused %r: %s" % (typed, err))
+        return (tccv.printed_literal(out, "PR_REF"),
+                tccv.printed_literal(out, "PR_TARGET"))
+
+    def range(self, typed):
+        """The live range-check fence -> the RANGE= literal."""
+        rc, out, err = self.run(new_range(typed))
+        if rc != 0:
+            raise AssertionError("range check refused %r: %s" % (typed, err))
+        return tccv.printed_literal(out, "RANGE")
+
+    # -- Phase 0.5 ------------------------------------------------------ #
+    def bind(self, route, literal=""):
+        """The key fence of `route` (default / pr / range: the "other modes"
+        fence; gsd: the GSD fence with `literal` as PHASE_ID; all: the
+        `--all` fence with `literal` as the narrow) -> STATE_FILE."""
+        if route == "gsd":
+            fence = tccv.substitute(self.fence(STATE_REL, GSD_KEY_NEEDLE),
+                                    [("${PHASE_ID}", literal)])
+        elif route == "all":
+            fence = bind_narrow(self.fence(ALL_STATE_REL, STATE_ALL_NEEDLE),
+                                literal)
+        else:
+            fence = self.fence(STATE_REL, OTHER_KEY_NEEDLE)
+        rc, out, err = self.run(fence)
+        if rc != 0:
+            raise AssertionError("key fence failed: %s" % err)
+        self.state_file = tccv.printed_literal(out, "STATE_FILE")
+        self.legacy_state_file = (None if route == "all" else
+                                  tccv.printed_literal(out, "LEGACY_STATE_FILE"))
+        return self.state_file
+
+    def migrate(self):
+        fence = tccv.substitute(self.fence(STATE_REL, MIGRATE_NEEDLE), [
+            ('"$LEGACY_STATE_FILE"', '"%s"' % self.legacy_state_file),
+            ('"$STATE_FILE"', '"%s"' % self.state_file)])
+        result = self.run(fence)
+        if result[0] != 0:
+            raise AssertionError("migrate fence failed: %r" % (result,))
+        return result
+
+    def check(self, kind, value, finalize, command="review"):
+        """The owner-check fence (05-state.md; 05-state-all.md for kind
+        all) with every placeholder substituted -> {rc, out, err, target,
+        superseded, notice}, or None when a non-strict journey's prose
+        holds no such fence."""
+        rel = ALL_STATE_REL if kind == "all" else STATE_REL
+        fence = self.fence(rel, CHECK_NEEDLE)
+        if fence is None:
+            return None
+        pairs = [("<finalize-mode>", finalize),
+                 ("<review|deep-review>", command),
+                 ('"$STATE_FILE"', '"%s"' % self.state_file)]
+        if kind == "all":
+            pairs.append((NARROW_LITERAL, '"%s"' % value))
+        else:
+            pairs += [("<kind>", kind), ("<value>", value)]
+        rc, out, err = self.run(_swap(fence, pairs, self.strict))
+        found = {name: tpng.printed(out, name)
+                 for name in ("TARGET", "SUPERSEDED", "NOTICE")}
+        return {"rc": rc, "out": out, "err": err,
+                "target": found["TARGET"][0] if found["TARGET"] else None,
+                "superseded": (found["SUPERSEDED"][0]
+                               if found["SUPERSEDED"] else None),
+                "notice": found["NOTICE"][0] if found["NOTICE"] else None}
+
+    # -- Phase 4.5 ------------------------------------------------------ #
+    def persist(self, pass_number):
+        """The model's Phase 4.5 write: a new file gets exactly the root
+        45-persist.md prescribes; an existing one keeps every root key; the
+        pass is appended. The result must be schema-valid."""
+        path = self.path()
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as fh:
+                state = json.load(fh)
+        else:
+            state = new_state_root(self.text(PERSIST_REL))
+        state["passes"].append(pass_entry(pass_number))
+        problems = state_shape.check_state(state,
+                                           state_shape.load_schema("future"))
+        if problems:
+            raise AssertionError("persisted state invalid: %r" % problems)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(state, fh)
+
+    def stamp(self, kind, value):
+        """The owner-stamp fence of 45-persist.md -> (rc, out, err), or None
+        when a non-strict journey's prose holds no such fence."""
+        fence = self.fence(PERSIST_REL, STAMP_NEEDLE)
+        if fence is None:
+            return None
+        return self.run(_swap(fence, [
+            ("<kind>", kind), ("<value>", value),
+            ('"$STATE_FILE"', '"%s"' % self.state_file)], self.strict))
+
+    def review(self, route, kind, value, literal="", pass_number=None):
+        """bind, migrate (not on `--all`), check as a review run, then
+        persist and stamp -> the check result."""
+        self.bind(route, literal)
+        if route != "all":
+            self.migrate()
+        result = self.check(kind, value, "0")
+        if pass_number is None:
+            pass_number = 1 if (result is None or result["target"] in (
+                "new", "set-aside")) else len(self.state()["passes"]) + 1
+        self.persist(pass_number)
+        self.stamp(kind, value)
+        return result
+
+    # -- what is on disk ------------------------------------------------ #
+    def plant(self, target):
+        """Write the owner's saved progress directly at STATE_FILE."""
+        path = self.path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(owned_state(target), fh)
+
+    def state(self):
+        path = self.path()
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def state_bytes(self):
+        path = self.path()
+        if not os.path.exists(path):
+            return None
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def superseded(self):
+        """Repo-relative paths of every `.superseded-` file next to the
+        state file."""
+        rel_dir = os.path.dirname(self.state_file)
+        d = self.path(rel_dir)
+        if not os.path.isdir(d):
+            return []
+        base = os.path.basename(self.state_file) + SUPERSEDED_INFIX
+        return sorted(os.path.join(rel_dir, n) for n in os.listdir(d)
+                      if n.startswith(base))
+
+    def has_report(self):
+        return any("REVIEW.md" in names
+                   for _, _, names in os.walk(self.repo))
+
+
+def target(kind, value):
+    return {"kind": kind, "value": value}
+
+
+# --------------------------------------------------------------------------- #
+# The old side: one shared state file on 2.15.0.
+# --------------------------------------------------------------------------- #
+class ReproSharedState(unittest.TestCase):
+
+    def setUp(self):
+        self.old = materialize_v215_scope(self)
+
+    def old_key(self, repo, needle=OTHER_KEY_NEEDLE, phase_id=None):
+        fence = old_fence(self.old, STATE_REL, needle)
+        if phase_id is not None:
+            fence = tccv.substitute(fence, [("${PHASE_ID}", phase_id)])
+        rc, out, err = tpng.run_bash(fence, repo)
+        self.assertEqual(rc, 0, err)
+        return tccv.printed_literal(out, "STATE_FILE")
+
+    def test_repro_branch_collision_old_one_state_file(self):
+        repo = owner_repo(self)
+        keys = []
+        for branch in OWNER_BRANCHES:
+            gitfixture.git(repo, "checkout", "-q", branch)
+            keys.append(self.old_key(repo))
+        self.assertEqual(keys, [".turingmind/state/format-53/repo-feat-a.json"]
+                         * 2)
+
+    def test_repro_target_kinds_old_one_state_file(self):
+        text = old_text(self.old, STATE_REL)
+        # The one "other modes" key serves no args, PR and range alike ...
+        self.assertEqual(text.count(OLD_OTHER_MODES_LINE), 1)
+        section = text[text.index(OLD_OTHER_MODES_LINE):]
+        fence = old_fence(self.old, STATE_REL, OTHER_KEY_NEEDLE)
+        self.assertIn(fence, section)
+        # ... and nothing in it depends on the kind: no placeholder to fill,
+        # no PR or range value read.
+        self.assertIsNone(_PLACEHOLDER.search(fence), fence)
+        for name in ("PR_", "RANGE", "ARGUMENTS", "SCOPE"):
+            self.assertNotIn(name, fence)
+        repo = owner_repo(self)
+        keys = {kind: self.old_key(repo)
+                for kind in ("default", "pr 12", "pr 13", "range main..feat/a")}
+        self.assertEqual(set(keys.values()),
+                         {".turingmind/state/format-53/repo-feat-a.json"})
+
+    def test_repro_target_kinds_old_repo_branch_equals_phase_key(self):
+        repo = owner_repo(self, name="02", branches=("code-review",),
+                          start="code-review")
+        branch_key = self.old_key(repo)
+        phase_key = self.old_key(repo, GSD_KEY_NEEDLE, "02-code-review")
+        self.assertEqual(branch_key,
+                         ".turingmind/state/format-53/02-code-review.json")
+        self.assertEqual(phase_key, branch_key)
+
+    def test_repro_target_kinds_old_close_out_writes_from_another_reviews_state(self):
+        lines = tdc.base_file()
+        repo = owner_repo(self, files={tdc.F: "\n".join(lines) + "\n"})
+        v215 = tcf.materialize_v215(self)
+        # The feat/a review saves its progress (one finding, deferred by the
+        # owner: nothing open), exactly as test_closeout_fresh builds it.
+        state_rel = self.old_key(repo)
+        state, _h = tdc.pass1(lines, conf=95, kind="defer")
+        last = state["passes"][-1]
+        last["head_sha"] = gitfixture.git(repo, "rev-parse",
+                                          "HEAD").stdout.strip()
+        last["reviewed_tree"] = gitfixture.git(repo, "rev-parse",
+                                               "HEAD^{tree}").stdout.strip()
+        state_path = os.path.join(repo, state_rel)
+        os.makedirs(os.path.dirname(state_path))
+        with open(state_path, "w", encoding="utf-8") as fh:
+            json.dump(state, fh)
+        blob_out = os.path.join(os.path.dirname(repo), "blobs.json")
+
+        def close_out():
+            with open(blob_out, "wb"):
+                pass
+            return tcf.run_old(v215, tcf.argv_for(state_path, blob_out), repo)
+
+        control = close_out()  # the owner's own context, branch feat/a
+        self.assertEqual(control[0], 0, control[1])
+        answer = json.loads(control[1])
+        self.assertEqual(answer["action"], "write")
+        self.assertEqual(answer["next"], "write-review-md")
+        gitfixture.git(repo, "checkout", "-q", "feat-a")
+        self.assertEqual(self.old_key(repo), state_rel)
+        other = close_out()  # another review: branch feat-a
+        self.assertEqual(other[0], 0, other[1])
+        self.assertEqual(json.loads(other[1]), answer)
+
+
+# --------------------------------------------------------------------------- #
+# The candidate: the owner check, the archive and the Close out refusal.
+# --------------------------------------------------------------------------- #
+class OwnerCase(unittest.TestCase):
+
+    def journey(self, repo, **kw):
+        return Journey(self, repo, **kw)
+
+    def assert_target(self, result, word):
+        self.assertIsNotNone(result, "owner-check fence not run")
+        self.assertEqual((result["rc"], result["err"]), (0, ""), result["out"])
+        self.assertEqual(result["target"], word, result["out"])
+
+    def assert_set_aside(self, j, result, before, owner, this,
+                         command="review"):
+        """Archived under `.superseded-`, byte for byte; no state file left;
+        the notice names the owner and this review."""
+        self.assert_target(result, "set-aside")
+        self.assertIsNone(j.state_bytes(), "state file left in place")
+        self.assertEqual(j.superseded(), [result["superseded"]])
+        with open(j.path(result["superseded"]), "rb") as fh:
+            self.assertEqual(fh.read(), before)
+        self.assertEqual(result["notice"], scope_bind.NOTICE_OWNER % (
+            owner, result["superseded"], this)
+            + scope_bind.NOTICE_TAIL % command)
+
+    def assert_refused(self, j, result, before, owner, this, step,
+                       this_command):
+        """Close out refused: the D-08 sentence, nothing moved or written."""
+        self.assertIsNotNone(result, "owner-check fence not run")
+        self.assertEqual(result["rc"], 1, result["out"])
+        self.assertEqual(result["out"], "")
+        self.assertEqual(result["err"], scope_bind.REFUSE_OWNER % (
+            owner, this, step, owner, this_command, this))
+        self.assertEqual(j.state_bytes(), before)
+        self.assertEqual(j.superseded(), [])
+        self.assertFalse(j.has_report())
+
+    def assert_owner(self, j, kind, value):
+        self.assertEqual(j.state()["target"], target(kind, value))
+
+
+class BranchCollision(OwnerCase):
+    """`feat/a` and `feat-a` share one state filename; they are two owners."""
+
+    def setUp(self):
+        self.repo = owner_repo(self)
+
+    def test_branch_collision_review_archives_and_restarts(self):
+        j = self.journey(self.repo)
+        first = j.review("default", "default", "")
+        self.assert_target(first, "new")
+        self.assert_owner(j, "default", "feat/a")
+        before = j.state_bytes()
+        j.checkout("feat-a")
+        self.assertEqual(j.bind("default"), j.state_file)
+        j.migrate()
+        result = j.check("default", "", "0")
+        self.assert_set_aside(j, result, before, "branch feat/a",
+                              "branch feat-a")
+        j.persist(1)
+        j.stamp("default", "")
+        self.assert_owner(j, "default", "feat-a")
+        self.assertEqual([p["pass_number"] for p in j.state()["passes"]], [1])
+
+    def test_branch_collision_close_out_refuses_and_names_both_commands(self):
+        j = self.journey(self.repo)
+        j.bind("default")
+        j.plant(target("default", "feat/a"))
+        before = j.state_bytes()
+        j.checkout("feat-a")
+        j.bind("default")
+        j.migrate()
+        result = j.check("default", "", "1")
+        self.assert_refused(j, result, before, "branch feat/a",
+                            "branch feat-a",
+                            "Switch to branch feat/a and run /review --finalize",
+                            "/review")
+
+    def test_branch_collision_same_branch_resumes(self):
+        j = self.journey(self.repo)
+        self.assert_target(j.review("default", "default", ""), "new")
+        before = j.state_bytes()
+        j.bind("default")
+        j.migrate()
+        self.assert_target(j.check("default", "", "0"), "match")
+        self.assertEqual(j.state_bytes(), before)
+        self.assertEqual(j.superseded(), [])
+
+
+class TargetKinds(OwnerCase):
+    """Default, PR, range and GSD reviews are distinct owners even where
+    they share one state filename."""
+
+    def pr_journey(self, origin=SAME_REPO_ORIGIN):
+        return self.journey(owner_repo(self, origin=origin),
+                            path=stub_gh(self))
+
+    def test_target_kinds_pr_12_then_pr_13(self):
+        j = self.pr_journey()
+        _ref, t12 = j.pr("12")
+        self.assert_target(j.review("pr", "pr", t12), "new")
+        before = j.state_bytes()
+        _ref, t13 = j.pr("13")
+        j.bind("pr")
+        j.migrate()
+        result = j.check("pr", t13, "0")
+        self.assert_set_aside(j, result, before, "PR #12", "PR #13")
+        j.persist(1)
+        j.stamp("pr", t13)
+        self.assert_owner(j, "pr", "13")
+
+    def test_target_kinds_pr_12_then_pr_13_close_out_refuses(self):
+        j = self.pr_journey()
+        _ref, t12 = j.pr("12")
+        j.bind("pr")
+        j.plant(target("pr", t12))
+        before = j.state_bytes()
+        _ref, t13 = j.pr("13")
+        j.bind("pr")
+        j.migrate()
+        result = j.check("pr", t13, "1")
+        self.assert_refused(j, result, before, "PR #12", "PR #13",
+                            "Run /review 12 --finalize", "/review 13")
+
+    def test_target_kinds_pr_number_then_same_repo_address_resumes(self):
+        for first, later in (
+                ("13", ("https://github.com/owner/repo/pull/13/files",
+                        "https://github.com/owner/Repo/pull/13")),
+                ("https://github.com/owner/repo/pull/13", ("13",))):
+            with self.subTest(first=first):
+                j = self.pr_journey()
+                _ref, owner = j.pr(first)
+                self.assertEqual(owner, "13")
+                self.assert_target(j.review("pr", "pr", owner), "new")
+                for typed in later:
+                    before = j.state_bytes()
+                    _ref, value = j.pr(typed)
+                    j.bind("pr")
+                    j.migrate()
+                    self.assert_target(j.check("pr", value, "0"), "match")
+                    self.assertEqual(j.state_bytes(), before)
+                    self.assertEqual(j.superseded(), [])
+
+    def test_target_kinds_pr_close_out_across_forms_is_allowed(self):
+        for first, later in (("13", PR_ADDRESS), (PR_ADDRESS, "13")):
+            with self.subTest(first=first):
+                j = self.pr_journey()
+                _ref, owner = j.pr(first)
+                self.assert_target(j.review("pr", "pr", owner), "new")
+                before = j.state_bytes()
+                _ref, value = j.pr(later)
+                j.bind("pr")
+                j.migrate()
+                self.assert_target(j.check("pr", value, "1"), "match")
+                self.assertEqual(j.state_bytes(), before)
+                self.assertEqual(j.superseded(), [])
+
+    def test_target_kinds_pr_other_repo_address_is_a_different_owner(self):
+        j = self.pr_journey()
+        _ref, owner = j.pr("13")
+        self.assert_target(j.review("pr", "pr", owner), "new")
+        before = j.state_bytes()
+        _ref, value = j.pr(OTHER_REPO_ADDRESS)
+        self.assertEqual(value, OTHER_REPO_TARGET)
+        j.bind("pr")
+        j.migrate()
+        result = j.check("pr", value, "0")
+        self.assert_set_aside(j, result, before, "PR #13",
+                              "PR " + OTHER_REPO_TARGET)
+
+    def test_target_kinds_pr_other_repo_address_close_out_refuses(self):
+        j = self.pr_journey()
+        j.bind("pr")
+        j.plant(target("pr", "13"))
+        before = j.state_bytes()
+        _ref, value = j.pr(OTHER_REPO_ADDRESS)
+        j.bind("pr")
+        j.migrate()
+        result = j.check("pr", value, "1")
+        self.assert_refused(j, result, before, "PR #13",
+                            "PR " + OTHER_REPO_TARGET,
+                            "Run /review 13 --finalize",
+                            "/review " + OTHER_REPO_ADDRESS)
+
+    def test_target_kinds_pr_address_without_origin_is_a_different_owner(self):
+        for finalize in ("0", "1"):
+            with self.subTest(finalize=finalize):
+                j = self.pr_journey(origin=None)
+                _ref, owner = j.pr("13")
+                self.assertEqual(owner, "13")
+                j.bind("pr")
+                j.plant(target("pr", owner))
+                before = j.state_bytes()
+                _ref, value = j.pr(PR_ADDRESS)
+                self.assertEqual(value, "github.com/owner/repo#13")
+                j.bind("pr")
+                j.migrate()
+                result = j.check("pr", value, finalize)
+                if finalize == "0":
+                    self.assert_set_aside(j, result, before, "PR #13",
+                                          "PR github.com/owner/repo#13")
+                else:
+                    self.assert_refused(
+                        j, result, before, "PR #13",
+                        "PR github.com/owner/repo#13",
+                        "Run /review 13 --finalize", "/review " + PR_ADDRESS)
+
+    def test_target_kinds_default_then_range(self):
+        j = self.journey(owner_repo(self))
+        self.assert_target(j.review("default", "default", ""), "new")
+        before = j.state_bytes()
+        value = j.range("main..feat/a")
+        j.bind("range")
+        j.migrate()
+        result = j.check("range", value, "0")
+        self.assert_set_aside(j, result, before, "branch feat/a",
+                              "range main..feat/a")
+        j.persist(1)
+        j.stamp("range", value)
+        self.assert_owner(j, "range", "main..feat/a")
+
+    def test_target_kinds_default_then_range_close_out_refuses(self):
+        j = self.journey(owner_repo(self))
+        j.bind("default")
+        j.plant(target("default", "feat/a"))
+        before = j.state_bytes()
+        value = j.range("main..feat/a")
+        j.bind("range")
+        j.migrate()
+        result = j.check("range", value, "1")
+        self.assert_refused(j, result, before, "branch feat/a",
+                            "range main..feat/a",
+                            "Switch to branch feat/a and run /review --finalize",
+                            "/review main..feat/a")
+
+    def test_target_kinds_pr_then_range(self):
+        j = self.pr_journey()
+        _ref, t12 = j.pr("12")
+        self.assert_target(j.review("pr", "pr", t12), "new")
+        before = j.state_bytes()
+        value = j.range("main...feat/a")
+        j.bind("range")
+        j.migrate()
+        result = j.check("range", value, "0")
+        self.assert_set_aside(j, result, before, "PR #12",
+                              "range main...feat/a")
+
+    def test_target_kinds_pr_then_range_close_out_refuses(self):
+        j = self.pr_journey()
+        j.bind("pr")
+        j.plant(target("pr", "12"))
+        before = j.state_bytes()
+        value = j.range("main...feat/a")
+        j.bind("range")
+        j.migrate()
+        result = j.check("range", value, "1")
+        self.assert_refused(j, result, before, "PR #12",
+                            "range main...feat/a",
+                            "Run /review 12 --finalize",
+                            "/review main...feat/a")
+
+    def gsd_repo(self):
+        return owner_repo(self, name="02", branches=("code-review",),
+                          start="code-review")
+
+    def test_target_kinds_repo_branch_key_vs_gsd_phase(self):
+        for stamped in (True, False):
+            with self.subTest(stamped=stamped):
+                j = self.journey(self.gsd_repo())
+                key = j.bind("default")
+                j.migrate()
+                self.assert_target(j.check("default", "", "0"), "new")
+                j.persist(1)
+                if stamped:
+                    j.stamp("default", "")
+                    self.assert_owner(j, "default", "code-review")
+                before = j.state_bytes()
+                self.assertEqual(j.bind("gsd", "02-code-review"), key)
+                j.migrate()
+                result = j.check("gsd", "02-code-review", "0")
+                if stamped:
+                    self.assert_set_aside(j, result, before,
+                                          "branch code-review",
+                                          "phase 02-code-review")
+                else:
+                    # Saved before owners were recorded: the folder `02` on
+                    # branch `code-review` could have written this key, so
+                    # it is not adopted.
+                    self.assert_target(result, "set-aside")
+                    self.assertIsNone(j.state_bytes())
+                    self.assertEqual(result["notice"], scope_bind.NOTICE_LEGACY % (
+                        result["superseded"], "phase 02-code-review")
+                        + scope_bind.NOTICE_TAIL % "review")
+
+    def test_target_kinds_repo_branch_key_vs_gsd_phase_close_out_refuses(self):
+        for owner in (target("default", "code-review"), None):
+            with self.subTest(owner=owner):
+                j = self.journey(self.gsd_repo())
+                j.bind("gsd", "02-code-review")
+                j.plant(owner)
+                before = j.state_bytes()
+                j.migrate()
+                result = j.check("gsd", "02-code-review", "1")
+                if owner is not None:
+                    self.assert_refused(
+                        j, result, before, "branch code-review",
+                        "phase 02-code-review",
+                        "Switch to branch code-review and run /review --finalize",
+                        "/review 02-code-review")
+                else:
+                    self.assertEqual(result["rc"], 1)
+                    self.assertEqual(result["err"], scope_bind.REFUSE_LEGACY % (
+                        "/review 02-code-review", "phase 02-code-review"))
+                    self.assertEqual(j.state_bytes(), before)
+                    self.assertEqual(j.superseded(), [])
+
+
+def check_order_problems(state_text):
+    """[] when, in 05-state.md, the owner-check fence comes after the
+    forward-migration fence and before step 1."""
+    check = state_text.find(CHECK_NEEDLE)
+    if check < 0:
+        return ["check fence not found (lock is vacuous)"]
+    problems = []
+    if state_text.count(CHECK_NEEDLE) != 1:
+        problems.append("check fence text appears %d times"
+                        % state_text.count(CHECK_NEEDLE))
+    migrate = state_text.find(MIGRATE_NEEDLE)
+    step1 = [m.start() for m in re.finditer(
+        r"^" + re.escape(STEP1_PREFIX), state_text, re.M)]
+    if migrate < 0:
+        problems.append("migrate fence not found")
+    elif check < migrate:
+        problems.append("owner check runs before the forward migration")
+    if len(step1) != 1:
+        problems.append("want one line starting %r, found %d"
+                        % (STEP1_PREFIX, len(step1)))
+    elif check > step1[0]:
+        problems.append("owner check comes after step 1")
+    return problems
+
+
+class OwnerCheckOrder(OwnerCase):
+
+    def test_target_check_runs_after_migration(self):
+        self.assertEqual(check_order_problems(tccv.read_rel(STATE_REL)), [])
+        j = self.journey(owner_repo(self))
+        j.bind("default")
+        legacy = j.path(j.legacy_state_file)
+        os.makedirs(os.path.dirname(legacy), exist_ok=True)
+        with open(legacy, "w", encoding="utf-8") as fh:
+            json.dump(owned_state(None), fh)
+        with open(legacy, "rb") as fh:
+            before = fh.read()
+        j.migrate()
+        self.assertEqual(j.state_bytes(), before)  # brought forward ...
+        result = j.check("default", "", "0")       # ... THEN checked
+        self.assert_target(result, "set-aside")
+        self.assertIsNone(j.state_bytes(), "previous-format file resumed")
+        with open(j.path(result["superseded"]), "rb") as fh:
+            self.assertEqual(fh.read(), before)
+        self.assertEqual(result["notice"], scope_bind.NOTICE_LEGACY % (
+            result["superseded"], "branch feat/a")
+            + scope_bind.NOTICE_TAIL % "review")
 
 
 if __name__ == "__main__":
