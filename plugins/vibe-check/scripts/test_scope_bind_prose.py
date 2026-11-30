@@ -795,6 +795,11 @@ README_SHARED_FILE = "still share one saved-progress file"
 # 2.15.0 `--all` file is not picked up after the upgrade.
 README_WHOLE_TREE_NARROW = "even a folder named `whole-tree`"
 README_ALL_NOT_PICKED_UP = "`--all` progress saved by 2.15.0 is not picked up"
+# IN-03: a 2.15.0 GSD state is adopted only when the phase name matches one
+# folder and does not begin with `<repo>-` (scope_bind.py TARGET=adopt).
+README_GSD_ONE_FOLDER = "matches exactly one phase folder"
+README_GSD_REPO_PREFIX = "not begin with the repository folder's name followed by `-`"
+README_GSD_UNCONDITIONAL = "GSD phase reviews resume as before, and"
 
 
 def readme_problems(text):
@@ -815,9 +820,12 @@ def readme_problems(text):
         problems.append("README.md claims branch names %r"
                         % README_FALSE_BRANCH_CLAIM)
     for phrase in (README_SHARED_FILE, README_WHOLE_TREE_NARROW,
-                   README_ALL_NOT_PICKED_UP):
+                   README_ALL_NOT_PICKED_UP, README_GSD_ONE_FOLDER,
+                   README_GSD_REPO_PREFIX):
         if phrase not in text:
             problems.append("README.md lacks %r" % phrase)
+    if README_GSD_UNCONDITIONAL in text:
+        problems.append("README.md says GSD reviews resume unconditionally")
     return problems
 
 
@@ -876,6 +884,24 @@ class ReadmeChangesBlock(unittest.TestCase):
         self.assertIn("README.md claims branch names %r"
                       % README_FALSE_BRANCH_CLAIM, problems)
         self.assertIn("README.md lacks %r" % README_SHARED_FILE, problems)
+
+    def test_readme_lock_mutant_gsd_resume_conditions_dropped_trips(self):
+        text = self.readme()
+        self.assertEqual(readme_problems(text), [])
+        for phrase in (README_GSD_ONE_FOLDER, README_GSD_REPO_PREFIX):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(text.count(phrase), 1)
+                mutant = text.replace(phrase, "is a phase")
+                self.assertEqual(readme_problems(mutant),
+                                 ["README.md lacks %r" % phrase])
+        lines = _readme_line(text, "- " + README_UPGRADE)
+        self.assertEqual(len(lines), 1)
+        mutant = text.replace(lines[0], "- " + README_UPGRADE + ": "
+                              + README_GSD_UNCONDITIONAL + " "
+                              + README_GSD_ONE_FOLDER + " "
+                              + README_GSD_REPO_PREFIX + ".\n")
+        self.assertIn("README.md says GSD reviews resume unconditionally",
+                      readme_problems(mutant))
 
     def test_readme_lock_mutant_whole_tree_sentences_reverted_trips(self):
         text = self.readme()
