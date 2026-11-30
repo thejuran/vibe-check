@@ -213,7 +213,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 69-04-PLAN.md — Same-call `[ -f ]` check on the 12 guard / config / scorer calls: guard refuses, scorer halts, config uses defaults with a visible notice
+- [x] 69-04-PLAN.md — Same-call `[ -f ]` check on the 12 guard / config / scorer calls: guard refuses, scorer halts, config uses defaults with a visible notice
 
 **Wave 4** *(blocked on Wave 3 completion)*
 

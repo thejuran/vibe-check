@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
 status: executing
-last_updated: "2026-11-30T18:27:12.562Z"
-last_activity: 2026-11-30 -- Phase 69 plan 03 complete (git-safety hook as sh wrapper running python3 -E -s; missing script blocks with reinstall steps; 28-case differential vs 2.15.0 identical; scripts suite 4894 passed, 3 skipped)
+last_updated: "2026-11-30T19:43:10.435Z"
+last_activity: 2026-11-30 -- Phase 69 plan 04 complete (same-call [ -f ] check at the 12 $GUARD_PY/$CONFIG_PY/$SCORE_PY calls: guard refuses, scorer halts in the invocation fence, config defaults with a visible notice; 11 listed differences vs 2.15.0; full suite 5386 passed, 3 skipped)
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 35
-  completed_plans: 32
+  completed_plans: 33
   percent: 50
 ---
 
@@ -25,9 +25,9 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 ## Current Position
 
 Phase: 69 (safe-helper-invocation) — EXECUTING
-Plan: 4 of 6
+Plan: 5 of 6
 Status: Executing Phase 69
-Last activity: 2026-11-30 -- Phase 69 plan 03 complete (git-safety hook as sh wrapper running python3 -E -s; missing script blocks with reinstall steps; 28-case differential vs 2.15.0 identical; scripts suite 4894 passed, 3 skipped)
+Last activity: 2026-11-30 -- Phase 69 plan 04 complete (same-call [ -f ] check at the 12 $GUARD_PY/$CONFIG_PY/$SCORE_PY calls: guard refuses, scorer halts in the invocation fence, config defaults with a visible notice; 11 listed differences vs 2.15.0; full suite 5386 passed, 3 skipped)
 
 ## Operator Next Steps
 
