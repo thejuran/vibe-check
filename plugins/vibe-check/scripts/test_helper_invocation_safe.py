@@ -1860,9 +1860,17 @@ def bound_calls(calls):
     return [c for c in calls if c.operand in BOUND_VARS]
 
 
+# What must follow the last `[ -f "$VAR" ]` before the call so the check
+# gates it (69-REVIEW IN-02): `&& <call>`, `if ...; then <call>`, or
+# `|| { ...; exit N; }` on a failing check. A `;` or `|| true` does not.
+_GATING_JOIN = re.compile(r"[ \t]*(?:&&|;[ \t]*then\b|\|\|[ \t]*\{[^}]*"
+                          r"\bexit\b[^}]*\})")
+
+
 def bound_var_guard_problems(calls):
     """One line per bound-variable call whose unit (fence body or inline
-    span) does not hold `[ -f "<its variable>" ]` before the call, or holds
+    span) does not hold `[ -f "<its variable>" ]` before the call, joined to
+    it by `&&`, `; then` or `|| { ... exit ...; }`, or holds
     `[ -n "<its variable>" ]` anywhere."""
     problems = []
     for call in bound_calls(calls):
@@ -1875,6 +1883,11 @@ def bound_var_guard_problems(calls):
             why.append("call not found in its unit")
         elif dash_f not in call.unit[:min(starts)]:
             why.append("no %s before the call" % dash_f)
+        else:
+            last = call.unit.rfind(dash_f, 0, min(starts))
+            if not _GATING_JOIN.match(call.unit, last + len(dash_f)):
+                why.append("%s does not gate the call (no &&, ; then or "
+                           "|| { exit })" % dash_f)
         if dash_n in call.unit:
             why.append("holds %s" % dash_n)
         if why:
@@ -2118,6 +2131,13 @@ class BoundVar(unittest.TestCase):
         self.assertEqual(len(bound_calls(helper_calls(good, "f.md"))), 2)
         self.assertEqual(bound_var_guard_problems(helper_calls(good, "f.md")),
                          [])
+        # The scorer's shape: a failing check exits before the next line.
+        halt = ('```bash\n[ -f "$SCORE_PY" ] || { echo "halted" >&2; '
+                'exit 1; }\nSCORED=$(printf x | python3 -E -s "$SCORE_PY")'
+                '\n```\n')
+        self.assertEqual(len(bound_calls(helper_calls(halt, "f.md"))), 1)
+        self.assertEqual(bound_var_guard_problems(helper_calls(halt, "f.md")),
+                         [])
         mutants = {
             "dash-n": good.replace('[ -f "$GUARD_PY" ]', '[ -n "$GUARD_PY" ]'),
             "removed": good.replace('[ -f "$GUARD_PY" ] && ', ''),
@@ -2127,6 +2147,14 @@ class BoundVar(unittest.TestCase):
                 '[ -f "$CONFIG_PY" ]; then python3 -E -s "$CONFIG_PY"; fi',
                 'true; then python3 -E -s "$CONFIG_PY"; [ -f "$CONFIG_PY" ];'
                 ' fi'),
+            # 69-REVIEW IN-02: a check that does not gate the call.
+            "semicolon": good.replace('[ -f "$GUARD_PY" ] && ',
+                                      '[ -f "$GUARD_PY" ]; '),
+            "or true": good.replace('[ -f "$GUARD_PY" ] && ',
+                                    '[ -f "$GUARD_PY" ] || true; '),
+            "if-semicolon": good.replace(
+                '[ -f "$CONFIG_PY" ]; then python3',
+                'true; then [ -f "$CONFIG_PY" ]; python3'),
         }
         for name, text in mutants.items():
             with self.subTest(mutant=name):
