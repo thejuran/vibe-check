@@ -755,6 +755,13 @@ README_KEY_PHRASES = (".superseded-", "HEAD@{1}", "v1-phases", README_UPGRADE,
                       README_NOT_CARRIED, "<start>..HEAD", "nothing to close")
 # The owner dropped the advice to keep to one way of naming a pull request.
 README_DROPPED_ADVICE = ("same form", "one form")
+# WR-01/WR-02 (68-REVIEW): D-05/D-07 keep one shared file for `feat/a` and
+# `feat-a`; reviewing one archives the other's progress. The README must not
+# promise separate saved progress for such branch names.
+README_FALSE_BRANCH_CLAIM = "keep separate saved progress"
+README_BRANCH_SENTENCE = ("Branches named `feat/a` and `feat-a` are no longer "
+                          "mixed up.")
+README_SHARED_FILE = "still share one saved-progress file"
 
 
 def readme_problems(text):
@@ -771,6 +778,11 @@ def readme_problems(text):
     for advice in README_DROPPED_ADVICE:
         if advice in lowered:
             problems.append("README.md holds the dropped advice %r" % advice)
+    if README_FALSE_BRANCH_CLAIM in lowered:
+        problems.append("README.md claims branch names %r"
+                        % README_FALSE_BRANCH_CLAIM)
+    if README_SHARED_FILE not in text:
+        problems.append("README.md lacks %r" % README_SHARED_FILE)
     return problems
 
 
@@ -816,6 +828,19 @@ class ReadmeChangesBlock(unittest.TestCase):
         mutant = text.replace(anchor, "Use the same form each time. " + anchor)
         self.assertIn("README.md holds the dropped advice %r" % "same form",
                       readme_problems(mutant))
+
+    def test_readme_lock_mutant_separate_branch_progress_restored_trips(self):
+        text = self.readme()
+        self.assertEqual(readme_problems(text), [])
+        lines = _readme_line(text, "- " + README_BRANCH_SENTENCE)
+        self.assertEqual(len(lines), 1)
+        mutant = text.replace(lines[0], "- Branches named `feat/a` and "
+                                        "`feat-a` now keep separate saved "
+                                        "progress.\n")
+        problems = readme_problems(mutant)
+        self.assertIn("README.md claims branch names %r"
+                      % README_FALSE_BRANCH_CLAIM, problems)
+        self.assertIn("README.md lacks %r" % README_SHARED_FILE, problems)
 
 
 # --------------------------------------------------------------------------- #
