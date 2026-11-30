@@ -903,9 +903,26 @@ EXPECTED_PROSE_CALLS = [
     ("phases/shared/90-finalize.md", "finalize_gate.py"),
 ]
 
+# The hook's exact interpreter options: `-E -s` as every helper, plus
+# `-X utf8`. `-E` makes Python ignore PYTHONUTF8, and the hook decodes its
+# stdin with the locale codec; under a non-UTF-8 locale (ja_JP.eucJP) a
+# non-ASCII command then fails to decode, and gitguard allows the call
+# (69-REVIEW CR-01). UTF-8 mode makes the decode independent of the locale.
+HOOK_OPTIONS = ("-E", "-s", "-X", "utf8")
+
 # A shell-wrapper hook entry, built here so the reader's second shape is
 # proven before any shipped hooks.json uses it.
-WRAPPER_TEXT = 'exec python3 -E -s "$1" hook'
+WRAPPER_TEXT = 'exec python3 -E -s -X utf8 "$1" hook'
+
+
+def hook_flag_problems(call):
+    """flag_problems for the hook call, plus a line when its options are not
+    exactly HOOK_OPTIONS (UTF-8 mode is the hook's own requirement)."""
+    problems = flag_problems([call])
+    if tuple(call.options) != HOOK_OPTIONS:
+        problems.append("%s:%d: hook options %r are not %r"
+                        % (call.rel, call.line, call.options, HOOK_OPTIONS))
+    return problems
 
 
 def wrapper_hooks_json(shell_text=WRAPPER_TEXT, operand=HOOK_OPERAND):
@@ -1021,9 +1038,10 @@ class Inventory(unittest.TestCase):
 
         wrapped = hook_python_call(wrapper_hooks_json())
         self.assertEqual(wrapped.interpreter, "python3")
-        self.assertEqual(wrapped.options, ("-E", "-s"))
+        self.assertEqual(wrapped.options, HOOK_OPTIONS)
         self.assertEqual(wrapped.operand, HOOK_OPERAND)
         self.assertEqual(flag_problems([wrapped]), [])
+        self.assertEqual(hook_flag_problems(wrapped), [])
 
         mutants = {
             "no -E": wrapper_hooks_json(WRAPPER_TEXT.replace("-E ", "")),
@@ -1034,6 +1052,24 @@ class Inventory(unittest.TestCase):
             with self.subTest(mutant=name):
                 self.assertEqual(len(flag_problems([hook_python_call(text)])),
                                  1)
+        # UTF-8 mode is a hook-only option: flag_problems does not ask for
+        # it (no helper carries it), hook_flag_problems does.
+        no_utf8 = hook_python_call(wrapper_hooks_json(
+            WRAPPER_TEXT.replace("-X utf8 ", "")))
+        self.assertEqual(no_utf8.options, ("-E", "-s"))
+        self.assertEqual(flag_problems([no_utf8]), [])
+        self.assertEqual(len(hook_flag_problems(no_utf8)), 1)
+
+    def test_live_hook_carries_the_hook_options(self):
+        with open(os.path.join(tccv.PLUGIN_ROOT, HOOK_REL),
+                  encoding="utf-8") as fh:
+            text = fh.read()
+        call = hook_python_call(text)
+        self.assertEqual(call.options, HOOK_OPTIONS)
+        self.assertEqual(hook_flag_problems(call), [])
+        mutant = text.replace("-X utf8 ", "", 1)
+        self.assertNotEqual(mutant, text)
+        self.assertEqual(len(hook_flag_problems(hook_python_call(mutant))), 1)
 
 
 # --------------------------------------------------------------------------- #

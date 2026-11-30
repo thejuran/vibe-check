@@ -14,7 +14,11 @@ from d5acc19 by `thi.materialize_v215`.
 
 CANDIDATE SIDE. The live hooks/hooks.json with the live plugin root.
 
-    HookFlags         the hook's Python call carries exactly `-E -s`
+    HookFlags         the hook's Python call carries exactly `-E -s -X utf8`
+    HookLocale        under a non-UTF-8 locale (ja_JP.eucJP) a review
+                      agent's mutating command holding non-ASCII text is
+                      still blocked (69-REVIEW CR-01: `-E` drops
+                      PYTHONUTF8, and a stdin decode error allowed the call)
     HookPlanted       a repo's sitecustomize/usercustomize/__main__ and a
                       user-site usercustomize never run through the hook
     HookMissing       an empty, missing, stale or directory script path blocks
@@ -31,6 +35,7 @@ CANDIDATE SIDE. The live hooks/hooks.json with the live plugin root.
 import json
 import os
 import shutil
+import subprocess
 import sys
 import unittest
 
@@ -60,7 +65,13 @@ LISTED_DIFFERENCES = (
     "startup-code",
     "missing-script-message",
     "python3-missing-notice",
+    "non-utf8-locale",
 )
+
+# A non-UTF-8 locale whose codec rejects the UTF-8 bytes of NON_ASCII_COMMAND
+# (69-REVIEW CR-01 reproduction).
+NON_UTF8_LOCALE = "ja_JP.eucJP"
+NON_ASCII_COMMAND = "git stash pop # \u00e9\u2026"
 
 CANNOT_START = "cannot-start"
 REVIEW_AGENT = "vibe-check:bugs"
@@ -95,6 +106,35 @@ def clean_hook_env():
         if key.startswith("PYTHON"):
             del env[key]
     return env
+
+
+def locale_env(name=NON_UTF8_LOCALE):
+    """clean_hook_env() with every locale category set to `name`."""
+    env = clean_hook_env()
+    env["LC_ALL"] = name
+    return env
+
+
+def non_utf8_locale_available(name=NON_UTF8_LOCALE):
+    """True when `python3` on PATH really runs with the EUC-JP codec under
+    LC_ALL=`name` (the locale is installed on this machine)."""
+    try:
+        proc = subprocess.run(
+            ["python3", "-I", "-c",
+             "import locale, sys; "
+             "sys.stdout.write(locale.getpreferredencoding(False))"],
+            env=locale_env(name), capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    codec = proc.stdout.strip().upper().replace("-", "").replace("_", "")
+    return proc.returncode == 0 and codec == "EUCJP"
+
+
+def raw_payload(agent, command, cwd):
+    """The hook payload as JSON text with non-ASCII kept as UTF-8 bytes
+    (json.dumps' default \\u escapes would hide the decode problem)."""
+    return json.dumps(tgg._payload(agent, command=command, cwd=cwd),
+                      ensure_ascii=False)
 
 
 def shipped_scripts():
@@ -158,7 +198,8 @@ class HookFlags(unittest.TestCase):
         with open(LIVE_HOOKS_JSON, encoding="utf-8") as fh:
             call = thi.hook_python_call(fh.read())
         self.assertEqual(thi.flag_problems([call]), [])
-        self.assertEqual(call.options, ("-E", "-s"))
+        self.assertEqual(thi.hook_flag_problems(call), [])
+        self.assertEqual(call.options, ("-E", "-s", "-X", "utf8"))
 
 
 class HookPlanted(unittest.TestCase):
@@ -177,6 +218,47 @@ class HookPlanted(unittest.TestCase):
                     planted.repo, planted.env())
                 self.assertEqual(planted.seen(), [])
                 self.assertEqual(rc, expected, err)
+
+
+@unittest.skipUnless(non_utf8_locale_available(),
+                     NON_UTF8_LOCALE + " locale is not installed")
+class HookLocale(unittest.TestCase):
+    """69-REVIEW CR-01: the hook decides on the command, not on whether the
+    locale codec can decode it."""
+
+    def _run(self, argv, agent, command):
+        repo = tgg._make_repo(self)
+        return thi.spawn_hook(argv, raw_payload(agent, command, repo), repo,
+                              locale_env())
+
+    def test_review_agent_non_ascii_mutation_is_blocked(self):
+        rc, _out, err = self._run(live_argv(), REVIEW_AGENT,
+                                  NON_ASCII_COMMAND)
+        self.assertEqual(rc, 2, err)
+        self.assertNotIn("Traceback", err)
+
+    def test_controls(self):
+        cases = (("ascii mutation", REVIEW_AGENT, "git stash pop", 2),
+                 ("non-ascii read-only", REVIEW_AGENT,
+                  "git log --oneline -1 # \u00e9\u2026", 0),
+                 ("main session non-ascii", None, NON_ASCII_COMMAND, 0))
+        for label, agent, command, expected in cases:
+            with self.subTest(label):
+                rc, _out, err = self._run(live_argv(), agent, command)
+                self.assertEqual(rc, expected, err)
+
+    def test_mutant_without_utf8_mode_allows(self):
+        with open(LIVE_HOOKS_JSON, encoding="utf-8") as fh:
+            text = fh.read()
+        mutant = text.replace("-s -X utf8 ", "-s ", 1)
+        self.assertNotEqual(mutant, text)
+        folder = tsbp._temp_dir(self, "hook-no-utf8-")
+        path = os.path.join(folder, "hooks.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(mutant)
+        rc, _out, err = self._run(thi.hook_argv(path, LIVE_ROOT),
+                                  REVIEW_AGENT, NON_ASCII_COMMAND)
+        self.assertEqual(rc, 0, err)
 
 
 class HookMissing(unittest.TestCase):
@@ -234,7 +316,8 @@ class HookDifferential(unittest.TestCase):
     def test_listed_differences_and_no_others(self):
         self.assertEqual(LISTED_DIFFERENCES, ("startup-code",
                                               "missing-script-message",
-                                              "python3-missing-notice"))
+                                              "python3-missing-notice",
+                                              "non-utf8-locale"))
 
         with self.subTest("startup-code"):
             planted = thi.PlantedRepo(self)
@@ -272,6 +355,23 @@ class HookDifferential(unittest.TestCase):
             self.assertEqual(new, 127)
             self.assertNotEqual(old, 2)
             self.assertNotEqual(new, 2)
+
+
+    @unittest.skipUnless(non_utf8_locale_available(),
+                         NON_UTF8_LOCALE + " locale is not installed")
+    def test_listed_difference_non_utf8_locale(self):
+        # 2.15.0 (no PYTHONUTF8 set) failed to decode the command under a
+        # non-UTF-8 locale and allowed it; the candidate blocks it.
+        for label, argv_for_root, root in (
+                ("old", lambda r: old_argv(self.old_root, r), self.old_root),
+                ("new", live_argv, LIVE_ROOT)):
+            repo = tgg._make_repo(self)
+            rc, _out, err = thi.spawn_hook(
+                argv_for_root(root),
+                raw_payload(REVIEW_AGENT, NON_ASCII_COMMAND, repo), repo,
+                locale_env())
+            with self.subTest(label):
+                self.assertEqual(rc, 0 if label == "old" else 2, err)
 
 
 class HookPathSafety(unittest.TestCase):

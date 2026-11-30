@@ -1482,7 +1482,7 @@ def _read_blocks(repo):
 HOOK_SHELL_PIECES = (
     '[ -f "$1" ]',
     "exit 2",
-    'exec python3 -E -s "$1" hook',
+    'exec python3 -E -s -X utf8 "$1" hook',
     "vibe-check@thejuran",
     "claude plugin uninstall vibe-check@thejuran",
     "claude plugin install vibe-check@thejuran",
@@ -1862,11 +1862,17 @@ class TestHooksJson(unittest.TestCase):
 
     def test_static_mutant_without_dash_e(self):
         self._mutant("python3 -E -s", "python3 -s",
-                     'shell text lacks exec python3 -E -s "$1" hook')
+                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
 
     def test_static_mutant_without_dash_s(self):
         self._mutant("python3 -E -s", "python3 -E",
-                     'shell text lacks exec python3 -E -s "$1" hook')
+                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
+
+    def test_static_mutant_without_utf8_mode(self):
+        # 69-REVIEW CR-01: without UTF-8 mode a non-UTF-8 locale makes the
+        # hook fail to decode a non-ASCII command and allow it.
+        self._mutant("-s -X utf8 ", "-s ",
+                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
 
     def test_static_mutant_exit_1(self):
         self._mutant("exit 2", "exit 1", "shell text lacks exit 2")
@@ -1877,11 +1883,12 @@ class TestHooksJson(unittest.TestCase):
 
     def test_static_mutant_without_exec(self):
         self._mutant("exec python3", "python3",
-                     'shell text lacks exec python3 -E -s "$1" hook')
+                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
 
     def test_static_mutant_path_in_shell_text(self):
-        self._mutant('-s \\"$1\\" hook',
-                     '-s \\"${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py\\" hook',
+        self._mutant('utf8 \\"$1\\" hook',
+                     'utf8 \\"${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py'
+                     '\\" hook',
                      "plugin root spliced into the shell text")
 
     def test_static_mutant_without_recovery_command(self):
