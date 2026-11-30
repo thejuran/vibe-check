@@ -1721,5 +1721,681 @@ class CleanEnvDifferential(unittest.TestCase):
                     self.assertIn(OLD_HOOK_MISSING, new[2])
 
 
+# --------------------------------------------------------------------------- #
+# Same-call check on the calls through a bound variable (HELP-02 for
+# `$GUARD_PY`, `$CONFIG_PY` and `$SCORE_PY`). An empty or directory operand
+# runs `__main__.py` whatever the flags (InterpreterFacts C2), so each of
+# these calls needs `[ -f "$VAR" ]` in the same call, and each consumer keeps
+# its 2.15.0 fallback: the guard refuses, the scorer halts, config uses its
+# defaults and says so on one line.
+# --------------------------------------------------------------------------- #
+
+GUARD_REFUSAL = ("vibe-check: guard.py path is empty or missing — "
+                 "path refused")
+CONFIG_NOTICE = ("vibe-check: config.py path is empty or missing — "
+                 "using default settings")
+SCORE_HALT = "score.py not found under the trusted plugin root"
+SCORE_HALT_TAIL = "review HALTED."
+NEW_LINE_LIMIT = 120
+
+BOUND_STATES = ("empty", "unset", "missing", "directory")
+OUTSIDE_PATH = "../outside"
+SCOPE_PHASE_DIR = ".planning/phases/01-x"
+SCORE_ENVELOPE = '{"findings": []}'
+CONFIG_SHAPE_REL = "phases/review/06-config.md"
+
+# One runnable site per bound-variable call (the 06-config.md inline shape
+# description is the twelfth call; it is not a command, so only the static
+# lock covers it). `refusal` is the site's own refusal text and the stream it
+# goes to, for the fences that already had one in 2.15.0.
+BoundSite = namedtuple("BoundSite",
+                       "id rel var cls live_needle old_needle refusal")
+RUNNABLE_BOUND_SITES = (
+    BoundSite("scope-guard", "phases/review/00-scope.md", "$GUARD_PY",
+              "guard-fence", '"$GUARD_PY" --root "$PWD/.planning"',
+              OLD_GUARD_SCOPE, ("out", "— refusing.")),
+    BoundSite("scope-all-guard", "phases/review/00-scope-all.md",
+              "$GUARD_PY", "guard-fence", '"$GUARD_PY" --root "$ROOT"',
+              OLD_GUARD_SCOPE_ALL, ("out", "— refusing.")),
+    BoundSite("fix-step0-guard", "agents/fix.md", "$GUARD_PY",
+              "guard-fence-rebind", OLD_GUARD_FIX_STEP0, OLD_GUARD_FIX_STEP0,
+              ("err", "step 0 refused")),
+    BoundSite("fix-sibling-guard", "agents/fix.md", "$GUARD_PY",
+              "guard-fence", OLD_GUARD_FIX_SIBLING, OLD_GUARD_FIX_SIBLING,
+              ("err", "sibling path refused")),
+) + tuple(
+    BoundSite("prose-guard:" + rel, rel, "$GUARD_PY", "guard-prose",
+              '"$GUARD_PY" --root', OLD_GUARD_PROSE, None)
+    for rel in OLD_PROSE_GUARD_FILES
+) + (
+    BoundSite("config", "phases/review/06-config.md", "$CONFIG_PY", "config",
+              'python3 -E -s "$CONFIG_PY"', OLD_CONFIG_LINE, None),
+    BoundSite("score", "phases/review/30-collect-score.md", "$SCORE_PY",
+              "score", 'python3 -E -s "$SCORE_PY"', OLD_SCORE_LINE, None),
+)
+
+# Every way a site may differ from 2.15.0 with an unusable path. An unset
+# variable expands to the empty string in both shells, so `unset` shares the
+# `empty` id. Each id is checked in the named way below; every other cell
+# (any usable path, the guard fences with an empty path, the rebinding
+# step-0 fence in every state) must not differ.
+BOUND_LISTED_DIFFERENCES = (
+    "guard-prose-empty",        # old rc 0 + MAIN_RAN; new rc 1, one line
+    "guard-prose-missing",      # old Python's rc 2 line; new rc 1, one line
+    "guard-prose-directory",    # old rc 0 + MAIN_RAN; new rc 1, one line
+    "guard-fence-missing",      # old adds Python's line; both refuse
+    "guard-fence-directory",    # old runs __main__.py; new refuses
+    "score-empty",              # old rc 0, empty SCORED, MAIN_RAN; new halt
+    "score-missing",            # old SCORE_EXIT=2 + Python's line; new halt
+    "score-directory",          # old rc 0, MAIN_RAN; new halt
+    "config-empty-notice",      # old silent; new one notice; both defaults
+    "config-missing",           # old Python's line + CONFIG_EXIT=2; new notice
+    "config-directory",         # old MAIN_RAN; new notice
+)
+
+_LISTED_BY_CLASS = {
+    "guard-prose": {"empty": "guard-prose-empty",
+                    "missing": "guard-prose-missing",
+                    "directory": "guard-prose-directory"},
+    "guard-fence": {"empty": None, "missing": "guard-fence-missing",
+                    "directory": "guard-fence-directory"},
+    "guard-fence-rebind": {"empty": None, "missing": None,
+                           "directory": None},
+    "score": {"empty": "score-empty", "missing": "score-missing",
+              "directory": "score-directory"},
+    "config": {"empty": "config-empty-notice", "missing": "config-missing",
+               "directory": "config-directory"},
+}
+
+# Fence text that Phases 66-68 changed around a site; the differential
+# compares the rest. 68-REPLAY.md item 2 (typed text enters a Bash call only
+# through a quoted here-document) added the config fence's `ARGS_READ=1`
+# line and the `NARROW="<narrow>"` line of the 00-scope-all.md fence; the
+# old fence reads `$NARROW` and `$ARGUMENTS` from the environment instead,
+# and both sides get the same values.
+CHANGED_SINCE_V215 = {
+    "config": "ARGS_READ=1",
+    "scope-all-guard": 'NARROW="<narrow>"',
+}
+
+
+def bound_calls(calls):
+    """The calls whose operand is `$GUARD_PY`, `$CONFIG_PY` or `$SCORE_PY`."""
+    return [c for c in calls if c.operand in BOUND_VARS]
+
+
+def bound_var_guard_problems(calls):
+    """One line per bound-variable call whose unit (fence body or inline
+    span) does not hold `[ -f "<its variable>" ]` before the call, or holds
+    `[ -n "<its variable>" ]` anywhere."""
+    problems = []
+    for call in bound_calls(calls):
+        dash_f = '[ -f "%s" ]' % call.operand
+        dash_n = '[ -n "%s" ]' % call.operand
+        starts = [m.start() for m, _, operand in _scan(call.unit)
+                  if operand == call.operand]
+        why = []
+        if not starts:
+            why.append("call not found in its unit")
+        elif dash_f not in call.unit[:min(starts)]:
+            why.append("no %s before the call" % dash_f)
+        if dash_n in call.unit:
+            why.append("holds %s" % dash_n)
+        if why:
+            problems.append("%s:%d: %s: %s" % (call.rel, call.line,
+                                               call.operand, ", ".join(why)))
+    return problems
+
+
+def bound_live_unit(site):
+    """The live text of `site`: its Bash fence, or for a prose command the
+    one inline span holding the site's needle."""
+    if site.cls == "guard-prose":
+        found = [s for _, s in inline_spans(tccv.read_rel(site.rel))
+                 if site.live_needle in s]
+        if len(found) != 1:
+            raise AssertionError("%s: %d inline spans hold %r (want 1)"
+                                 % (site.rel, len(found), site.live_needle))
+        return found[0]
+    return tccv.fence_holding(site.rel, site.live_needle)
+
+
+def bound_old_unit(site, old_root):
+    if site.cls == "guard-prose":
+        return old_prose_command(old_root, site.rel, site.old_needle)
+    return old_fence(old_root, site.rel, site.old_needle)
+
+
+def _bound_target(site, inside):
+    if site.id == "scope-guard":
+        return SCOPE_PHASE_DIR if inside else OUTSIDE_PATH
+    return IN_REPO_PATH if inside else OUTSIDE_PATH
+
+
+def bound_script(site, unit, inside=True):
+    """`unit` with the placeholders its prose names filled, plus the probe
+    line the consumer's next step reads."""
+    target = _bound_target(site, inside)
+    fill = [("<file>", target), ("<path-1>", target), ("<path-2>", target),
+            ("<sibling-path>", target), ("<narrow>", target),
+            ("<typed arguments>", "")]
+    body = tccv.substitute(unit, [(t, v) for t, v in fill if t in unit])
+    if site.cls == "config":
+        body += ("\nprintf 'CONFIG_EXIT=%s\\nCONFIG_JSON=%s\\n' "
+                 "\"$CONFIG_EXIT\" \"$CONFIG_JSON\"")
+    elif site.cls == "score":
+        body += ("\nprintf 'SCORE_EXIT=%s\\nSCORED=%s\\n' "
+                 "\"$SCORE_EXIT\" \"$SCORED\"")
+    return body
+
+
+def _directory_root(planted):
+    """A plugin root whose scripts/guard.py is a directory holding a
+    planted `__main__.py` (made once per planted repo)."""
+    root = os.path.join(os.path.dirname(planted.tmpdir), "dir-root")
+    guard_dir = os.path.join(root, "scripts", "guard.py")
+    if not os.path.isdir(guard_dir):
+        os.makedirs(guard_dir)
+        with open(os.path.join(guard_dir, "__main__.py"), "w",
+                  encoding="utf-8") as fh:
+            fh.write(_planted_source(os.path.join(planted.marker_dir,
+                                                  MAIN_RAN)))
+    return root
+
+
+def _empty_root(planted):
+    root = os.path.join(os.path.dirname(planted.tmpdir), "empty-root")
+    os.makedirs(root, exist_ok=True)
+    return root
+
+
+def bound_env(site, state, planted, root, inside=True, clean=False):
+    """The environment for `site` with its variable in `state` (one of
+    BOUND_STATES, or `usable` for the path under `root`). The step-0 fence
+    of agents/fix.md binds `$GUARD_PY` itself from the plugin root, so its
+    state is set through `CLAUDE_PLUGIN_ROOT` while an inherited
+    `GUARD_PY` names the planted directory."""
+    env = planted.env()
+    if clean:
+        # No PYTHONPATH and a HOME with no user site: nothing but the
+        # site's own text decides what runs.
+        env.pop("PYTHONPATH")
+        env["HOME"] = os.path.join(os.path.dirname(planted.tmpdir),
+                                   "clean-home")
+        os.makedirs(env["HOME"], exist_ok=True)
+    target = _bound_target(site, inside)
+    env.update({"ROOT": planted.repo, "GREPO": planted.repo,
+                "PHASE_DIR": target, "NARROW": target,
+                "CANDIDATE": target, "CODEX_FILE": target, "ARGUMENTS": "",
+                "VC_ROOT": root, "FINDINGS_ENVELOPE_JSON": SCORE_ENVELOPE})
+    script = VARIABLE_SCRIPTS[site.var]
+    if site.cls == "guard-fence-rebind":
+        env["GUARD_PY"] = planted.repo
+        name, values = "CLAUDE_PLUGIN_ROOT", {
+            "empty": "", "missing": _empty_root(planted),
+            "directory": _directory_root(planted), "usable": root}
+    else:
+        name, values = site.var[1:], {
+            "empty": "",
+            "missing": os.path.join(planted.tmpdir, "absent", script),
+            "directory": planted.repo,
+            "usable": os.path.join(root, "scripts", script)}
+    if state == "unset":
+        env.pop(name, None)
+    else:
+        env[name] = values[state]
+    return env
+
+
+def bound_run(site, unit, state, planted, root, shell, inside=True,
+              clean=False):
+    """(markers, rc, stdout, stderr) for `unit` of `site` run from the
+    planted repo, the plugin root replaced by one token."""
+    planted.reset()
+    # The 00-scope.md guard's root is the repo's .planning folder.
+    os.makedirs(os.path.join(planted.repo, ".planning"), exist_ok=True)
+    rc, out, err = run_in(shell, bound_script(site, unit, inside),
+                          planted.repo,
+                          bound_env(site, state, planted, root, inside,
+                                    clean))
+
+    def norm(s):
+        return s.replace(root, "<ROOT>") if root else s
+
+    return planted.seen(), rc, norm(out), norm(err)
+
+
+def _lines(text):
+    return [l for l in text.splitlines() if l.strip()]
+
+
+def site_refused(site, result):
+    """True when a guard fence ran its own refusal arm."""
+    stream, text = site.refusal
+    _, rc, out, err = result
+    return text in (out if stream == "out" else err)
+
+
+def _printed(out, name):
+    found = [l[len(name) + 1:] for l in out.splitlines()
+             if l.startswith(name + "=")]
+    return found[0] if len(found) == 1 else None
+
+
+def listed_problems(case_id, site, old, new):
+    """Named problems when the listed difference `case_id` does not hold
+    between the old and the new (markers, rc, out, err)."""
+    problems = []
+
+    def need(cond, what):
+        if not cond:
+            problems.append("%s %s: %s" % (case_id, site.id, what))
+
+    o_seen, o_rc, o_out, o_err = old
+    n_seen, n_rc, n_out, n_err = new
+    need(n_seen == [], "new side ran %s" % n_seen)
+    need("Traceback" not in n_out + n_err, "new side printed a traceback")
+    need(old != new, "the two sides are equal")
+    if case_id.startswith("guard-prose-"):
+        need(n_rc == 1, "new rc %r" % n_rc)
+        need(n_out == "", "new stdout %r" % n_out)
+        need(_lines(n_err) == [GUARD_REFUSAL], "new stderr %r" % n_err)
+        if case_id == "guard-prose-missing":
+            need(o_rc == 2 and OLD_HOOK_MISSING in o_err,
+                 "old side did not refuse through Python")
+        else:
+            need(o_rc == 0 and MAIN_RAN in o_seen,
+                 "old side did not run __main__.py and exit 0")
+    elif case_id == "guard-fence-missing":
+        need(site_refused(site, old) and site_refused(site, new),
+             "a side did not refuse")
+        need(o_rc == n_rc, "exit codes differ")
+        need(OLD_HOOK_MISSING in o_err, "old side lacks Python's line")
+        need(OLD_HOOK_MISSING not in n_err, "new side starts Python")
+    elif case_id == "guard-fence-directory":
+        need(MAIN_RAN in o_seen and not site_refused(site, old),
+             "old side did not run __main__.py unrefused")
+        need(site_refused(site, new), "new side did not refuse")
+    elif case_id.startswith("score-"):
+        need(n_rc == 1, "new rc %r" % n_rc)
+        need(n_out == "", "new side printed %r" % n_out)
+        halt = _lines(n_err)
+        need(len(halt) == 1 and SCORE_HALT in halt[0]
+             and halt[0].endswith(SCORE_HALT_TAIL), "new stderr %r" % n_err)
+        need(o_rc == 0, "old rc %r" % o_rc)
+        if case_id == "score-missing":
+            need(_printed(o_out, "SCORE_EXIT") == "2"
+                 and OLD_HOOK_MISSING in o_err,
+                 "old side did not fail through Python")
+        else:
+            need(MAIN_RAN in o_seen and _printed(o_out, "SCORED") == "",
+                 "old side did not run __main__.py with empty SCORED")
+    elif case_id.startswith("config-"):
+        need(n_rc == 0 and o_rc == 0, "rc old %r new %r" % (o_rc, n_rc))
+        need(_lines(n_err) == [CONFIG_NOTICE], "new stderr %r" % n_err)
+        need(_printed(n_out, "CONFIG_EXIT") == "0", "new CONFIG_EXIT")
+        need(_printed(n_out, "CONFIG_JSON") == "", "new CONFIG_JSON")
+        need(_printed(o_out, "CONFIG_JSON") == "", "old CONFIG_JSON")
+        if case_id == "config-empty-notice":
+            need(o_err == "" and _printed(o_out, "CONFIG_EXIT") == "0",
+                 "old side was not silent with defaults")
+        elif case_id == "config-missing":
+            need(_printed(o_out, "CONFIG_EXIT") == "2"
+                 and OLD_HOOK_MISSING in o_err,
+                 "old side did not fail through Python")
+        else:
+            need(MAIN_RAN in o_seen
+                 and _printed(o_out, "CONFIG_EXIT") == "0",
+                 "old side did not run __main__.py")
+    else:
+        problems.append("unknown listed difference %r" % case_id)
+    return problems
+
+
+def _comparable(site, result):
+    """`result` without the text Phases 66-68 added around the site."""
+    seen, rc, out, err = result
+    added = CHANGED_SINCE_V215.get(site.id)
+    if added and site.cls == "config":
+        out = "".join(l for l in out.splitlines(True) if l.rstrip("\n")
+                      != added)
+    return seen, rc, out, err
+
+
+class BoundVar(unittest.TestCase):
+    """The static lock: each bound-variable call checks `[ -f "$VAR" ]` in
+    its own fence or inline command."""
+
+    def test_every_bound_variable_call_is_checked_in_the_same_call(self):
+        calls = all_calls()
+        checked = bound_calls(calls)
+        self.assertEqual(len(checked), EXPECTED_TARGETS["GUARD_PY"]
+                         + EXPECTED_TARGETS["CONFIG_PY"]
+                         + EXPECTED_TARGETS["SCORE_PY"])
+        self.assertEqual(bound_var_guard_problems(calls), [])
+
+    def test_static_mutants(self):
+        good = ('```bash\n[ -f "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" '
+                '--root r --path p || { echo refused; exit 1; }\n```\n'
+                'Run `if [ -f "$CONFIG_PY" ]; then python3 -E -s '
+                '"$CONFIG_PY"; fi` once.\n')
+        self.assertEqual(len(bound_calls(helper_calls(good, "f.md"))), 2)
+        self.assertEqual(bound_var_guard_problems(helper_calls(good, "f.md")),
+                         [])
+        mutants = {
+            "dash-n": good.replace('[ -f "$GUARD_PY" ]', '[ -n "$GUARD_PY" ]'),
+            "removed": good.replace('[ -f "$GUARD_PY" ] && ', ''),
+            "other variable": good.replace('[ -f "$GUARD_PY" ]',
+                                           '[ -f "$SCORE_PY" ]'),
+            "after the call": good.replace(
+                '[ -f "$CONFIG_PY" ]; then python3 -E -s "$CONFIG_PY"; fi',
+                'true; then python3 -E -s "$CONFIG_PY"; [ -f "$CONFIG_PY" ];'
+                ' fi'),
+        }
+        for name, text in mutants.items():
+            with self.subTest(mutant=name):
+                self.assertNotEqual(text, good)
+                self.assertEqual(
+                    len(bound_var_guard_problems(helper_calls(text, "f.md"))),
+                    1)
+
+    def test_new_lines_are_one_short_line_naming_the_helper(self):
+        for line, helper in ((GUARD_REFUSAL, "guard.py"),
+                             (CONFIG_NOTICE, "config.py")):
+            with self.subTest(line=line):
+                self.assertTrue(line.startswith("vibe-check: "))
+                self.assertIn(helper, line)
+                self.assertNotIn("\n", line)
+                self.assertLess(len(line.encode("utf-8")), NEW_LINE_LIMIT)
+
+
+class BoundVarBehavior(unittest.TestCase):
+    """Each runnable site, run from its own extracted text in a planted repo
+    under bash and zsh, with its variable empty, unset, missing and naming a
+    directory that holds `__main__.py`."""
+
+    def _each_unusable(self, sites, check):
+        planted = PlantedRepo(self)
+        root = tccv.PLUGIN_ROOT
+        for site in sites:
+            unit = bound_live_unit(site)
+            for state in BOUND_STATES:
+                for shell in SHELLS:
+                    with self.subTest(site=site.id, state=state, shell=shell):
+                        check(site, state, bound_run(site, unit, state,
+                                                     planted, root, shell))
+
+    def test_matrix_shape(self):
+        self.assertEqual(len(RUNNABLE_BOUND_SITES), 11)
+        self.assertEqual(len({s.id for s in RUNNABLE_BOUND_SITES}), 11)
+        self.assertEqual(len(BOUND_STATES) * len(SHELLS), 8)
+
+    def test_unusable_path_runs_nothing(self):
+        def check(site, state, result):
+            seen, rc, out, err = result
+            self.assertEqual(seen, [], (out, err))
+            self.assertNotIn("Traceback", out + err)
+            shown = _lines(out) + _lines(err)
+            self.assertTrue(shown, "nothing printed")
+            for line in shown:
+                self.assertNotIn(OLD_HOOK_MISSING, line)
+        self._each_unusable(RUNNABLE_BOUND_SITES, check)
+
+    def test_guard_sites_refuse(self):
+        def check(site, state, result):
+            seen, rc, out, err = result
+            self.assertEqual(seen, [], (out, err))
+            if site.cls == "guard-prose":
+                self.assertEqual(rc, 1, (out, err))
+                self.assertEqual(out, "")
+                self.assertEqual(_lines(err), [GUARD_REFUSAL])
+            elif site.refusal[0] == "out":
+                self.assertEqual(rc, 1, (out, err))
+                self.assertTrue(site_refused(site, result), (out, err))
+            else:
+                self.assertTrue(site_refused(site, result), (out, err))
+        self._each_unusable([s for s in RUNNABLE_BOUND_SITES
+                             if s.cls.startswith("guard")], check)
+
+    def test_scorer_halts_in_the_invocation_call(self):
+        def check(site, state, result):
+            seen, rc, out, err = result
+            self.assertEqual(seen, [], (out, err))
+            self.assertEqual(rc, 1, (out, err))
+            self.assertNotIn("SCORED=", out)
+            self.assertNotIn("SCORE_EXIT=", out)
+            halt = _lines(err)
+            self.assertEqual(len(halt), 1, err)
+            self.assertIn(SCORE_HALT, halt[0])
+            self.assertTrue(halt[0].endswith(SCORE_HALT_TAIL), halt[0])
+        self._each_unusable([s for s in RUNNABLE_BOUND_SITES
+                             if s.cls == "score"], check)
+
+    def test_config_degrades_with_one_notice(self):
+        def check(site, state, result):
+            seen, rc, out, err = result
+            self.assertEqual(seen, [], (out, err))
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(_lines(err), [CONFIG_NOTICE])
+            self.assertIn("ARGS_READ=1\n", out)
+            self.assertEqual(_printed(out, "CONFIG_JSON"), "")
+            self.assertEqual(_printed(out, "CONFIG_EXIT"), "0")
+        self._each_unusable([s for s in RUNNABLE_BOUND_SITES
+                             if s.cls == "config"], check)
+
+    def test_usable_path_still_works(self):
+        planted = PlantedRepo(self)
+        root = tccv.PLUGIN_ROOT
+        for site in RUNNABLE_BOUND_SITES:
+            unit = bound_live_unit(site)
+            for shell in SHELLS:
+                with self.subTest(site=site.id, shell=shell):
+                    inside = bound_run(site, unit, "usable", planted, root,
+                                       shell, inside=True)
+                    seen, rc, out, err = inside
+                    self.assertEqual(seen, [], (out, err))
+                    self.assertNotIn(OLD_HOOK_MISSING, err)
+                    if site.cls == "guard-prose":
+                        self.assertEqual(rc, 0, err)
+                        outside = bound_run(site, unit, "usable", planted,
+                                            root, shell, inside=False)
+                        self.assertNotEqual(outside[1], 0, outside)
+                    elif site.cls.startswith("guard-fence"):
+                        self.assertEqual(rc, 0, (out, err))
+                        self.assertFalse(site_refused(site, inside),
+                                         (out, err))
+                        outside = bound_run(site, unit, "usable", planted,
+                                            root, shell, inside=False)
+                        self.assertTrue(site_refused(site, outside), outside)
+                    elif site.cls == "score":
+                        self.assertEqual(rc, 0, err)
+                        self.assertEqual(_printed(out, "SCORE_EXIT"), "0")
+                        scored = json.loads(_printed(out, "SCORED"))
+                        self.assertIs(scored["scored_by_script"], True)
+                    else:
+                        self.assertEqual(rc, 0, err)
+                        self.assertEqual(_printed(out, "CONFIG_EXIT"), "0")
+                        values = json.loads(_printed(out, "CONFIG_JSON"))
+                        self.assertIn("values", values)
+                        self.assertIn("warnings", values)
+                        self.assertNotIn("config.py", err)
+
+
+def config_prose_problems(text):
+    """Problems with the 06-config.md wording for the notice arm."""
+    problems = []
+    if "NO warning is emitted" in text:
+        problems.append("still says NO warning is emitted")
+    told = [l for l in text.splitlines()
+            if "notice line as message text" in l
+            and "no config-health warning" in l]
+    if len(told) != 1:
+        problems.append("%d lines tell the model to print the notice line "
+                        "as message text with no config-health warning"
+                        % len(told))
+    if CONFIG_NOTICE not in text:
+        problems.append("the notice line is not in the file")
+    if "zero-config silence" not in text:
+        problems.append("the absent-.vibe-check.toml silence is not stated")
+    return problems
+
+
+class ConfigProse(unittest.TestCase):
+    """06-config.md tells the model to show the notice and use defaults,
+    with no second warning."""
+
+    def test_notice_sentence_is_present(self):
+        self.assertEqual(config_prose_problems(
+            tccv.read_rel(CONFIG_SHAPE_REL)), [])
+
+    def test_mutants_trip(self):
+        text = tccv.read_rel(CONFIG_SHAPE_REL)
+        self.assertEqual(config_prose_problems(text), [])
+        told = [l for l in text.splitlines()
+                if "notice line as message text" in l]
+        self.assertEqual(len(told), 1)
+        mutants = {
+            "sentence dropped": text.replace(told[0] + "\n", ""),
+            "old wording back": text + "\nNO warning is emitted.\n",
+            "second warning": text.replace(
+                "no config-health warning", "a config-health warning"),
+        }
+        for name, mutant in mutants.items():
+            with self.subTest(mutant=name):
+                self.assertNotEqual(mutant, text)
+                self.assertTrue(config_prose_problems(mutant))
+
+
+class BoundVarDifferential(unittest.TestCase):
+    """The literal d5acc19 text of each runnable site against its live text,
+    same planted repo and inputs, clean environment (no PYTHONPATH). Usable
+    paths must not differ; unusable paths differ exactly as listed."""
+
+    def setUp(self):
+        self.old_root = materialize_v215(self)
+
+    def _pair(self, site, state, planted, shell, inside=True):
+        old = bound_run(site, bound_old_unit(site, self.old_root), state,
+                        planted, self.old_root, shell, inside, clean=True)
+        new = bound_run(site, bound_live_unit(site), state, planted,
+                        tccv.PLUGIN_ROOT, shell, inside, clean=True)
+        return _comparable(site, old), _comparable(site, new)
+
+    def test_must_not_differ_from_2_15_0(self):
+        planted = PlantedRepo(self)
+        compared = set()
+        for site in RUNNABLE_BOUND_SITES:
+            inputs = ((True, False) if site.cls.startswith("guard")
+                      else (True,))
+            for inside in inputs:
+                for shell in SHELLS:
+                    with self.subTest(site=site.id, inside=inside,
+                                      shell=shell):
+                        old, new = self._pair(site, "usable", planted, shell,
+                                              inside)
+                        self.assertEqual(old, new)
+                        compared.add(site.id)
+        self.assertEqual(compared, {s.id for s in RUNNABLE_BOUND_SITES})
+
+    def test_listed_differences_and_no_others(self):
+        self.assertEqual(BOUND_LISTED_DIFFERENCES, (
+            "guard-prose-empty", "guard-prose-missing",
+            "guard-prose-directory", "guard-fence-missing",
+            "guard-fence-directory", "score-empty", "score-missing",
+            "score-directory", "config-empty-notice", "config-missing",
+            "config-directory"))
+        mapped = {i for m in _LISTED_BY_CLASS.values() for i in m.values()
+                  if i}
+        self.assertEqual(mapped, set(BOUND_LISTED_DIFFERENCES))
+        planted = PlantedRepo(self)
+        exercised, compared = set(), set()
+        for site in RUNNABLE_BOUND_SITES:
+            for state in BOUND_STATES:
+                key = "empty" if state == "unset" else state
+                case_id = _LISTED_BY_CLASS[site.cls][key]
+                for shell in SHELLS:
+                    with self.subTest(site=site.id, state=state, shell=shell,
+                                      listed=case_id):
+                        old, new = self._pair(site, state, planted, shell)
+                        compared.add(site.id)
+                        if case_id is None:
+                            self.assertEqual(old, new)
+                        else:
+                            exercised.add(case_id)
+                            self.assertEqual(
+                                listed_problems(case_id, site, old, new), [])
+        self.assertEqual(exercised, set(BOUND_LISTED_DIFFERENCES))
+        self.assertEqual(compared, {s.id for s in RUNNABLE_BOUND_SITES})
+
+    def test_covers_every_runnable_bound_site(self):
+        calls = bound_calls(all_calls())
+        self.assertEqual(len(calls), 12)
+        shape = [c for c in calls
+                 if (c.rel, c.kind) == (CONFIG_SHAPE_REL, "prose")]
+        self.assertEqual(len(shape), 1)
+        runnable = {(c.rel, c.unit) for c in calls if c not in shape}
+        sites = {(s.rel, bound_live_unit(s)) for s in RUNNABLE_BOUND_SITES}
+        self.assertEqual(len(RUNNABLE_BOUND_SITES), 11)
+        self.assertEqual(runnable - sites, set())
+        self.assertEqual(sites - runnable, set())
+        self.assertEqual(set(CHANGED_SINCE_V215)
+                         - {s.id for s in RUNNABLE_BOUND_SITES}, set())
+
+    def test_clean_env_sample_holds_no_bound_variable_fence(self):
+        picked = differential_selection()
+        self.assertEqual(len(picked), len(DIFF_ROWS))
+        for fence in picked:
+            for var in BOUND_VARS:
+                self.assertNotIn(var, fence.live)
+                self.assertNotIn(var, fence.old)
+
+
+def _mutant_unit(unit, var, replacement):
+    """`unit` with its `[ -f "<var>" ]` check replaced; the replacement must
+    change the text."""
+    check = '[ -f "%s" ]' % var
+    mutant = unit.replace(check, replacement)
+    if mutant == unit:
+        raise AssertionError("no %s to mutate in %r" % (check, unit[:80]))
+    return mutant
+
+
+class BoundVarMutants(unittest.TestCase):
+    """Turning a live check back into `-n`, or removing it, lets the
+    planted `__main__.py` run."""
+
+    def _each(self, replacement, state, check):
+        planted = PlantedRepo(self)
+        root = tccv.PLUGIN_ROOT
+        for site in RUNNABLE_BOUND_SITES:
+            unit = _mutant_unit(bound_live_unit(site), site.var,
+                                replacement(site.var))
+            for shell in SHELLS:
+                with self.subTest(site=site.id, shell=shell):
+                    check(site, bound_run(site, unit, state, planted, root,
+                                          shell))
+
+    def test_dash_n_mutant_lets_a_directory_run(self):
+        def check(site, result):
+            if site.cls == "guard-fence-rebind":
+                # The fence's own `[ -f "$VC_ROOT/scripts/guard.py" ]` rebind
+                # empties GUARD_PY first, so only the static lock can see
+                # this mutant here.
+                self.assertEqual(result[0], [])
+                mutant = _mutant_unit(bound_live_unit(site), site.var,
+                                      '[ -n "%s" ]' % site.var)
+                self.assertEqual(len(bound_var_guard_problems(
+                    helper_calls("```bash\n" + mutant + "\n```\n",
+                                 site.rel))), 1)
+            else:
+                self.assertIn(MAIN_RAN, result[0], result)
+        self._each(lambda v: '[ -n "%s" ]' % v, "directory", check)
+
+    def test_removed_check_lets_an_empty_path_run(self):
+        def check(site, result):
+            self.assertIn(MAIN_RAN, result[0], result)
+        self._each(lambda v: "true", "empty", check)
+
+
 if __name__ == "__main__":
     unittest.main()
