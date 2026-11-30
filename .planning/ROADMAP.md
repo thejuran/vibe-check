@@ -209,7 +209,7 @@ Plans:
 **Wave 2** *(blocked on Wave 1 completion)*
 
 - [x] 69-02-PLAN.md — `-E -s` on every instruction-file helper call; tree-wide lock, per-site empty-root refusal table, sibling-import and mutant tests; differential vs literal 2.15.0
-- [ ] 69-03-PLAN.md — Git-safety hook: `sh` exec-form wrapper that ignores startup settings and blocks with reinstall steps when its script is missing; decisions identical to 2.15.0
+- [x] 69-03-PLAN.md — Git-safety hook: `sh` exec-form wrapper that ignores startup settings and blocks with reinstall steps when its script is missing; decisions identical to 2.15.0
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
