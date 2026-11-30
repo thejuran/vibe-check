@@ -2,16 +2,15 @@
 gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
-status: ready_to_plan
-last_updated: "2026-11-30T22:43:19.805Z"
-last_activity: "2026-11-30 -- Phase 69 shipped, PR #16 opened (CI green at 25c3d7de)"
+status: planning
+last_updated: "2026-11-30T23:05:36.000Z"
+last_activity: "2026-11-30 -- Phase 70 context gathered (branch feat/v2.16-phase-70)"
 progress:
   total_phases: 6
   completed_phases: 4
   total_plans: 35
   completed_plans: 35
   percent: 67
-stopped_at: Phase 69 shipped (PR #16 open) — ready to discuss Phase 70
 ---
 
 # Project State
@@ -27,8 +26,8 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 
 Phase: 70
 Plan: Not started
-Status: Ready to plan (Phase 69 PR #16 open)
-Last activity: 2026-11-30 -- Phase 69 shipped, PR #16 opened (CI green at 25c3d7de)
+Status: Context gathered — ready to plan (Phase 69 merged via PR #16, 90019f7b)
+Last activity: 2026-11-30 -- Phase 70 context gathered (70-CONTEXT.md, D-01..D-12); branch feat/v2.16-phase-70 from main 90019f7b
 
 ## Operator Next Steps
 
