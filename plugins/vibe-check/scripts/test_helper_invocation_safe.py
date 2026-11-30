@@ -2276,6 +2276,37 @@ def config_prose_problems(text):
     return problems
 
 
+# 69-REVIEW IN-01: the two prose descriptions of the config call must match
+# the fence: the inline call carries the fence's notice arm, and the
+# degrade wording covers a path that is empty OR not a file.
+CONFIG_DESCRIPTION_PIECES = ('if [ -f "$CONFIG_PY" ]; then', "CONFIG_EXIT=$?",
+                             "; else ", "; fi")
+CONFIG_STALE_WORDING = ("CONFIG_PY stays empty", "`$CONFIG_PY`-empty arm")
+CONFIG_DEGRADE_WORDING = ("CONFIG_PY is empty or not a file",
+                          "`$CONFIG_PY`-empty-or-not-a-file arm")
+
+
+def config_description_problems(text):
+    """Problems with 06-config.md's prose descriptions of the config call."""
+    problems = []
+    spans = [c.unit for c in helper_calls(text, CONFIG_SHAPE_REL)
+             if c.kind == "prose" and c.operand == "$CONFIG_PY"]
+    if len(spans) != 1:
+        return ["%d prose config calls (want 1)" % len(spans)]
+    for piece in CONFIG_DESCRIPTION_PIECES:
+        if piece not in spans[0]:
+            problems.append("prose config call lacks %r" % piece)
+    if "notice" not in spans[0]:
+        problems.append("prose config call does not print the notice")
+    for stale in CONFIG_STALE_WORDING:
+        if stale in text:
+            problems.append("still says %r" % stale)
+    for wording in CONFIG_DEGRADE_WORDING:
+        if wording not in text:
+            problems.append("lacks %r" % wording)
+    return problems
+
+
 class ConfigProse(unittest.TestCase):
     """06-config.md tells the model to show the notice and use defaults,
     with no second warning."""
@@ -2283,6 +2314,29 @@ class ConfigProse(unittest.TestCase):
     def test_notice_sentence_is_present(self):
         self.assertEqual(config_prose_problems(
             tccv.read_rel(CONFIG_SHAPE_REL)), [])
+
+    def test_descriptions_match_the_fence(self):
+        self.assertEqual(config_description_problems(
+            tccv.read_rel(CONFIG_SHAPE_REL)), [])
+
+    def test_description_mutants_trip(self):
+        text = tccv.read_rel(CONFIG_SHAPE_REL)
+        self.assertEqual(config_description_problems(text), [])
+        span = [c.unit for c in helper_calls(text, CONFIG_SHAPE_REL)
+                if c.kind == "prose" and c.operand == "$CONFIG_PY"][0]
+        old_span = ('[ -f "$CONFIG_PY" ] && CONFIG_JSON=$(REPO_ROOT="…" '
+                    'python3 -E -s "$CONFIG_PY")')
+        mutants = {
+            "old notice-less call": text.replace(span, old_span, 1),
+            "old comment": text.replace(CONFIG_DEGRADE_WORDING[0],
+                                        CONFIG_STALE_WORDING[0], 1),
+            "old heading": text.replace(CONFIG_DEGRADE_WORDING[1],
+                                        CONFIG_STALE_WORDING[1], 1),
+        }
+        for name, mutant in mutants.items():
+            with self.subTest(mutant=name):
+                self.assertNotEqual(mutant, text)
+                self.assertTrue(config_description_problems(mutant))
 
     def test_mutants_trip(self):
         text = tccv.read_rel(CONFIG_SHAPE_REL)
