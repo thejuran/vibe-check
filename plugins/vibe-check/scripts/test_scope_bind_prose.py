@@ -1112,6 +1112,107 @@ class TypedArgumentsMutants(unittest.TestCase):
                     [])
 
 
+# --------------------------------------------------------------------------- #
+# WR-01 (68-REVIEW): what fills the `<typed arguments>` line on a re-entry the
+# orchestrator makes itself. The fix loop's Close out re-enters with
+# `$ARGUMENTS = "${original_args} --finalize"` and the D-17 Rerun with
+# `$ARGUMENTS = "${original_args} --close-out-after-rerun"`; neither token was
+# typed by the user, so "exactly as the user typed" alone would drop it.
+# --------------------------------------------------------------------------- #
+REENTRY_SETS = ('$ARGUMENTS = "${original_args} --finalize"',
+                '$ARGUMENTS = "${original_args} --close-out-after-rerun"')
+REENTRY_VALUES = ("`${original_args} --finalize`",
+                  "`${original_args} --close-out-after-rerun`")
+REENTRY_WORD = "re-entry"
+FRESH_PHRASE = "fresh invocation"
+REENTRY_FILL_SITES = (SCOPE_REL, CONFIG_REL)
+
+
+def _reentry_sentences(text):
+    return [s for s in _sentences(text)
+            if FRESH_PHRASE in s and REENTRY_WORD in s
+            and all(v in s for v in REENTRY_VALUES)]
+
+
+def reentry_fill_problems(texts):
+    """[] when each typed-arguments site holds one sentence that says the
+    line is the user's typed text on a fresh invocation and exactly the
+    `$ARGUMENTS` a fix-loop re-entry sets on a re-entry, naming both
+    re-entry values, and 50-fix-loop.md still sets those two values."""
+    problems = []
+    for rel in REENTRY_FILL_SITES:
+        text = texts.get(rel)
+        if text is None:
+            problems.append("%s: file not found" % rel)
+            continue
+        if not _reentry_sentences(text):
+            problems.append("%s: no sentence says what fills the typed "
+                            "line on a fix-loop re-entry" % rel)
+    loop = texts.get(FIX_LOOP_REL, "")
+    for value in REENTRY_SETS:
+        if value not in loop:
+            problems.append("%s: no longer sets %s" % (FIX_LOOP_REL, value))
+    return problems
+
+
+class TypedArgumentsReentry(unittest.TestCase):
+    """The typed line on a fix-loop re-entry is the re-entry's own
+    `$ARGUMENTS`, so Close out and the carried close-out reach Phase 0."""
+
+    def test_reentry_fill_rule_is_stated_at_both_sites(self):
+        self.assertEqual(reentry_fill_problems(phases_texts()), [])
+
+    def test_reentry_value_reaches_the_normalizer(self):
+        # The rule's effect: the re-entry value turns the mode on; the
+        # user's original text alone (the misreading) leaves it off.
+        rows = (("13 --finalize", "FINALIZE_MODE", "1"),
+                ("13 --close-out-after-rerun", "CLOSE_OUT_AFTER_RERUN", "1"),
+                ("13", "FINALIZE_MODE", "0"),
+                ("13", "CLOSE_OUT_AFTER_RERUN", "0"))
+        fence = live_normalizer() + "\n" + SCOPE_ARGS_PROBE
+        for shell in (tpng.BASH, ZSH):
+            for typed, name, want in rows:
+                with self.subTest(shell=shell, typed=typed, name=name):
+                    work, _base = typed_workdir(self)
+                    rc, out, err = run_typed(paste_new(fence, typed), work,
+                                             shell)
+                    self.assertEqual(rc, 0, err)
+                    self.assertEqual(tpng.printed(out, name), [want])
+                    self.assertEqual(tpng.printed(out, "SCOPE_ARGS"), ["13"])
+
+    def test_mutant_reentry_sentence_removed_trips(self):
+        texts = phases_texts()
+        self.assertEqual(reentry_fill_problems(texts), [])
+        for rel in REENTRY_FILL_SITES:
+            with self.subTest(site=rel):
+                hits = _reentry_sentences(texts[rel])
+                self.assertEqual(len(hits), 1, hits)
+                mutant = dict(texts, **{rel: texts[rel].replace(hits[0], "")})
+                problems = reentry_fill_problems(mutant)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertTrue(problems[0].startswith(rel + ":"), problems)
+
+    def test_mutant_reentry_value_dropped_trips(self):
+        texts = phases_texts()
+        for rel in REENTRY_FILL_SITES:
+            for value in REENTRY_VALUES:
+                with self.subTest(site=rel, value=value):
+                    self.assertEqual(texts[rel].count(value), 1)
+                    mutant = dict(texts, **{rel: texts[rel].replace(
+                        value, "`${original_args}`")})
+                    self.assertEqual(len(reentry_fill_problems(mutant)), 1)
+
+    def test_mutant_fix_loop_value_changed_trips(self):
+        texts = phases_texts()
+        loop = texts[FIX_LOOP_REL]
+        for value in REENTRY_SETS:
+            with self.subTest(value=value):
+                self.assertIn(value, loop)
+                mutant = dict(texts, **{FIX_LOOP_REL: loop.replace(
+                    value, '$ARGUMENTS = "${original_args}"')})
+                self.assertIn("%s: no longer sets %s" % (FIX_LOOP_REL, value),
+                              reentry_fill_problems(mutant))
+
 
 # --------------------------------------------------------------------------- #
 # The typed range (999.48) and the typed PR reference.
