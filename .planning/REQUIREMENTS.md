@@ -26,8 +26,8 @@ Requirements for this milestone. Each maps to one roadmap phase. Baseline: plugi
 
 ### Safe helper invocation (HELP) — 999.43, promotes 999.38 R2-WR-01/02
 
-- [ ] **HELP-01**: Ambient `PYTHONPATH`/startup imports (for example a repository `sitecustomize.py`) and empty-path execution (for example a repository `__main__.py`) cannot run repository code across the actual helper and hook invocations, while trusted sibling imports keep working. This does not require sandboxing arbitrary interpreters or the operating system.
-- [ ] **HELP-02**: An empty or missing helper path refuses in the same call, and normal helper and hook calls still work.
+- [x] **HELP-01**: Ambient `PYTHONPATH`/startup imports (for example a repository `sitecustomize.py`) and empty-path execution (for example a repository `__main__.py`) cannot run repository code across the actual helper and hook invocations, while trusted sibling imports keep working. This does not require sandboxing arbitrary interpreters or the operating system.
+- [x] **HELP-02**: An empty or missing helper path refuses in the same call, and normal helper and hook calls still work.
 
 ### Submission packaging (PKG) — 999.41
 
@@ -85,8 +85,8 @@ Which phases cover which requirements. Updated during roadmap creation (2026-11-
 | BIND-01 | Phase 68 | Complete |
 | BIND-02 | Phase 68 | Complete |
 | BIND-03 | Phase 68 | Complete |
-| HELP-01 | Phase 69 | Pending |
-| HELP-02 | Phase 69 | Pending |
+| HELP-01 | Phase 69 | Complete |
+| HELP-02 | Phase 69 | Complete |
 | PKG-01 | Phase 70 | Pending |
 | PKG-02 | Phase 70 | Pending |
 | PKG-03 | Phase 70 | Pending |

@@ -39,7 +39,7 @@ Audit tech_debt, 17/17 requirements, integration 7/7, flows 2/2 ([audit](milesto
 - [x] **Phase 66: Close out freshness** - Close out refuses stale deferred/dismissed decisions and asks for a fresh review; the three legacy wrong-keep shapes get repair, safe refusal or recorded non-reproduction (999.40, 999.44) — completed 2026-11-19 (12/12 plans; re-verified passed 18/18, offline evidence; live checks owned by Phase 71)
 - [x] **Phase 67: Trusted incremental scope** - A crafted commit id in repository state cannot hide a committed change from an incremental review; the effective range is shown (999.27) — completed 2026-11-29 (7/7 plans + review fixes CR-01/WR-01/IN-03 at 5b875d22; verified 12/12 offline, owner-approved; 3 live checks owned by Phase 71)
 - [x] **Phase 68: Unambiguous phase and scope binding** - Ambiguous phase names and container names are refused before state is touched; narrowed `--all`, colliding branch keys and PR/range identities get explicit outcomes (999.39 SA-01/WR-01, 999.45) — completed 2026-11-30 (10/10 plans + review fixes WR-01..04/IN-03/IN-07 at 9ee54fc8; verified 15/15 offline, owner-approved; 8 live checks owned by Phase 71; carries in 999.50)
-- [ ] **Phase 69: Safe helper invocation** - Repository Python startup code cannot run through helper or hook calls; empty or missing helper paths refuse (999.43)
+- [x] **Phase 69: Safe helper invocation** - Repository Python startup code cannot run through helper or hook calls; empty or missing helper paths refuse (999.43) — completed 2026-11-30 (6/6 plans + review fixes CR-01/WR-01/IN-01/IN-02 at 1fa057e5, CI locale step 25c3d7de; verified 14/14 offline, Linux CI green; 5 live checks owned by Phase 71; carries in 999.51)
 - [ ] **Phase 70: Submission packaging and truthful claims** - Plugin-folder README, Python and companion setup docs, configured-default Codex labels, 12/15 beside 15/15, cost-estimate clarity, candidate check record (999.41)
 - [ ] **Phase 71: Release gate — publication readiness** - Reproduction/regression evidence per repair, offline suite and replay against 2.15.0 on the exact candidate, offline and live evidence recorded separately, ship via the existing close-and-publish workflow; no portal submission (GATE-07..09)
 
@@ -221,7 +221,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 69-06-PLAN.md — README note (owner's wording); gate: full suite, stdlib, replay vs 2.15.0, intended-difference record (69-REPLAY.md), validation and backlog records
+- [x] 69-06-PLAN.md — README note (owner's wording); gate: full suite, stdlib, replay vs 2.15.0, intended-difference record (69-REPLAY.md), validation and backlog records
 
 ### Phase 70: Submission packaging and truthful claims
 
@@ -428,6 +428,8 @@ Not scheduled.
 
 **Full disposition pass (2026-11-16):** R2-WR-01/02 are now selected as publication blocker 999.43 (v2.16 Phase 69). Narrowed-all/scope identity requires bounded pre-submission checks in 999.45 (v2.16 Phase 68). Other carries remain deferred or accepted as indexed below; this supersedes scheduling, not the historical ship decision.
 
+2026-11-30: R2-WR-01 and R2-WR-02 repaired in Phase 69 (offline evidence, candidate `bd6b532c`, see 999.43 and `69-REPLAY.md`); R2-WR-03 stays carried for inline commands, script calls now covered by the invocation inventory lock.
+
 ### 999.39: Phase 65 code review carry (65-REVIEW.md, owner ruling 2026-11-16)
 
 The owner chose "Ship + backlog (Recommended)" (AskUserQuestion, main session, 2026-11-16): ship 2.15.0 as signed off, name the lookup gap as a release-notes known limit, and carry both items here. Neither is a regression from 2.14.1.
@@ -468,6 +470,8 @@ The 2026-11-16 source assessment found no explicit Needs debugging outcome. [fix
 **Selected for Publication readiness (v2.16 Phase 69, HELP-01..02); not implemented.** Promotes 999.38 R2-WR-01/02 from the historical Phase 63 waiver. Fresh offline probes on 2026-11-16: invoking the real `statepath.py` with `PYTHONPATH` pointing to a temporary repository containing a harmless `sitecustomize.py` printed its marker before helper execution; `-E -s` suppressed the marker while the helper succeeded. Separately, `python3 "" ...` in a temporary directory executed its `__main__.py`; a same-command nonempty-path guard refused instead. No malicious code, network or live model run was used. These are interpreter/command reproductions, not evidence of an exploited user session. Current printed helper calls (including `30-collect-score.md`'s `SCORE_PY`) do not uniformly enforce these boundaries in the invocation itself. Earlier fences do not retain variables in a fresh shell.
 
 Smallest scope: inventory the actual helper and hook invocations; ignore ambient Python startup/import overrides and reject empty/missing helper paths in the same call; preserve trusted sibling modules. Test the real command forms with benign markers and normal helper fixtures. `-E -s` is a demonstrated candidate, not an approved universal patch; verify import compatibility. Trusted interpreter, git/node configuration and OS permissions remain documented prerequisites, not a promise to sandbox arbitrary repositories. Existing SHA/pasted-name/path guards remain.
+
+Repaired in Phase 69 (offline evidence; live checks pending Phase 71): 2026-11-30, candidate `bd6b532c`; review fix CR-01 (hook also runs `-X utf8`, so a non-UTF-8 locale cannot make it allow a blocked command) at `adcc1b90`, final phase head `25c3d7de`. Every helper call in the instruction files and the git-safety hook now starts Python as `python3 -E -s`, so a reviewed repository's `PYTHONPATH`, `sitecustomize.py`, `usercustomize.py` or other `PYTHON*` setting cannot run code through them, and sibling imports keep working. An empty or missing helper path now refuses in the same call and runs nothing: `$VC_ROOT` calls get Python's one-line refusal, the guard, config and scorer paths are checked with `[ -f ]` (guard refuses, config uses defaults with one visible notice, scorer halts), and a missing hook script blocks with reinstall steps to run in a separate terminal. The defect on d5acc19 is shown by `test_helper_invocation_safe.py::Repro999_43` (R1-R5, config silent arm) and `InterpreterFacts`; the candidate outcome by `EveryCallCarriesFlags`, `Planted`, `TierA`, `BoundVarBehavior`, `test_hook_invocation_safe.py::HookPlanted` / `HookMissing` and the three differentials (`CleanEnvDifferential`, `BoundVarDifferential`, `HookDifferential`). Full record, intended-difference list and residuals in `69-REPLAY.md`.
 
 ### 999.44: Pre-submission decision gate — unresolved legacy wrong-keeps
 
@@ -547,6 +551,17 @@ Source: `.planning/phases/68-unambiguous-phase-and-scope-binding/68-REVIEW.md` (
 - **IN-04:** the refusal-list mask misses C1 controls and format (Cf) characters in folder names.
 - **IN-05:** the detached-HEAD Close out refusal says "Check out that commit" though no commit was recorded.
 - **IN-06:** a PR address on another repository is always suggested with `https://`.
+
+Promote an item only if it reproduces as a wrong target, a refusal loop or silent finding loss.
+
+### 999.51: Carried: Phase 69 code-review items
+
+Source: `.planning/phases/69-safe-helper-invocation/69-REVIEW.md` (2026-11-30). Phase 69 fixed CR-01 (hook fail-open under a non-UTF-8 locale; now `-X utf8`), WR-01, IN-01 and IN-02 (see `69-REVIEW-FIX.md`). Owner rulings 2026-11-30: WR-02 accepted as a known limit; SA-01 goes to the Phase 71 live list. Not scheduled.
+
+- **WR-02 (known limit, owner-accepted):** with an empty `$VC_ROOT`, the 79 `$VC_ROOT/scripts/<name>.py` calls resolve to `/scripts/<name>.py` and run that host file if it exists (common in containers). Same as 2.15.0; not reviewed-repository code. Recorded in `69-REPLAY.md` residual 9.
+- **WR-03:** the rewritten `sh -c` hook wrapper with the script present is proven offline only. On the Phase 71 live list.
+- **SA-01:** the `06-config.md` fence never prints `CONFIG_JSON`/`CONFIG_EXIT`, so a user's `.vibe-check.toml` settings may be silently ignored (pre-existing, same as 2.15.0). On the Phase 71 live list: check whether custom settings take effect; fix only if it reproduces.
+- **fix.md sibling-path check:** reads `$GUARD_PY`/`$GREPO` set in an earlier Bash call; fails closed but records any file found after step 0 as errored (pre-existing; `deferred-items.md`).
 
 Promote an item only if it reproduces as a wrong target, a refusal loop or silent finding loss.
 

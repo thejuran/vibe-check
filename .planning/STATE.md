@@ -2,15 +2,16 @@
 gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
-status: verifying
-last_updated: "2026-11-30T21:41:49.838Z"
-last_activity: "2026-11-30 -- Phase 69 plan 06 complete (README helper-safety note in both READMEs, locked; offline phase gate on bd6b532c: 5410 passed, 3 skipped, stdlib 37, replay 170/0, nine intended differences each pinned, no other difference; live checks pending Phase 71)"
+status: ready_to_plan
+last_updated: 2026-11-30T22:39:50.623Z
+last_activity: "2026-11-30 -- Phase 69 complete: 6/6 plans + code-review fixes (CR-01 hook -X utf8, WR-01, IN-01, IN-02); verified 14/14 offline; Linux CI run 46527664662 green at 25c3d7de; owner rulings WR-02 known limit, SA-01 to Phase 71 live list (999.51)"
 progress:
   total_phases: 6
   completed_phases: 4
   total_plans: 35
   completed_plans: 35
   percent: 67
+stopped_at: Phase 69 complete (6/6) — ready to discuss Phase 70
 ---
 
 # Project State
@@ -20,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-16)
 
 **Core value:** Catch real defects in a developer's changes before they ship — with high coverage and low noise — so a reviewer who can't manually audit the code can trust the agent's output as their safety net.
-**Current focus:** Phase 69: safe-helper-invocation
+**Current focus:** Phase 70 — submission packaging and truthful claims
 
 ## Current Position
 
-Phase: 69 (safe-helper-invocation) — ALL PLANS EXECUTED, AWAITING VERIFICATION
-Plan: 6 of 6
-Status: Phase 69 plans 6/6 executed; verification pending
-Last activity: 2026-11-30 -- Phase 69 plan 06 complete (README helper-safety note in both READMEs, locked; offline phase gate on bd6b532c: 5410 passed, 3 skipped, stdlib 37, replay 170/0, nine intended differences each pinned, no other difference; live checks pending Phase 71)
+Phase: 70
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-30
 
 ## Operator Next Steps
 
