@@ -2,15 +2,16 @@
 gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
-status: executing
-last_updated: "2026-11-30T01:50:00.000Z"
-last_activity: "2026-11-30 -- 68-10 executed (phase gate, offline): README 'Also after 2.15.0' block with lock + 3 mutants (commit dd4428f7); on dd4428f7 full suite 5296 passed, 3 skipped (known macOS non-UTF-8 set), stdlib 37, replay vs d5acc19 170/0, 11 helpers byte-identical to fb0d9dc7, Finalize + Phase 67 differentials unchanged, Phase 68 differentials 6 passed, repro 17 passed, mutants 80 passed; changed-file set explained; 68-REPLAY.md written, live evidence PENDING (Phase 71); 68-VALIDATION.md closed; backlog notes on 999.39/999.45/999.48 (ROADMAP uncommitted for the phase-close commit); BIND-01..03 left Pending for verification"
+status: ready_to_plan
+last_updated: 2026-11-30T04:01:26.269Z
+last_activity: "2026-11-30 -- Phase 68 complete: 10/10 plans + code-review fixes WR-01..WR-04, IN-03, IN-07 (fb9e5664..9ee54fc8; WR-03 whole-tree --all key now :whole-tree per owner ruling); full suite on 9ee54fc8 5317 passed, 3 skipped; verification human_needed 15/15 offline, owner approved; 8 live checks -> Phase 71 (68-HUMAN-UAT.md); SA-01 + IN-01/02/04/05/06 -> backlog 999.50; SA-02/SA-03 accepted"
 progress:
   total_phases: 6
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 29
   completed_plans: 29
-  percent: 33
+  percent: 50
+stopped_at: Phase 68 complete (10/10) — ready to discuss Phase 69
 ---
 
 # Project State
@@ -20,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-16)
 
 **Core value:** Catch real defects in a developer's changes before they ship — with high coverage and low noise — so a reviewer who can't manually audit the code can trust the agent's output as their safety net.
-**Current focus:** Phase 68: unambiguous-phase-and-scope-binding
+**Current focus:** Phase 69 — safe helper invocation
 
 ## Current Position
 
-Phase: 68 (unambiguous-phase-and-scope-binding) — EXECUTING
-Plan: 10 of 10
-Status: Phase 68 plans complete (10/10); awaiting phase verification
-Last activity: 2026-11-30 -- 68-10 executed (phase gate, offline): README 'Also after 2.15.0' block with lock + 3 mutants (commit dd4428f7); on dd4428f7 full suite 5296 passed, 3 skipped (known macOS non-UTF-8 set), stdlib 37, replay vs d5acc19 170/0, 11 helpers byte-identical to fb0d9dc7, Finalize + Phase 67 differentials unchanged, Phase 68 differentials 6 passed, repro 17 passed, mutants 80 passed; changed-file set explained; 68-REPLAY.md written, live evidence PENDING (Phase 71); 68-VALIDATION.md closed; backlog notes on 999.39/999.45/999.48 (ROADMAP uncommitted for the phase-close commit); BIND-01..03 left Pending for verification
+Phase: 69
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-30
 
 ## Operator Next Steps
 

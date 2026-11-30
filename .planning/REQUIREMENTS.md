@@ -20,9 +20,9 @@ Requirements for this milestone. Each maps to one roadmap phase. Baseline: plugi
 
 ### Phase and scope binding (BIND) — 999.39 SA-01/WR-01, 999.45
 
-- [ ] **BIND-01**: Ambiguous exact or prefix phase matches are rejected, and phase-container names are rejected even when they match only one directory. Ambiguity refusals show the candidates; every refusal happens before review state is accessed.
-- [ ] **BIND-02**: Unique phases resolve in both supported layouts, and the overbroad state-isolation claim is corrected.
-- [ ] **BIND-03**: Narrowed `--all`, colliding branch names (for example `feat/a` and `feat-a`), and distinct PR/range identities each have an evidence-backed outcome through resume and Close out: existing protection proven, failure repaired, or safe refusal. No general state-format migration.
+- [x] **BIND-01**: Ambiguous exact or prefix phase matches are rejected, and phase-container names are rejected even when they match only one directory. Ambiguity refusals show the candidates; every refusal happens before review state is accessed.
+- [x] **BIND-02**: Unique phases resolve in both supported layouts, and the overbroad state-isolation claim is corrected.
+- [x] **BIND-03**: Narrowed `--all`, colliding branch names (for example `feat/a` and `feat-a`), and distinct PR/range identities each have an evidence-backed outcome through resume and Close out: existing protection proven, failure repaired, or safe refusal. No general state-format migration.
 
 ### Safe helper invocation (HELP) — 999.43, promotes 999.38 R2-WR-01/02
 
@@ -82,9 +82,9 @@ Which phases cover which requirements. Updated during roadmap creation (2026-11-
 | FRESH-03 | Phase 66 | Complete |
 | SCOPE-01 | Phase 67 | Complete |
 | SCOPE-02 | Phase 67 | Complete |
-| BIND-01 | Phase 68 | Pending |
-| BIND-02 | Phase 68 | Pending |
-| BIND-03 | Phase 68 | Pending |
+| BIND-01 | Phase 68 | Complete |
+| BIND-02 | Phase 68 | Complete |
+| BIND-03 | Phase 68 | Complete |
 | HELP-01 | Phase 69 | Pending |
 | HELP-02 | Phase 69 | Pending |
 | PKG-01 | Phase 70 | Pending |
