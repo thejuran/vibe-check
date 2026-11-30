@@ -1540,12 +1540,14 @@ class TestRepro63(unittest.TestCase):
 
     @staticmethod
     def all_state_path(repo):
-        """The `--all` key statepath.py gives this repo on its branch."""
+        """The whole-tree `--all` key statepath.py gives this repo on its
+        branch, for the scope token 05-state-all.md passes for the whole
+        tree (`:whole-tree` since 68-REVIEW WR-03)."""
         branch = gitfixture.git(repo, "branch", "--show-current").stdout.strip()
         proc = subprocess.run(
             ["python3", "-I", os.path.join(PLUGIN_ROOT, "scripts", "statepath.py")],
             input=json.dumps({"mode": "all", "repo": os.path.basename(repo),
-                              "branch": branch, "narrow": ""}),
+                              "branch": branch, "narrow": ":whole-tree"}),
             capture_output=True, text=True, timeout=30, check=True)
         return json.loads(proc.stdout)["current_path"]
 

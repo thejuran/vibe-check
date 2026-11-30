@@ -762,6 +762,10 @@ README_FALSE_BRANCH_CLAIM = "keep separate saved progress"
 README_BRANCH_SENTENCE = ("Branches named `feat/a` and `feat-a` are no longer "
                           "mixed up.")
 README_SHARED_FILE = "still share one saved-progress file"
+# WR-03: the whole tree and a narrow named `whole-tree` are separate, and a
+# 2.15.0 `--all` file is not picked up after the upgrade.
+README_WHOLE_TREE_NARROW = "even a folder named `whole-tree`"
+README_ALL_NOT_PICKED_UP = "`--all` progress saved by 2.15.0 is not picked up"
 
 
 def readme_problems(text):
@@ -781,8 +785,10 @@ def readme_problems(text):
     if README_FALSE_BRANCH_CLAIM in lowered:
         problems.append("README.md claims branch names %r"
                         % README_FALSE_BRANCH_CLAIM)
-    if README_SHARED_FILE not in text:
-        problems.append("README.md lacks %r" % README_SHARED_FILE)
+    for phrase in (README_SHARED_FILE, README_WHOLE_TREE_NARROW,
+                   README_ALL_NOT_PICKED_UP):
+        if phrase not in text:
+            problems.append("README.md lacks %r" % phrase)
     return problems
 
 
@@ -841,6 +847,18 @@ class ReadmeChangesBlock(unittest.TestCase):
         self.assertIn("README.md claims branch names %r"
                       % README_FALSE_BRANCH_CLAIM, problems)
         self.assertIn("README.md lacks %r" % README_SHARED_FILE, problems)
+
+    def test_readme_lock_mutant_whole_tree_sentences_reverted_trips(self):
+        text = self.readme()
+        self.assertEqual(readme_problems(text), [])
+        for phrase, old in (
+                (README_WHOLE_TREE_NARROW, "separate from the whole tree"),
+                (README_ALL_NOT_PICKED_UP, "`--all` reviews were archived")):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(text.count(phrase), 1)
+                mutant = text.replace(phrase, old)
+                self.assertEqual(readme_problems(mutant),
+                                 ["README.md lacks %r" % phrase])
 
 
 # --------------------------------------------------------------------------- #
@@ -2040,6 +2058,14 @@ EMPTY_NARROW_PHRASE = "`<narrow>` is the empty string"
 EMPTY_NARROW_RULE = "ONLY when no narrow was typed"
 UNQUOTED_TOKEN_PHRASE = "without surrounding quotes"
 WHOLE_TREE_STATE_DIR = ".turingmind/state/format-53/by-mode/all"
+# WR-03 (68-REVIEW, owner ruling 2026-11-29): the whole-tree `--all` scope
+# token holds `:`, which the narrow allowlist (00-scope-all.md (ii),
+# `^[A-Za-z0-9._*/-]+$`) refuses, so no allowed narrow can hash to the
+# whole-tree key. On 2.15.0 the token was `whole-tree`, a legal folder name.
+WHOLE_TREE_SCOPE_TOKEN = ":whole-tree"
+WHOLE_TREE_TOKEN_LINE = ('[ -n "$SCOPE_TOKEN" ] || SCOPE_TOKEN="%s"'
+                         % WHOLE_TREE_SCOPE_TOKEN)
+NARROW_NAMED_WHOLE_TREE = "whole-tree"
 
 # (label, typed narrow, refused by 2.15.0 when NARROW was set in the shell)
 NARROW_REFUSE_ROWS = (
@@ -2121,6 +2147,13 @@ def all_key(module, narrow):
     if path is None:
         raise AssertionError("statepath refused %r: %s" % (narrow, reason))
     return path
+
+
+def candidate_all_key(module, narrow):
+    """The `--all` key the candidate fence binds for the printed narrow
+    literal: the narrow itself, or WHOLE_TREE_SCOPE_TOKEN for the whole
+    tree (05-state-all.md, WR-03)."""
+    return all_key(module, narrow or WHOLE_TREE_SCOPE_TOKEN)
 
 
 def live_statepath():
@@ -2290,7 +2323,8 @@ class AllNarrow(unittest.TestCase):
             self.assertEqual(literal, narrow)
             keys[narrow] = state_file_of(tpng.run_bash(
                 bind_narrow(state_all_text(), literal), self.repo))
-            self.assertEqual(keys[narrow], all_key(self.statepath, narrow))
+            self.assertEqual(keys[narrow],
+                             candidate_all_key(self.statepath, narrow))
         self.assertEqual(len(set(keys.values())), 3, keys)
 
     def test_all_narrow_candidate_selection_is_narrowed(self):
@@ -2301,7 +2335,7 @@ class AllNarrow(unittest.TestCase):
                 journey = all_journey(typed, self.repo, ran)
                 self.assertEqual(journey["review_set"], want)
                 self.assertEqual(journey["state_file"],
-                                 all_key(self.statepath, typed))
+                                 candidate_all_key(self.statepath, typed))
 
     def test_all_narrow_guard_refuses_bad_input(self):
         old_root = materialize_v215_scope(self)
@@ -2328,7 +2362,7 @@ class AllNarrow(unittest.TestCase):
                 key = state_file_of(tpng.run_bash(
                     bind_narrow(state_all_text(), latest), self.repo))
                 self.assertEqual(key, all_key(self.statepath, "src/web"))
-                self.assertNotEqual(key, all_key(self.statepath, ""))
+                self.assertNotEqual(key, candidate_all_key(self.statepath, ""))
 
     def test_all_narrow_guard_refuses_a_line_break(self):
         for typed in ("src/api\nsrc/web", "src/\rapi"):
@@ -2387,14 +2421,19 @@ class AllNarrow(unittest.TestCase):
             silent_fence_problems(texts, [NARROW_SILENT_SITE])
             + empty_narrow_problems(texts[SCOPE_ALL_REL]), [])
 
-    def test_all_narrow_whole_tree_key_unchanged_from_2_15_0(self):
+    def test_all_narrow_whole_tree_key_differs_from_2_15_0_as_listed(self):
+        # Was test_all_narrow_whole_tree_key_unchanged_from_2_15_0 (68-07):
+        # WR-03 makes the whole-tree key an intended difference.
         old_root = materialize_v215_scope(self)
         old = state_file_of(tpng.run_bash(
             old_fence(old_root, ALL_STATE_REL, STATE_ALL_NEEDLE), self.repo,
             {"VC_ROOT": old_root}))
         new = state_file_of(tpng.run_bash(
             bind_narrow(state_all_text(), ""), self.repo))
-        self.assertEqual(new, old)
+        self.assertNotEqual(new, old)
+        self.assertEqual(new, candidate_all_key(self.statepath, ""))
+        self.assertEqual(old, all_key(self.statepath,
+                                      NARROW_NAMED_WHOLE_TREE))
 
 
 def narrow_token_prose_problems(text):
@@ -3811,7 +3850,7 @@ class AllNarrowCloseOut(OwnerCase):
                 literal = self.literal(scope)
                 j = self.journey(self.repo)
                 self.assertEqual(j.bind("all", literal), files[scope])
-                self.assertEqual(files[scope], all_key(statepath, scope))
+                self.assertEqual(files[scope], candidate_all_key(statepath, scope))
                 self.assert_target(j.check("all", literal, "1"), "match")
                 self.assert_owner(j, "all", scope)
                 self.assertEqual([p["timestamp"] for p in j.state()["passes"]],
@@ -3866,6 +3905,103 @@ class AllNarrowCloseOut(OwnerCase):
         self.assertEqual(result["notice"], scope_bind.NOTICE_LEGACY % (
             result["superseded"], "--all (whole tree)")
             + scope_bind.NOTICE_TAIL % "review")
+
+
+def old_all_key(case, old_root, repo):
+    """The `--all` state file the literal 2.15.0 key fence binds in a fresh
+    shell (no NARROW set): the 2.15.0 whole-tree key."""
+    rc, out, err = tpng.run_bash(
+        old_fence(old_root, ALL_STATE_REL, STATE_ALL_NEEDLE), repo,
+        {"VC_ROOT": old_root})
+    case.assertEqual(rc, 0, err)
+    return tccv.printed_literal(out, "STATE_FILE")
+
+
+class WholeTreeKey(OwnerCase):
+    """The whole-tree `--all` key cannot equal a narrow's key, and a 2.15.0
+    whole-tree file left at the old key is never resumed under the wrong
+    owner and never deleted."""
+
+    def setUp(self):
+        self.repo = all_repo(self)
+
+    def test_whole_tree_and_narrow_named_whole_tree_get_different_keys(self):
+        whole = self.journey(self.repo).bind("all", "")
+        named = self.journey(self.repo).bind("all", NARROW_NAMED_WHOLE_TREE)
+        self.assertNotEqual(whole, named)
+        statepath = live_statepath()
+        self.assertEqual(whole, all_key(statepath, WHOLE_TREE_SCOPE_TOKEN))
+        self.assertEqual(named, all_key(statepath, NARROW_NAMED_WHOLE_TREE))
+        # The token cannot be typed as a narrow: the guard refuses it.
+        with self.assertRaises(ScopeRefused):
+            narrow_literal_for(WHOLE_TREE_SCOPE_TOKEN, lambda t: tpng.run_bash(
+                new_guard(t), self.repo))
+        self.assertEqual(narrow_literal_for(
+            NARROW_NAMED_WHOLE_TREE,
+            lambda t: tpng.run_bash(new_guard(t), self.repo)),
+            NARROW_NAMED_WHOLE_TREE)
+
+    def test_whole_tree_and_narrow_named_whole_tree_each_keep_their_own(self):
+        files = {}
+        for scope in ("", NARROW_NAMED_WHOLE_TREE):
+            j = self.journey(self.repo)
+            self.assert_target(j.review("all", "all", scope, scope), "new")
+            files[scope] = j.state_file
+        self.assertEqual(len(set(files.values())), 2, files)
+        for scope in ("", NARROW_NAMED_WHOLE_TREE):
+            with self.subTest(scope=scope or "whole tree"):
+                j = self.journey(self.repo)
+                self.assertEqual(j.bind("all", scope), files[scope])
+                self.assert_target(j.check("all", scope, "0"), "match")
+                self.assert_target(j.check("all", scope, "1"), "match")
+                self.assert_owner(j, "all", scope)
+                self.assertEqual(j.superseded(), [])
+
+    def test_old_whole_tree_file_at_the_old_key_is_never_resumed(self):
+        old_root = materialize_v215_scope(self)
+        old_key = old_all_key(self, old_root, self.repo)
+        # The 2.15.0 whole-tree key is the key the narrow `whole-tree` binds
+        # now, and not the whole tree's.
+        named = self.journey(self.repo)
+        self.assertEqual(named.bind("all", NARROW_NAMED_WHOLE_TREE), old_key)
+        named.plant(None)  # 2.15.0 recorded no owner
+        before = named.state_bytes()
+        # The whole tree binds its new key: nothing to resume, nothing to
+        # close; the old file is left exactly where it was.
+        whole = self.journey(self.repo)
+        self.assertNotEqual(whole.bind("all", ""), old_key)
+        self.assert_target(whole.check("all", "", "1"), "new")
+        self.assert_target(whole.check("all", "", "0"), "new")
+        self.assertEqual(named.state_bytes(), before)
+        self.assertEqual(named.superseded(), [])
+        # Close out of the narrow `whole-tree` reaches the old file: refused,
+        # nothing moved.
+        result = named.check("all", NARROW_NAMED_WHOLE_TREE, "1")
+        self.assertEqual((result["rc"], result["out"]), (1, ""))
+        self.assertEqual(result["err"], scope_bind.REFUSE_LEGACY % (
+            "/review --all whole-tree", "--all whole-tree"))
+        self.assertEqual(named.state_bytes(), before)
+        self.assertEqual(named.superseded(), [])
+        # A review of it archives it, bytes kept, earlier-version notice.
+        result = named.check("all", NARROW_NAMED_WHOLE_TREE, "0")
+        self.assert_target(result, "set-aside")
+        self.assertIsNone(named.state_bytes())
+        self.assertEqual(named.superseded(), [result["superseded"]])
+        self.assertEqual(read_file(named.path(result["superseded"])), before)
+        self.assertEqual(result["notice"], scope_bind.NOTICE_LEGACY % (
+            result["superseded"], "--all whole-tree")
+            + scope_bind.NOTICE_TAIL % "review")
+
+    def test_mutant_whole_tree_token_line_removed_trips(self):
+        live = state_all_text()
+        self.assertEqual(live.count(WHOLE_TREE_TOKEN_LINE), 1)
+        mutant = tpng.without_line(live, WHOLE_TREE_TOKEN_LINE)
+        whole = state_file_of(tpng.run_bash(bind_narrow(mutant, ""),
+                                            self.repo))
+        named = state_file_of(tpng.run_bash(
+            bind_narrow(mutant, NARROW_NAMED_WHOLE_TREE), self.repo))
+        # The collision the line exists to prevent.
+        self.assertEqual(whole, named)
 
 
 # The three non-GSD kinds of saved progress from before owners were
@@ -4438,11 +4574,14 @@ STATE_GRID = tuple(
     + [("all", name, branch, narrow) for name in STATE_REPO_NAMES
        for branch in STATE_BRANCHES for narrow in STATE_NARROWS])
 # Case kinds whose STATE_FILE= and LEGACY_STATE_FILE= must equal 2.15.0's.
-MUST_NOT_DIFFER_STATE = ("default", "pr", "range", "gsd", "all whole tree")
-# The one listed difference: kind -> what differs.
+MUST_NOT_DIFFER_STATE = ("default", "pr", "range", "gsd")
+# The listed differences: kind -> what differs.
 LISTED_STATE = {
     "all narrowed": "fresh shell: 2.15.0 binds the whole-tree key, the "
                     "candidate binds the narrow's own key (999.45)",
+    "all whole tree": "2.15.0 hashes the scope token `whole-tree` (a legal "
+                      "narrow); the candidate hashes `:whole-tree`, which no "
+                      "allowed narrow can equal (68-REVIEW WR-03)",
 }
 
 
@@ -4507,7 +4646,22 @@ def state_binding_differences(case, old_root, other_fence=None,
                 all_fence.replace(NARROW_LITERAL, '"%s"' % extra), repo),
                 legacy=False)
         label = "%s repo=%s branch=%s %r" % (route, name, branch, extra)
-        if state_case_kind(item) in LISTED_STATE:
+        if state_case_kind(item) == "all whole tree":
+            whole = statepath.resolve_current("all", repo=name, branch=branch,
+                                              narrow="")[0]
+            want = statepath.resolve_current(
+                "all", repo=name, branch=branch,
+                narrow=WHOLE_TREE_SCOPE_TOKEN)[0]
+            named = statepath.resolve_current(
+                "all", repo=name, branch=branch,
+                narrow=NARROW_NAMED_WHOLE_TREE)[0]
+            if old != (whole, None) or whole != named:
+                problems.append("%s: 2.15.0 gave %r, not the `whole-tree` "
+                                "token key %r" % (label, old, whole))
+            if new != (want, None) or new == old:
+                problems.append("%s: listed difference absent (new %r, want "
+                                "%r)" % (label, new, want))
+        elif state_case_kind(item) in LISTED_STATE:
             whole = statepath.resolve_current("all", repo=name, branch=branch,
                                               narrow="")[0]
             want = statepath.resolve_current("all", repo=name, branch=branch,
@@ -4546,7 +4700,7 @@ class OnlyIntendedStateBinding(unittest.TestCase):
         # No dead entry: every listed kind occurs in the grid.
         self.assertEqual(set(kinds),
                          set(MUST_NOT_DIFFER_STATE) | set(LISTED_STATE))
-        self.assertEqual(len(LISTED_STATE), 1)
+        self.assertEqual(len(LISTED_STATE), 2)
         # The live fences are the ones the grid runs.
         self.assertEqual(tccv.fence_holding(STATE_REL, OTHER_KEY_NEEDLE)
                          .count(SLUG_STEP), 1)
@@ -4572,6 +4726,17 @@ class OnlyIntendedStateBinding(unittest.TestCase):
         self.assertEqual(len(problems), len(STATE_REPO_NAMES)
                          * len(STATE_BRANCHES) * len(narrowed), problems)
         self.assertTrue(all("listed difference absent" in p
+                            for p in problems), problems)
+
+    def test_only_intended_state_binding_mutant_whole_tree_token_removed_trips(self):
+        live = state_all_text()
+        self.assertEqual(live.count(WHOLE_TREE_TOKEN_LINE), 1)
+        problems = state_binding_differences(
+            self, self.old_root,
+            all_fence=tpng.without_line(live, WHOLE_TREE_TOKEN_LINE))
+        self.assertEqual(len(problems), len(STATE_REPO_NAMES)
+                         * len(STATE_BRANCHES), problems)
+        self.assertTrue(all("listed difference absent" in p and "''" in p
                             for p in problems), problems)
 
 
