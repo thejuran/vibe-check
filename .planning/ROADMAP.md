@@ -181,7 +181,7 @@ Plans:
 
 **Wave 7** *(blocked on Wave 6 completion)*
 
-- [ ] 68-09-PLAN.md — Journeys: range identity, narrowed `--all`, saved progress without an owner; every refusal clears by its named commands; state keys unchanged vs 2.15.0
+- [x] 68-09-PLAN.md — Journeys: range identity, narrowed `--all`, saved progress without an owner; every refusal clears by its named commands; state keys unchanged vs 2.15.0
 
 **Wave 8** *(blocked on Wave 7 completion)*
 
