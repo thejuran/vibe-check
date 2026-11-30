@@ -794,8 +794,10 @@ NO_BRANCH_FENCES = [
 # One ruling per fence group (rows 1-4, 5-7, 8, 9, 10 and 11 of the plan's
 # table) and per prose site. `fragments` are the (file, words) of the
 # sentence that states what the silence means; `silent` is the (file,
-# literal) a STOP sentence must name in the house form ("neither a
-# `<literal>` line nor" ... "STOP").
+# literal) whose STOP sentence must trigger on the result line alone
+# ("If the fence prints no `<literal>` line" ... "STOP"): a refusal line is
+# not the result line, so it must not read as a reason to continue
+# (69-REVIEW WR-01).
 Ruling = namedtuple("Ruling", "name kind mode fences fragments silent")
 
 INFORMATIONAL_SITES = [
@@ -813,7 +815,7 @@ NO_BRANCH_RULINGS = [
            tuple(f.key for f in NO_BRANCH_FENCES[4:7]),
            ((COLLECT, "none of the three lines"),), None),
     Ruling("stop-line", "stop", "ADD", (NO_BRANCH_FENCES[7].key,),
-           ((STATE, "neither a `STOP_LINE=` line nor"),),
+           ((STATE, "If the fence prints no `STOP_LINE=` line"),),
            (STATE, "STOP_LINE=")),
     Ruling("range-line", "degrade", "CITE", (NO_BRANCH_FENCES[8].key,),
            ((RENDER, "If the fence exits non-zero, render "
@@ -855,18 +857,34 @@ def _problem(ruling, rel, fragment):
                                                     fragment)
 
 
+# The 69-05 wording of the stop-line sentence, which a model could read as
+# "Python's refusal line was printed, so do not stop" (69-REVIEW WR-01).
+OLD_STOP_LINE_SENTENCE = (
+    "If the fence prints neither a `STOP_LINE=` line nor a refusal, STOP: it "
+    "has not run, and the \"No new changes\" line is never written by hand.")
+
+
+def result_line_stop_holds(texts, silent):
+    """True when the file of `silent` = (rel, literal) holds a sentence that
+    STOPs on "If the fence prints no `<literal>` line", with no second
+    condition next to the result line."""
+    rel, literal = silent
+    trigger = "If the fence prints no `%s` line" % literal
+    return any(trigger in s and "STOP" in s and " nor " not in s
+               for s in tsbp._sentences(texts.get(rel, "")))
+
+
 def no_branch_sentence_problems(texts, rulings=NO_BRANCH_RULINGS):
     """One problem per (ruling, fragment) whose file holds no sentence with
     that fragment; for a ruling with a `silent` literal the sentence must
-    also be the house STOP sentence (`tsbp.silent_fence_problems`)."""
+    also STOP on the missing result line alone (`result_line_stop_holds`)."""
     problems = []
     for ruling in rulings:
         for rel, fragment in ruling.fragments:
             text = texts.get(rel, "")
             found = any(fragment in s for s in tsbp._sentences(text))
             if found and ruling.silent is not None:
-                found = not tsbp.silent_fence_problems(texts,
-                                                       [ruling.silent])
+                found = result_line_stop_holds(texts, ruling.silent)
             if not found:
                 problems.append(_problem(ruling, rel, fragment))
     return problems
@@ -978,6 +996,26 @@ class D06NoBranch(unittest.TestCase):
 
     def test_every_silent_fence_has_its_stated_outcome(self):
         self.assertEqual(no_branch_sentence_problems(ruling_texts()), [])
+
+    def test_stop_line_sentence_triggers_on_the_result_line_only(self):
+        texts = ruling_texts()
+        self.assertNotIn(OLD_STOP_LINE_SENTENCE, texts[STATE])
+        stop_line = [r for r in NO_BRANCH_RULINGS if r.name == "stop-line"]
+        self.assertEqual(len(stop_line), 1)
+        mine = _problem(stop_line[0], STATE, stop_line[0].fragments[0][1])
+        new = [s for s in tsbp._sentences(texts[STATE])
+               if stop_line[0].fragments[0][1] in s]
+        self.assertEqual(len(new), 1)
+        for name, sentence in (
+                ("69-05 wording", OLD_STOP_LINE_SENTENCE),
+                ("refusal as a second condition",
+                 new[0].replace("` line (", "` line nor a refusal (", 1)),
+                ("no STOP", new[0].replace("STOP", "Continue", 1))):
+            with self.subTest(mutant=name):
+                self.assertNotEqual(sentence, new[0])
+                mutated = dict(texts)
+                mutated[STATE] = texts[STATE].replace(new[0], sentence, 1)
+                self.assertIn(mine, no_branch_sentence_problems(mutated))
 
     def test_mutant_removing_each_sentence_trips(self):
         texts = ruling_texts()
