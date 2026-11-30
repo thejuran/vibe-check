@@ -1564,11 +1564,14 @@ class TestRepro63(unittest.TestCase):
     def saved_all_review_run(self, label):
         """Like saved_review_run on `--all`; the state literal is whatever
         the setter printed after `STATE_FILE=` (empty when it printed none,
-        which is what the model would then have to paste)."""
+        which is what the model would then have to paste). The setter takes
+        the printed narrow literal; a whole-tree review has none, so the
+        prose's empty literal is pasted for `"<narrow>"`."""
         work = os.path.join(self.tmp, label)
         os.makedirs(work)
         run = ShellRun(work, self.build_saved_all_review)
-        setter = fence_holding(ALL_STATE_REL, self.ALL_SETTER_NEEDLE)
+        setter = substitute(fence_holding(ALL_STATE_REL, self.ALL_SETTER_NEEDLE),
+                            [('"<narrow>"', '""')])
         first = run.fresh([setter])
         lines = [l[len("STATE_FILE="):] for l in first[0][1].splitlines()
                  if l.startswith("STATE_FILE=")]

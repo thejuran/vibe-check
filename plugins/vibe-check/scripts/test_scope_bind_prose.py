@@ -2195,5 +2195,137 @@ class AllNarrow(unittest.TestCase):
         self.assertEqual(new, old)
 
 
+def narrow_token_prose_problems(text):
+    """[] when a line of 00-scope-all.md names the `<narrow as typed>`
+    placeholder and says the token goes there without surrounding quotes."""
+    if any("`%s`" % NARROW_PLACEHOLDER in line and UNQUOTED_TOKEN_PHRASE in line
+           for line in text.split("\n")):
+        return []
+    return ["00-scope-all.md: no line puts the token on the `%s` line %s"
+            % (NARROW_PLACEHOLDER, UNQUOTED_TOKEN_PHRASE)]
+
+
+def old_guard_lines_problems(old_root, live):
+    """[] when every line of the 2.15.0 stage (i) and stage (ii) fences
+    appears byte for byte, in the same order, in the live guard fence."""
+    want = []
+    for needle in (OLD_STAGE_I_NEEDLE, OLD_STAGE_II_NEEDLE):
+        want += old_fence(old_root, SCOPE_ALL_REL, needle).split("\n")
+    have = live.split("\n")
+    at = 0
+    for line in want:
+        try:
+            at = have.index(line, at) + 1
+        except ValueError:
+            return ["2.15.0 guard line missing or out of order: %r" % line]
+    return []
+
+
+class AllNarrowProse(unittest.TestCase):
+
+    def test_narrow_prose_says_token_without_quotes(self):
+        self.assertEqual(
+            narrow_token_prose_problems(phases_texts()[SCOPE_ALL_REL]), [])
+
+    def test_all_narrow_guard_checks_byte_identical_to_2_15_0(self):
+        old_root = materialize_v215_scope(self)
+        live = guard_narrow_text()
+        self.assertEqual(old_guard_lines_problems(old_root, live), [])
+        # Mutant: one character of one arm changed.
+        arm = "/* | -* | *..* )"
+        self.assertEqual(live.count(arm), 1)
+        mutant = live.replace(arm, "/* | *..* )")
+        self.assertEqual(len(old_guard_lines_problems(old_root, mutant)), 1)
+
+
+class AllNarrowMutants(unittest.TestCase):
+    """Each guard of the narrowed `--all` repair, taken out, makes its check
+    fail. Each mutant first shows the live text passes the same check."""
+
+    def setUp(self):
+        self.repo = all_repo(self)
+
+    def keys(self, make):
+        return {state_file_of(tpng.run_bash(make(n), self.repo))
+                for n in ("src/api", "src/web", "")}
+
+    def test_mutant_narrow_env_default_restored_trips(self):
+        live = state_all_text()
+        self.assertEqual(len(self.keys(lambda lit: bind_narrow(live, lit))), 3)
+        mutant = live.replace(NARROW_LITERAL, OLD_NARROW_ARG)
+        self.assertNotIn(NARROW_LITERAL, mutant)
+        # Nothing left to substitute: every narrow runs the same text.
+        self.assertEqual(len(self.keys(lambda _lit: mutant)), 1)
+
+    def test_mutant_narrow_print_removed_trips(self):
+        live = guard_narrow_text()
+        guard = lambda fence: (lambda t: tpng.run_bash(new_guard(t, fence),
+                                                       self.repo))
+        self.assertEqual(narrow_literal_for("src/api", guard(live)), "src/api")
+        mutant = tpng.without_line(live, GUARD_NARROW_NEEDLE)
+        with self.assertRaises(ScopeStop):
+            narrow_literal_for("src/api", guard(mutant))
+
+    def test_mutant_narrow_heredoc_unquoted_trips(self):
+        live = guard_narrow_text()
+        payload = "$(touch %s)" % tpng.MARKER
+        tpng.run_bash(new_guard(payload, live), self.repo)
+        self.assertEqual(tpng.markers(self.repo), [])
+        quoted = "<<'%s'" % NARROW_TERMINATOR
+        self.assertEqual(live.count(quoted), 1)
+        mutant = live.replace(quoted, "<<%s" % NARROW_TERMINATOR)
+        tpng.run_bash(new_guard(payload, mutant), self.repo)
+        self.assertTrue(tpng.markers(self.repo))
+
+    def test_mutant_selection_bind_removed_trips(self):
+        live = select_text()
+        self.assertEqual(review_set_of(tpng.run_bash(
+            bind_narrow(live, "src/api"), self.repo, SELECT_ENV)),
+            ["src/api/a.py"])
+        mutant = tpng.without_line(live, NARROW_BIND_LINE)
+        self.assertNotIn(NARROW_LITERAL, mutant)
+        self.assertEqual(review_set_of(tpng.run_bash(
+            mutant, self.repo, SELECT_ENV)), sorted(ALL_FILES))
+
+    def test_mutant_silent_guard_stop_sentence_removed_trips(self):
+        texts = phases_texts()
+        self.assertEqual(silent_fence_problems(texts, [NARROW_SILENT_SITE]),
+                         [])
+        mutant = _without_stop_sentence(texts, NARROW_SILENT_SITE)
+        self.assertEqual(
+            len(silent_fence_problems(mutant, [NARROW_SILENT_SITE])), 1)
+
+    def test_mutant_narrow_line_break_refusal_removed_trips(self):
+        live = guard_narrow_text()
+        two = "src/api\nsrc/web"
+        rc, out, _err = tpng.run_bash(new_guard(two, live), self.repo)
+        self.assertEqual((rc, tpng.printed(out, "NARROW")), (1, []))
+        mutant = tpng.without_line(live, LINE_BREAK_NEEDLE)
+        rc, out, _err = tpng.run_bash(new_guard(two, mutant), self.repo)
+        self.assertEqual(rc, 0)
+        self.assertEqual(tpng.printed(out, "NARROW"), ["src/api"])
+
+    def test_mutant_containment_bind_removed_trips(self):
+        repo = all_repo(self, symlink=True)
+        env = {"GUARD_PY": os.path.join(tccv.PLUGIN_ROOT, "scripts",
+                                        "guard.py")}
+        live = contain_text()
+        rc, _out, _err = tpng.run_bash(bind_narrow(live, SYMLINK_ESCAPE),
+                                       repo, env)
+        self.assertEqual(rc, 1)
+        mutant = tpng.without_line(live, NARROW_BIND_LINE)
+        self.assertNotIn(NARROW_LITERAL, mutant)
+        # The prefix is empty, so CONTAINED=1 for everything.
+        rc, _out, _err = tpng.run_bash(mutant, repo, env)
+        self.assertEqual(rc, 0)
+
+    def test_mutant_narrow_unquoted_token_phrase_removed_trips(self):
+        text = phases_texts()[SCOPE_ALL_REL]
+        self.assertEqual(narrow_token_prose_problems(text), [])
+        self.assertIn(UNQUOTED_TOKEN_PHRASE, text)
+        mutant = text.replace(UNQUOTED_TOKEN_PHRASE, "")
+        self.assertEqual(len(narrow_token_prose_problems(mutant)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,7 @@
   # Serialize the components with a JSON encoder from argv (never string-built): a branch name may carry a quote.
   if ALL_STATE_FILE=$(set -o pipefail
        python3 -I -c 'import json,sys; print(json.dumps({"mode":"all","repo":sys.argv[1],"branch":sys.argv[2],"narrow":sys.argv[3]}))' \
-         "$REPO" "$BRANCH" "${NARROW:-}" \
+         "$REPO" "$BRANCH" "<narrow>" \
        | python3 "$VC_ROOT/scripts/statepath.py" \
        | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["current_path"]) if r["current_path"] else sys.exit("statepath.py refused: " + r["reason"])'); then
     STATE_FILE="$ALL_STATE_FILE"      # the single canonical handle Finalize consumes (alias of the --all key)
@@ -28,6 +28,7 @@
     exit 1
   fi
   ```
+  `"<narrow>"` is the literal printed after `NARROW=` by `00-scope-all.md`'s guard fence (the empty string for the whole tree) — substitute it; a shell variable does not survive into a separate Bash call. After a Phase 0.3 Narrow re-entry, use the most recent `NARROW=` line.
   The resolved path is always `.turingmind/state/format-53/by-mode/all/<12hex>.json` (`statepath.py`'s `current_path`). `statepath.py`'s refusal reasons are fixed strings and never echo the offending value.
   (Hashing repo+branch+scope means a whole-tree `--all` in repo A and in repo B yield DIFFERENT keys even in a shared `.turingmind/`, and `statepath.py` produces one deterministic key, read and written the same way within a run.) **Reserved-path guard (state in prose, enforced structurally):** default-mode state resolution (the GSD-mode and "other modes" branches in `05-state.md`) MUST NOT read or write anything under `.turingmind/state/format-53/by-mode/` — that subtree is reserved for mode-scoped state — and conversely the `--all` branch MUST NOT read or write a flat `.turingmind/state/format-53/<repo>-<branch>.json` file. Because the default branches build a FLAT filename and the `--all` branch builds a `by-mode/all/` path, a plain `/review` can NEVER resolve INTO the `by-mode/all/` subtree (and `--all` can never resolve out of it). The disjointness is a structural property of the path grammar, restated here as the guard. `format-53/` is a second reserved subtree, reachable only through `current_path`, that no shipped-version mode resolves into.
 
