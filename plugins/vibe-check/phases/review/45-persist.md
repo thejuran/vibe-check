@@ -70,7 +70,7 @@ Then, on every route (default, PR, range, GSD phase and `--all`), run in its own
 
 ```bash
 case "<kind>" in default) TV=$(git branch --show-current) ;; *) TV="<value>" ;; esac
-python3 "$VC_ROOT/scripts/scope_bind.py" target-stamp --state "$STATE_FILE" --kind "<kind>" --value "$TV" || exit 1
+python3 -E -s "$VC_ROOT/scripts/scope_bind.py" target-stamp --state "$STATE_FILE" --kind "<kind>" --value "$TV" || exit 1
 ```
 
 Run it after the state write, never before it. `"$STATE_FILE"` is the literal printed after `STATE_FILE=` by Phase 0.5; `<kind>` and `<value>` are the same fixed word and printed literal the Phase 0.5 owner check used: `<kind>` is `default` (no scope argument), `pr`, `range`, `gsd` or `all`; `<value>` is, for a PR, the literal printed after `PR_TARGET=` (never the `PR_REF=` literal); for a range, the literal printed after `RANGE=`; for a GSD phase, the phase id the key fence used; for `--all`, the literal printed after `NARROW=` (empty for the whole tree); for a default review, empty (the fence reads the exact branch name from git itself). Substitute all of them as written (a shell variable does not survive into a separate Bash call). The helper adds the owner to a state that has none (`TARGET_RECORD=written`), changes nothing when the same owner is already recorded (`TARGET_RECORD=unchanged`), and refuses when a different owner is present. On a non-zero exit print the fence's message as message text and STOP before Phase 5: a different owner at this point means the owner check was skipped. Do not write, edit or delete `target` by hand.
@@ -78,7 +78,7 @@ Run it after the state write, never before it. `"$STATE_FILE"` is the literal pr
 Then, on a default or GSD pass only, run in its own Bash call:
 
 ```bash
-python3 "$VC_ROOT/scripts/scope_trust.py" record --root "$(git rev-parse --show-toplevel)" --state "$STATE_FILE" --mode "<default|gsd>" --expect "<head-sha>"
+python3 -E -s "$VC_ROOT/scripts/scope_trust.py" record --root "$(git rev-parse --show-toplevel)" --state "$STATE_FILE" --mode "<default|gsd>" --expect "<head-sha>"
 ```
 
 Run it only after a default or GSD pass, after the state write and never before it; never after a PR, range or `--all` pass. Those review one fixed range or the whole tree, not everything up to HEAD, and a PR or range pass shares the default route's state file, so recording it would let the next default pass skip commits nobody reviewed. `"$STATE_FILE"` is the literal printed after `STATE_FILE=` by Phase 0.5; `<default|gsd>` is the fixed word for this pass's route (`default` for a review with no scope argument, `gsd` for a GSD phase review); `<head-sha>` is the value this pass entry's `head_sha` holds, the full commit id after the two dots in the `DIFF_RANGE=` literal Phase 4 printed. Substitute all three as written (a shell variable does not survive into a separate Bash call). The helper copies the commit this pass just saved into a private copy inside the repository's git directory, which is how the next pass knows this machine reviewed up to that commit. It writes only when the state file's last `head_sha` is that commit and it is still HEAD, so a state write that did not land never vouches for an older commit, and it refuses any other route itself as well. It never fails the pass: it always exits 0, and `SCOPE_RECORD=not-written` only means the next pass will ask where to start. Do not write, edit or delete that private copy by hand.

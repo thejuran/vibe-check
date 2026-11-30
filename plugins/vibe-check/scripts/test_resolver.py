@@ -385,8 +385,8 @@ class TestTerminalArmsPerConsumer(unittest.TestCase):
 
 # --- fix.md verified-flow scanners (pure functions over the prose) --------- #
 
-FIXSTAGE_INV = 'python3 "$VC_ROOT/scripts/fixstage.py" '
-FIXCHECK_INV = 'python3 "$VC_ROOT/scripts/fixcheck.py" '
+FIXSTAGE_INV = 'python3 -E -s "$VC_ROOT/scripts/fixstage.py" '
+FIXCHECK_INV = 'python3 -E -s "$VC_ROOT/scripts/fixcheck.py" '
 APPLY_EDIT = "**Apply the edit with `Edit`.**"
 NEVER_REUSE = "Never reuse an attempt id from an earlier pass"
 NOTHING_COMMITTED = "NOTHING is staged and NOTHING is committed"
@@ -571,7 +571,7 @@ class TestFixAgentOrdering(unittest.TestCase):
         unchanged (proved by mutation-testing this class). Count the executable
         gate calls instead.
         """
-        guard_calls = self.text.count('python3 "$GUARD_PY" --root "$GREPO"')
+        guard_calls = self.text.count('python3 -E -s "$GUARD_PY" --root "$GREPO"')
         self.assertEqual(
             guard_calls, 2,
             "expected TWO guard.py gate invocations (step 0 + the sibling gate), "

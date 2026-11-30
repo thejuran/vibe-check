@@ -300,7 +300,7 @@ class TestCarryForwardOnlySnapshot(unittest.TestCase):
     def test_mutant_fence_without_reset_fails(self):
         text = _read(STATE)
         mutant = text.replace(
-            ' && python3 "$VC_ROOT/scripts/gitguard.py" reset --root "$GREPO"', "")
+            ' && python3 -E -s "$VC_ROOT/scripts/gitguard.py" reset --root "$GREPO"', "")
         self.assertNotEqual(mutant, text)
         self.assertFalse(carry_only_takes_snapshot_holds(mutant, _read(TRIAGE)))
 

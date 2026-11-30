@@ -11,10 +11,10 @@ The orchestrator still does the work the script CANNOT (it is a pure function �
 
 ```bash
 GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-python3 "$VC_ROOT/scripts/gitsnap.py" compare --root "$GREPO" --before "$GREPO/.turingmind/git-guard/before.json"; rc=$?
+python3 -E -s "$VC_ROOT/scripts/gitsnap.py" compare --root "$GREPO" --before "$GREPO/.turingmind/git-guard/before.json"; rc=$?
 case "$rc" in
-  0) python3 "$VC_ROOT/scripts/gitguard.py" notices --root "$GREPO" --consume ;;
-  *) python3 "$VC_ROOT/scripts/gitguard.py" notices --root "$GREPO" --consume --repo-changed; echo "GIT STATE CHANGED DURING THE REVIEW — pass halted (rc=$rc)" ;;
+  0) python3 -E -s "$VC_ROOT/scripts/gitguard.py" notices --root "$GREPO" --consume ;;
+  *) python3 -E -s "$VC_ROOT/scripts/gitguard.py" notices --root "$GREPO" --consume --repo-changed; echo "GIT STATE CHANGED DURING THE REVIEW — pass halted (rc=$rc)" ;;
 esac
 ```
 
@@ -79,7 +79,7 @@ Tag policy: a NEW tag appearing mid-pass (e.g. `git fetch --tags`) is allowed an
      Pipe the route's range source into the helper in ONE Bash call, substituting the row above for `<range source>`:
      ```bash
      set -o pipefail
-     if RANGES_JSON=$(<range source> | python3 "$VC_ROOT/scripts/diff_ranges.py"); then
+     if RANGES_JSON=$(<range source> | python3 -E -s "$VC_ROOT/scripts/diff_ranges.py"); then
        printf '%s\n' "$RANGES_JSON"
      else
        echo "Review halted — the changed lines could not be read from the diff; nothing was scored." >&2
@@ -92,18 +92,18 @@ Tag policy: a NEW tag appearing mid-pass (e.g. `git fetch --tags`) is allowed an
      Default, GSD and `--all` routes (`--all` reuses this default fence unchanged, with no range or PR-head argument, so there are still three collect fences):
      ```bash
      GREPO=$(git rev-parse --show-toplevel)
-     python3 "$VC_ROOT/scripts/worktree_snap.py" collect --root "$GREPO" --state "$STATE_FILE" --before '<REVIEWED_SNAPSHOT>'
+     python3 -E -s "$VC_ROOT/scripts/worktree_snap.py" collect --root "$GREPO" --state "$STATE_FILE" --before '<REVIEWED_SNAPSHOT>'
      ```
      Range route (substitute the literal printed after `RANGE=` by 00-scope.md for `"<range>"`, the same literal the range row used):
      ```bash
      GREPO=$(git rev-parse --show-toplevel)
-     python3 "$VC_ROOT/scripts/worktree_snap.py" collect --root "$GREPO" --state "$STATE_FILE" --before '<REVIEWED_SNAPSHOT>' --range "<range>"
+     python3 -E -s "$VC_ROOT/scripts/worktree_snap.py" collect --root "$GREPO" --state "$STATE_FILE" --before '<REVIEWED_SNAPSHOT>' --range "<range>"
      ```
      PR route (substitute for `"<pr-ref>"` the literal printed after `PR_REF=` by 00-scope.md, the same one the PR row used; this re-reads the head NOW, to compare with the one Phase 0 bound):
      ```bash
      GREPO=$(git rev-parse --show-toplevel)
      PR_HEAD=$(gh pr view "<pr-ref>" --json headRefOid --jq .headRefOid) || PR_HEAD=
-     python3 "$VC_ROOT/scripts/worktree_snap.py" collect --root "$GREPO" --state "$STATE_FILE" --before '<REVIEWED_SNAPSHOT>' --pr-head "$PR_HEAD"
+     python3 -E -s "$VC_ROOT/scripts/worktree_snap.py" collect --root "$GREPO" --state "$STATE_FILE" --before '<REVIEWED_SNAPSHOT>' --pr-head "$PR_HEAD"
      ```
      Each prints exactly three lines and always exits 0 (a failure only leaves a value empty and is noted on stderr). Substitute for `<REVIEWED_SNAPSHOT>` the literal Phase 0 printed after `REVIEWED_SNAPSHOT=` (empty if it printed none); it is single-quoted so that nothing in it can run, and `worktree_snap.py` accepts only a 32-hex value, from which it derives the snapshot's location itself. `REVIEWED_TREE=<id>` is what this pass reviewed, as Phase 0's `worktree_snap.py take` snapshotted it before the reviewed diff was collected (this call consumes that pass-private snapshot) — the working tree's tree on the default, GSD and `--all` routes (its objects move into vibe-check's own store under `.turingmind/worktree-snap/`), the range's end commit on the range route, the PR's head commit on the PR route. ALL THREE values are EMPTY when the code moved after Phase 0's snapshot (an edit, commit or push) or this pass has no snapshot: the next pass then re-asks instead of trusting code the reviewers never read, and this pass stamps from `changed_line_ranges`. Carry the printed literal to Phase 4.5, which records it as the pass entry's `reviewed_tree`. `NEARBY_LINE_RANGES=<json>` is the exact changed-line ranges between what the LAST pass recorded and what this pass reviews, in the same line numbers as `changed_line_ranges`; when it is non-empty, pass it verbatim as the envelope's `nearby_line_ranges` (even `{}`, which means nothing changed). When it is empty (pass 1, a state written before this key, a PR head that moved while one of the two commits is not available locally, or anything that can no longer be read), OMIT `nearby_line_ranges`; `score.py` then stamps from `changed_line_ranges` as before, which can only re-ask. `nearby_line_ranges` feeds ONLY the decision re-ask stamp (`snapshot.nearby_at`); it never feeds `in_diff`, the score, or the re-check trigger, which keep `changed_line_ranges`. Never build it by hand and never fall back to copying `changed_line_ranges` into it; the forced pairs below are the only exception. `REMOVED_LINE_RANGES=<json>` is the line numbers, in what the LAST pass reviewed, of the lines removed or replaced since then, keyed by that side's path; `{}` means nothing was removed. It is empty whenever `NEARBY_LINE_RANGES=` is empty, and also when the since-review diff names a reviewed-side file whose name git still has to quote or that is not valid UTF-8 (such a file cannot be matched to a record's `file`); `NEARBY_LINE_RANGES=` is then printed as usual, and the empty value makes the forced re-ask rule below re-ask every move. It is used only by the forced re-ask rule below and is never sent in the envelope. The `--all` route runs this call too and records `reviewed_tree` like every other route; its `NEARBY_LINE_RANGES=` value is never sent to the scorer (step 4).
 
@@ -132,7 +132,7 @@ Tag policy: a NEW tag appearing mid-pass (e.g. `git fetch --tags`) is allowed an
      **Round-trip in one line:** OMIT ⇒ `medium` cap ACTIVE (A1 default); inject `"off"` ⇒ cap DISABLED; inject a band name (including `"low"`) ⇒ cap at that band. score.py re-validates the injected value independently ("don't trust your input") and falls back to the `medium` cap on any unrecognized value, so a bad envelope value never crashes the scorer nor silently disables the cap. `/deep-review` inherits this key via its Phase-3 delegation — there is NO deep-review-side `idiom_floor` edit.
    ```bash
    # $SCORE_PY is the dev-safe-resolved path, always ending in scripts/score.py (step 3).
-   SCORED=$(printf '%s' "$FINDINGS_ENVELOPE_JSON" | python3 "$SCORE_PY")   # python3 … scripts/score.py
+   SCORED=$(printf '%s' "$FINDINGS_ENVELOPE_JSON" | python3 -E -s "$SCORE_PY")   # python3 … scripts/score.py
    SCORE_EXIT=$?
    ```
    The script returns `{ scored_by_script: true, findings: [survivors with `orchestrator_score`/`band`/`status`/`stable_hash`/`attribution` added], fixed_since_last: [...], filtered: [{file,line,title,reason}, …] }`. Dropped findings are ABSENT from `findings[]` and present in `filtered[]`; survivors are the cross-agent-deduped set with `attribution` already set and the `<threshold>` already applied. Phase 4 renders the `filtered[]` counts. The script also returns `resolved: [...]` — present only when a carried record was verified resolved; each entry carries `resolution` evidence (`source`, `agents`, `head_sha`); Phase 4 renders it and Phase 4.5 copies it unchanged. Every returned finding now carries `snapshot` (scorer-written; never edit it). A returned finding MAY carry `kept_open` (`below-min-confidence` | `sub-threshold`): a carried row this pass's filters dropped from scoring, re-emitted with its prior-pass scored fields so the obligation stays open (D-02) — it is a finding like any other for Phase 4/4.5/Finalize; copy it unchanged.

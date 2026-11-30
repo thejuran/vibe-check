@@ -44,7 +44,7 @@ ALL SIX downstream scope-parsing sites classify/validate/derive scope from `$SCO
 1. **No positional scope arg (default diff)** — selected when `$SCOPE_ARGS` is EMPTY (the branch-flip guard did not fire and neither PR/range/GSD matched `$SCOPE_ARGS`): review all uncommitted changes. This tests `$SCOPE_ARGS` being empty, NOT raw `$ARGUMENTS` — a flag-only invocation like `/review --min-confidence 75`, `/deep-review --codex off` or `/review --finalize` (the Close-out re-entry from a default-diff pass) has a non-empty `$ARGUMENTS` but an EMPTY `$SCOPE_ARGS`, so it MUST resolve the DEFAULT diff mode here (never fall through to PR/range/GSD validation on the leftover flag), while the flag token still reaches Phase 0.6 in `$ARGUMENTS` (HIGH-A). FIRST, in its own Bash call BEFORE the diff below is assembled, snapshot what the reviewers will read:
    ```bash
    GREPO=$(git rev-parse --show-toplevel)
-   python3 "$VC_ROOT/scripts/worktree_snap.py" take --root "$GREPO"
+   python3 -E -s "$VC_ROOT/scripts/worktree_snap.py" take --root "$GREPO"
    ```
    It prints `REVIEWED_SNAPSHOT=<nonce>` (empty on failure, never an error); carry that printed literal to Phase 3's `worktree_snap.py collect --before` (a shell variable does not survive into a separate Bash call). Phase 3 records the pass as reviewed only if the code is still exactly what was snapshotted here; anything that moves after this point (an edit, a commit, a push) records nothing, so the next pass re-asks (999.28). Skip it on `--finalize` (`FINALIZE_MODE=1`) (`--all` takes its own snapshot in 00-scope-all.md). Then assemble diff via:
    ```bash
@@ -62,7 +62,7 @@ ALL SIX downstream scope-parsing sites classify/validate/derive scope from `$SCO
    IFS= read -r -d '' VC_TYPED <<'VC_TYPED_PR_c41d' || :
 <PR reference as typed>
 VC_TYPED_PR_c41d
-   python3 "$VC_ROOT/scripts/scope_bind.py" pr --text "$VC_TYPED" --remote "$(git remote get-url origin 2>/dev/null)" || exit 1
+   python3 -E -s "$VC_ROOT/scripts/scope_bind.py" pr --text "$VC_TYPED" --remote "$(git remote get-url origin 2>/dev/null)" || exit 1
    ```
    Then, in its own Bash call BEFORE the diff below, bind the PR head the reviewers will read and snapshot it:
    ```bash
@@ -70,7 +70,7 @@ VC_TYPED_PR_c41d
    PR_HEAD=$(gh pr view "<pr-ref>" --json headRefOid --jq .headRefOid) || PR_HEAD=
    case "$PR_HEAD" in *[!0-9a-f]*) PR_HEAD= ;; esac
    [ "${#PR_HEAD}" -eq 40 ] || [ "${#PR_HEAD}" -eq 64 ] || PR_HEAD=
-   python3 "$VC_ROOT/scripts/worktree_snap.py" take --root "$GREPO" --pr-head "$PR_HEAD"
+   python3 -E -s "$VC_ROOT/scripts/worktree_snap.py" take --root "$GREPO" --pr-head "$PR_HEAD"
    ```
    The head is kept only when it is a 40- or 64-hex commit id (anything else — an error message, a crafted `$(...)` — is dropped where it is bound, never passed on). It prints `REVIEWED_SNAPSHOT=<nonce>` (empty on failure, never an error); carry that printed literal to Phase 3's `worktree_snap.py collect --before` (a shell variable does not survive into a separate Bash call). Phase 3 records the pass as reviewed only if the code is still exactly what was snapshotted here; anything that moves after this point (an edit, a commit, a push) records nothing, so the next pass re-asks (999.28). Skip it on `--finalize` (`FINALIZE_MODE=1`). Then:
    ```bash
@@ -87,12 +87,12 @@ VC_TYPED_PR_c41d
    IFS= read -r -d '' VC_TYPED <<'VC_TYPED_RANGE_7f3a' || :
 <range as typed>
 VC_TYPED_RANGE_7f3a
-   python3 "$VC_ROOT/scripts/scope_bind.py" range --text "$VC_TYPED" || exit 1
+   python3 -E -s "$VC_ROOT/scripts/scope_bind.py" range --text "$VC_TYPED" || exit 1
    ```
    Then, in its own Bash call BEFORE the diff below, snapshot the commit the range ends at (`"<range>"` here is the same literal printed after `RANGE=`):
    ```bash
    GREPO=$(git rev-parse --show-toplevel)
-   python3 "$VC_ROOT/scripts/worktree_snap.py" take --root "$GREPO" --range "<range>"
+   python3 -E -s "$VC_ROOT/scripts/worktree_snap.py" take --root "$GREPO" --range "<range>"
    ```
    It prints `REVIEWED_SNAPSHOT=<nonce>` (empty on failure, never an error); carry that printed literal to Phase 3's `worktree_snap.py collect --before` (a shell variable does not survive into a separate Bash call). Phase 3 records the pass as reviewed only if the code is still exactly what was snapshotted here; anything that moves after this point (an edit, a commit, a push) records nothing, so the next pass re-asks (999.28). Skip it on `--finalize` (`FINALIZE_MODE=1`). Then:
    ```bash
@@ -112,7 +112,7 @@ VC_TYPED_RANGE_7f3a
 <arg>
 VC_TYPED_PHASE_3d9c
    VC_TYPED=${VC_TYPED%$'\n'}
-   if PHASE_DIR=$(python3 "$VC_ROOT/scripts/scope_bind.py" phase --planning .planning --id "$VC_TYPED"); then :; else exit 1; fi
+   if PHASE_DIR=$(python3 -E -s "$VC_ROOT/scripts/scope_bind.py" phase --planning .planning --id "$VC_TYPED"); then :; else exit 1; fi
    case "$PHASE_DIR" in *[\$\`\"\\$'\n\r']*) echo "Review halted — the phase folder path holds \$, \`, \", \\ or a line break; nothing was scored." >&2; exit 1;; esac
    printf 'PHASE_DIR=%s\n' "$PHASE_DIR"
    PHASE_ID=$(basename "$PHASE_DIR")
@@ -128,7 +128,7 @@ VC_TYPED_PHASE_3d9c
 
    **After resolution, verify containment.** Confirm the resolved phase dir is a descendant of `.planning/` (the common root of both layouts) via the ONE tested guard (Fable A7/B2 — the old inline `case "$PHASE_REAL/" in "$PLANNING_ROOT/"*` copy failed OPEN when `cd .planning` failed and left `$PLANNING_ROOT` empty). `$PHASE_DIR` here is the literal printed after `PHASE_DIR=` — substitute it; a shell variable does not survive into a separate Bash call. It is CWD-relative (`scope_bind.py phase` prints `.planning/...`), so absolutize it with `$PWD` — guard.py resolves a RELATIVE `--path` against `--root`, which would double the `.planning/` prefix here:
    ```bash
-   [ -n "$GUARD_PY" ] && python3 "$GUARD_PY" --root "$PWD/.planning" --path "$PWD/$PHASE_DIR" \
+   [ -n "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$PWD/.planning" --path "$PWD/$PHASE_DIR" \
      || { echo "Phase resolution escaped .planning/ — refusing."; exit 1; }
    ```
    (Fail closed both ways: an empty `$GUARD_PY` short-circuits `&&` to the refusal arm, and a non-zero guard exit refuses.)

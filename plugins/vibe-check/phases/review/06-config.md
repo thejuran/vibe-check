@@ -24,7 +24,7 @@
 #     CONFIG_PY stays empty; the invocation below is skipped and the resolved vars default (see the parse block).
 ```
 
-**Invoke the helper ONCE — same compound-Bash shape as the mode-5 `python3` heredoc / the `$SCORE_PY` invocation (`$(REPO_ROOT="…" python3 "$CONFIG_PY")`), data via the `REPO_ROOT` env var, stdout captured to a shell var, no temp file, no `allowed-tools` change.** Pass `$CONFIG_REPO_ROOT` — NEVER `$ROOT`. `config.py`'s `__main__` reads `$REPO_ROOT`, resolves `$REPO_ROOT/.vibe-check.toml`, and emits `{"values": {...}, "warnings": [...]}` on stdout with `exit 0` ALWAYS.
+**Invoke the helper ONCE — same compound-Bash shape as the mode-5 `python3` heredoc / the `$SCORE_PY` invocation (`$(REPO_ROOT="…" python3 -E -s "$CONFIG_PY")`), data via the `REPO_ROOT` env var, stdout captured to a shell var, no temp file, no `allowed-tools` change.** Pass `$CONFIG_REPO_ROOT` — NEVER `$ROOT`. `config.py`'s `__main__` reads `$REPO_ROOT`, resolves `$REPO_ROOT/.vibe-check.toml`, and emits `{"values": {...}, "warnings": [...]}` on stdout with `exit 0` ALWAYS.
 
 **Thread `--min-confidence` AND `--codex` through config.py for validated precedence (D-04/D-10, option a).** Pass `$MIN_CONFIDENCE_FLAG_VAL` AND `$CODEX_FLAG_VAL` on the SAME invocation via the `MIN_CONFIDENCE_FLAG` and `CODEX_FLAG` env vars (Plan 31-01 / 33-01 `__main__` interface). `config.py`'s `__main__` forwards each parseable flag through the tested `_apply_flags`, so the flag runs the SAME validation bound as a toml value — resolving `flag > config > default` inside config.py with NO precedence prose here and NO duplicated `off`/`auto`/`on` or 0–49 check. An empty `MIN_CONFIDENCE_FLAG` / `CODEX_FLAG` (no flag) means "no override": the resolved value is then the toml value (or the built-in default — `min_confidence` None, `codex` `auto`) — byte-identical to today. A non-int `min_confidence` token / invalid `codex` token is coerced by `__main__`/`_validate_codex` (the shim still exits 0). Because both flags ride the config invocation, `/deep-review` inherits them for free (it runs this unconditional Phase 0.6 by delegation).
 
@@ -41,7 +41,7 @@ CONFIG_REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
 MIN_CONFIDENCE_FLAG_VAL=$(printf '%s' "$ARGUMENTS" | sed -n 's/.*--min-confidence[ =]\([^ ]*\).*/\1/p')
 CODEX_FLAG_VAL=$(printf '%s' "$ARGUMENTS" | sed -n 's/.*--codex[ =]\([^ ]*\).*/\1/p')
 if [ -n "$CONFIG_PY" ]; then
-  CONFIG_JSON=$(REPO_ROOT="$CONFIG_REPO_ROOT" MIN_CONFIDENCE_FLAG="$MIN_CONFIDENCE_FLAG_VAL" CODEX_FLAG="$CODEX_FLAG_VAL" python3 "$CONFIG_PY")
+  CONFIG_JSON=$(REPO_ROOT="$CONFIG_REPO_ROOT" MIN_CONFIDENCE_FLAG="$MIN_CONFIDENCE_FLAG_VAL" CODEX_FLAG="$CODEX_FLAG_VAL" python3 -E -s "$CONFIG_PY")
   CONFIG_EXIT=$?
 else
   CONFIG_JSON=""

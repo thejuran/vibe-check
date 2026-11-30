@@ -221,7 +221,7 @@ class TestPhaseDirGuard(GuardCase):
     @staticmethod
     def readers():
         return [fence_holding(SCOPE_REL,
-                              'python3 "$GUARD_PY" --root "$PWD/.planning"'),
+                              'python3 -E -s "$GUARD_PY" --root "$PWD/.planning"'),
                 fence_holding(SCOPE_REL, "PHASE_START=$(git log")]
 
     def phase_repo(self, rel):

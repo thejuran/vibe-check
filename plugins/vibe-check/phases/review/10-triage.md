@@ -7,7 +7,7 @@
 
 ```bash
 GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-if python3 "$VC_ROOT/scripts/gitsnap.py" take --root "$GREPO" --out "$GREPO/.turingmind/git-guard/before.json" && python3 "$VC_ROOT/scripts/gitguard.py" reset --root "$GREPO"; then
+if python3 -E -s "$VC_ROOT/scripts/gitsnap.py" take --root "$GREPO" --out "$GREPO/.turingmind/git-guard/before.json" && python3 -E -s "$VC_ROOT/scripts/gitguard.py" reset --root "$GREPO"; then
   echo "git-safety snapshot taken"
 else
   echo "git-safety snapshot could not be taken — review HALTED before any agent ran" >&2

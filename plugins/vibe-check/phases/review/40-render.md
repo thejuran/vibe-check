@@ -70,7 +70,7 @@ A finding carrying `kept_open` renders in the band table of its (carried) `band`
 **Effective range line (every report, pass 1 included).** Every report, on every route, states what it reviewed in one `Reviewed: ...` line directly under the Summary line, and the zero-findings report carries it too. Get the line from this fence, in its own Bash call:
 
 ```bash
-python3 "$VC_ROOT/scripts/scope_trust.py" range-line --root "$(git rev-parse --show-toplevel)" --mode "<default|gsd|range|pr|all>" --pass "<pass-number>" --basis "<scope-basis>" --base "<effective-base-sha>"
+python3 -E -s "$VC_ROOT/scripts/scope_trust.py" range-line --root "$(git rev-parse --show-toplevel)" --mode "<default|gsd|range|pr|all>" --pass "<pass-number>" --basis "<scope-basis>" --base "<effective-base-sha>"
 ```
 
 Each route passes these arguments in place of the four placeholders; an argument not listed for a route is left out entirely:

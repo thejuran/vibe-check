@@ -27,7 +27,7 @@ Detection agents do NOT produce patches; you do. A finding gives you `file`, `li
    # step 0 gate — validate EVERY path known for this finding BEFORE the first Read/Edit.
    # FAIL CLOSED: an unresolved $GUARD_PY, or any refused path, must make step 1 UNREACHABLE
    # for this finding — not print a note and continue.
-   if [ -n "$GUARD_PY" ] && python3 "$GUARD_PY" --root "$GREPO" --path "<path-1>" --path "<path-2>"; then
+   if [ -n "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$GREPO" --path "<path-1>" --path "<path-2>"; then
      : # every known path is contained — step 1 (Read) may now proceed for this finding
    else
      # record `errored` for the WHOLE finding and move on. Nothing has been read or written.
@@ -43,7 +43,7 @@ Detection agents do NOT produce patches; you do. A finding gives you `file`, `li
    **Siblings discovered later.** Step 0 validates every path you have AT DISPATCH: `finding.file` plus any path the orchestrator supplied. A sibling discovered while designing the fix (step 3/4) is validated by this SAME gate **BEFORE you READ it**, and it is re-validated with the complete set at step 6. A path you did not have at step 0 is never read and never edited unvalidated:
 
    ```bash
-   if [ -n "$GUARD_PY" ] && python3 "$GUARD_PY" --root "$GREPO" --path "<sibling-path>"; then
+   if [ -n "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$GREPO" --path "<sibling-path>"; then
      : # this sibling may now be READ, and then edited
    else
      echo "sibling path refused — recording errored for this finding; the sibling was not read" >&2
@@ -75,7 +75,7 @@ Detection agents do NOT produce patches; you do. A finding gives you `file`, `li
    VC_ROOT="${CLAUDE_PLUGIN_ROOT}"
    [ -z "$VC_ROOT" ] && VC_ROOT="${VIBE_CHECK_PLUGIN_ROOT:-}"
    GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-   python3 "$VC_ROOT/scripts/fixstage.py" begin --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json"; rc=$?
+   python3 -E -s "$VC_ROOT/scripts/fixstage.py" begin --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json"; rc=$?
    case "$rc" in
      0) echo "attempt opened — copy the attempt= value printed above" ;;
      *) echo "fixstage begin refused (exit $rc) — recording errored; nothing was edited" >&2 ;;
@@ -90,7 +90,7 @@ Detection agents do NOT produce patches; you do. A finding gives you `file`, `li
    VC_ROOT="${CLAUDE_PLUGIN_ROOT}"
    [ -z "$VC_ROOT" ] && VC_ROOT="${VIBE_CHECK_PLUGIN_ROOT:-}"
    GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-   if python3 "$VC_ROOT/scripts/fixstage.py" snapshot --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A> && python3 "$VC_ROOT/scripts/fixcheck.py" baseline --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; then
+   if python3 -E -s "$VC_ROOT/scripts/fixstage.py" snapshot --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A> && python3 -E -s "$VC_ROOT/scripts/fixcheck.py" baseline --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; then
      : # pre-edit bytes recorded and the check chosen — the Edit may now proceed
    else
      echo "snapshot/baseline refused — recording errored; nothing was edited" >&2
@@ -110,7 +110,7 @@ Detection agents do NOT produce patches; you do. A finding gives you `file`, `li
    VC_ROOT="${CLAUDE_PLUGIN_ROOT}"
    [ -z "$VC_ROOT" ] && VC_ROOT="${VIBE_CHECK_PLUGIN_ROOT:-}"
    GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-   if python3 "$VC_ROOT/scripts/fixstage.py" seal --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; then
+   if python3 -E -s "$VC_ROOT/scripts/fixstage.py" seal --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; then
      : # the fix's own bytes are recorded — the re-check and the after-check may now run
    else
      echo "seal refused — recording errored: could not record the fix's edit; left applied and uncommitted" >&2
@@ -128,7 +128,7 @@ Detection agents do NOT produce patches; you do. A finding gives you `file`, `li
    VC_ROOT="${CLAUDE_PLUGIN_ROOT}"
    [ -z "$VC_ROOT" ] && VC_ROOT="${VIBE_CHECK_PLUGIN_ROOT:-}"
    GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-   python3 "$VC_ROOT/scripts/fixcheck.py" after --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
+   python3 -E -s "$VC_ROOT/scripts/fixcheck.py" after --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
    echo "after-check exit $rc"
    ```
 
@@ -140,7 +140,7 @@ Detection agents do NOT produce patches; you do. A finding gives you `file`, `li
    VC_ROOT="${CLAUDE_PLUGIN_ROOT}"
    [ -z "$VC_ROOT" ] && VC_ROOT="${VIBE_CHECK_PLUGIN_ROOT:-}"
    GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-   python3 "$VC_ROOT/scripts/fixstage.py" undo --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
+   python3 -E -s "$VC_ROOT/scripts/fixstage.py" undo --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
    case "$rc" in
      0) echo "undone — record unverified with the reason and the check; nothing was committed" ;;
      3) echo "could not undo cleanly: the not-undone paths above changed while the check ran and were left as is — record errored; nothing was committed" >&2 ;;
@@ -164,7 +164,7 @@ Detection agents do NOT produce patches; you do. A finding gives you `file`, `li
    VC_ROOT="${CLAUDE_PLUGIN_ROOT}"
    [ -z "$VC_ROOT" ] && VC_ROOT="${VIBE_CHECK_PLUGIN_ROOT:-}"
    GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-   python3 "$VC_ROOT/scripts/fixstage.py" commit --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
+   python3 -E -s "$VC_ROOT/scripts/fixstage.py" commit --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
    case "$rc" in
      0) echo "committed — record applied; commit_sha is the commit_sha= value above" ;;
      3) echo "not separable — record applied-uncommitted: applied, not committed — mixed with your unfinished edits; build/test re-run won't see it" >&2 ;;

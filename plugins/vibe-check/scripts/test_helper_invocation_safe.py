@@ -1642,28 +1642,33 @@ class CleanEnvDifferential(unittest.TestCase):
                                         live_root, shell)
                     self.assertEqual(differential_problems(row, old, new), [])
 
-    def _diff_ranges_fence(self):
+    def _chunk_plan_fence(self):
         fences = [f for f in differential_selection()
-                  if f.script == "diff_ranges.py"]
+                  if f.rel == "phases/review/02-chunk-plan.md"]
         self.assertEqual(len(fences), 1)
         return fences[0], _row_for(fences[0])
 
     def test_must_not_differ_catches_two_equal_failures(self):
         base = tsbp._temp_dir(self, "helper-diff-")
-        fence, row = self._diff_ranges_fence()
+        fence, row = self._chunk_plan_fence()
         self.assertEqual(row.rc, 0)
         self.assertIsNotNone(row.success)
-        # The range-source placeholder left unfilled on BOTH sides.
-        broken = tuple(p for p in DIFF_FILL if p[0] != "<range source>")
-        old = run_diff_side(base, _diff_fill(fence.old, base, broken),
-                            self.old_root, BASH)
-        new = run_diff_side(base, _diff_fill(fence.live, base, broken),
-                            tccv.PLUGIN_ROOT, BASH)
+        # The fence's input left unfilled on BOTH sides: the helper reads an
+        # empty envelope and both sides fail the same way. (An unfilled
+        # placeholder in the fence text would be a shell syntax error that
+        # quotes the fence line, which differs by the flags themselves.)
+        broken = {"CHUNK_INPUT_JSON": ""}
+        old = run_diff_side(base, _diff_fill(fence.old, base),
+                            self.old_root, BASH, broken)
+        new = run_diff_side(base, _diff_fill(fence.live, base),
+                            tccv.PLUGIN_ROOT, BASH, broken)
         self.assertEqual(old, new)
+        self.assertNotEqual(new[0], 0)
         problems = differential_problems(row, old, new)
         self.assertTrue(any("pinned" in p for p in problems), problems)
         self.assertTrue(any("success literal" in p for p in problems),
                         problems)
+        self.assertFalse(any("differs" in p for p in problems), problems)
         # Two-sided: the same row, filled, gives no problem.
         old = run_diff_side(base, _diff_fill(fence.old, base),
                             self.old_root, BASH)

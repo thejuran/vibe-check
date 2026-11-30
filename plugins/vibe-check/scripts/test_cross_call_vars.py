@@ -1268,7 +1268,7 @@ class TestRepro63(unittest.TestCase):
                             [("<arg>", "02")])
         readers = [
             fence_holding(SCOPE_REL,
-                          'python3 "$GUARD_PY" --root "$PWD/.planning"'),
+                          'python3 -E -s "$GUARD_PY" --root "$PWD/.planning"'),
             fence_holding(SCOPE_REL, "PHASE_START=$(git log"),
         ]
         fresh, control, outcome, _, _ = self.run_carried(

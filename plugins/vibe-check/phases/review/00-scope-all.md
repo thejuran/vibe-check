@@ -42,7 +42,7 @@ VC_TYPED_NARROW_e2a7
       LITERAL_PREFIX="${NARROW%%\**}"          # everything before the first '*' ('' for a bare glob like *.md)
       if [ -z "$LITERAL_PREFIX" ]; then
         CONTAINED=1                            # empty prefix → repo root → contained
-      elif [ -n "$GUARD_PY" ] && python3 "$GUARD_PY" --root "$ROOT" --path "$LITERAL_PREFIX"; then
+      elif [ -n "$GUARD_PY" ] && python3 -E -s "$GUARD_PY" --root "$ROOT" --path "$LITERAL_PREFIX"; then
         CONTAINED=1                            # guard.py exit 0 — contained (missing-path tolerant)
       else
         CONTAINED=0                            # escaped repo, OR $GUARD_PY unresolved (fail closed)
@@ -72,7 +72,7 @@ VC_TYPED_NARROW_e2a7
       SELECT_ARGS=(--raw)
       [ "$INCLUDE_DOCS" = 1 ] && SELECT_ARGS+=(--include-docs)   # step d's docs/planning escape hatch
       if SELECTION=$(set -o pipefail; git ls-files -s -z "${PATHSPEC[@]}" \
-                     | python3 "$VC_ROOT/scripts/select_files.py" "${SELECT_ARGS[@]}"); then
+                     | python3 -E -s "$VC_ROOT/scripts/select_files.py" "${SELECT_ARGS[@]}"); then
         printf '%s\n' "$SELECTION"
       else
         echo "--all selection failed (git ls-files or select_files.py exited non-zero) — review HALTED." >&2
@@ -101,6 +101,6 @@ VC_TYPED_NARROW_e2a7
    f. **Snapshot what this pass reviews.** Once `$REVIEW_SET` is final and before anything is sent to agents, in its own Bash call, take the same working-tree snapshot as mode 1 (the mode-1 fence in `00-scope.md`, run here):
       ```bash
       GREPO=$(git rev-parse --show-toplevel)
-      python3 "$VC_ROOT/scripts/worktree_snap.py" take --root "$GREPO"
+      python3 -E -s "$VC_ROOT/scripts/worktree_snap.py" take --root "$GREPO"
       ```
       It prints `REVIEWED_SNAPSHOT=<nonce>` (empty on failure, never an error); carry that printed literal to Phase 3's `worktree_snap.py collect --before` (a shell variable does not survive into a separate Bash call). Phase 3 records the pass as reviewed only if the code is still exactly what was snapshotted here; anything that moves after this point (an edit, a commit, a push) records nothing, so the next pass re-asks (999.28). Skip it on `--finalize` (`FINALIZE_MODE=1`), exactly as in mode 1: that run never reaches Phase 3's collect, so a snapshot would only be left behind.

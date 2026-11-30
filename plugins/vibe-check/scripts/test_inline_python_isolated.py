@@ -6,8 +6,9 @@ stdin) puts that directory first on the module search path, so a file named
 `json.py` at the reviewed repo's root would run in place of the standard
 library. Every inline invocation therefore carries `-I` (isolated mode: no
 current directory, no user site folder, no `PYTHON*` variables). The helper
-scripts are run as `python3 "$VC_ROOT/scripts/x.py"`, which puts the script's
-own folder first, not the working directory; one case below pins that too.
+scripts are run as `python3 -E -s "$VC_ROOT/scripts/x.py"`, which puts the
+script's own folder first, not the working directory; one case below pins
+that too.
 
 The behavioural cases take the real program text from the live files and run
 it in a temporary directory that holds a planted `json.py`. The planted module
@@ -159,6 +160,7 @@ class TestEveryInlineInvocationIsIsolated(unittest.TestCase):
             "python3 - <<'PY'\nprint(1)\nPY": 1,
             "python3 -u -c 'pass'": 1,
             'python3 "$VC_ROOT/scripts/score.py"': 0,
+            'python3 -E -s "$VC_ROOT/scripts/score.py"': 0,
             "`python3` on the trusted scripts": 0,
             "a /usr/bin/python3x -c": 0,
             "/usr/bin/python3 -c 'pass'": 1,
@@ -235,11 +237,11 @@ class TestPlantedModuleDoesNotRun(Planted):
         self.assertEqual(seen, 6)
 
     def test_a_shipped_script_puts_its_own_folder_first_not_the_cwd(self):
-        # `python3 "$VC_ROOT/scripts/x.py"` is not affected: the planted
+        # `python3 -E -s "$VC_ROOT/scripts/x.py"` is not affected: the planted
         # json.py in the working directory is not imported.
         script = os.path.join(PLUGIN_ROOT, "scripts", "statepath.py")
         proc = subprocess.run(
-            [BASH, "-c", "python3 %s" % _sh_quote(script)],
+            [BASH, "-c", "python3 -E -s %s" % _sh_quote(script)],
             input=json.dumps({"mode": "all", "repo": "r", "branch": "b",
                               "narrow": ""}),
             cwd=self.tmp, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},

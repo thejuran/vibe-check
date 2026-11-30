@@ -85,7 +85,7 @@ In order:
        "$CODEX_MODE" installed "$INSTALLED" authenticated "$AUTHENTICATED" available "$AVAILABLE" \
        timeout_binary "$TIMEOUT_OK" focus_readable "$FOCUS_OK" dirty "$DIRTY" phase_start_is_ancestor "$PHASE_START_OK" \
        head_is_upper "$HEAD_IS_UPPER" a_is_ancestor_of_b "$A_ANC_B" head_is_pr_head "$HEAD_IS_PR" \
-       merge_base_matches_pr_base "$MB_OK" | python3 "$VC_ROOT/scripts/codex_gate.py"); then
+       merge_base_matches_pr_base "$MB_OK" | python3 -E -s "$VC_ROOT/scripts/codex_gate.py"); then
      printf 'CODEX_DECISION=%s\n' "$CODEX_DECISION"      # {"action": "run"|"skip", "slug": ..., "codex_args": ...}
      printf 'CODEX_PLUGIN_ROOT=%s\nTIMEOUT_BIN=%s\n' "$CODEX_PLUGIN_ROOT" "$TIMEOUT_BIN"
    else
@@ -94,7 +94,7 @@ In order:
    ```
    Branch on the printed decision:
    - **`action: "skip"`** → set `CODEX_SKIPPED=1` and remember the `slug`. Print ONE skip-and-note line naming it (`⊘ Codex skipped: <slug> — native review continues`) and do nothing else in this phase: no disclosure line, no collection directory, no launch. Phase 3's Codex collection is a no-op. When the skip came from the missing watchdog (`timeout_binary` was false), add one hint: GNU coreutils provides `timeout`; on macOS `brew install coreutils` provides `gtimeout`. When the slug is `focus-unreadable`, `templates/codex-focus.txt` could not be read (or was empty) — Codex never launches without its calibration text.
-   - **`__CODEX_GATE_FAILED__`** (the gate exited non-zero) → the same as a skip. Its slug is the one the gate returns for malformed input: `echo '{}' | python3 "$VC_ROOT/scripts/codex_gate.py"` prints it. Never launch on a gate failure.
+   - **`__CODEX_GATE_FAILED__`** (the gate exited non-zero) → the same as a skip. Its slug is the one the gate returns for malformed input: `echo '{}' | python3 -E -s "$VC_ROOT/scripts/codex_gate.py"` prints it. Never launch on a gate failure.
    - **`action: "run"`** → continue with steps 2-4. `codex_args` is the companion's range arguments. It may contain the placeholder `<base-ref>`: replace it with THIS run's own resolved ref (`$PHASE_START` in GSD-range mode, `A` in range mode, the PR base ref in PR mode). `--base` is never derived from Codex output (D-08), and a working-tree decision carries no `--base` at all — passing `--base ""` would force branch mode and review the wrong range.
 
    Every skip degrades to a native-only review. A Codex limitation never blocks the native review and never runs a partial or different diff (SAFE-01).
