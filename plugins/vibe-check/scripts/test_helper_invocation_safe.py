@@ -51,6 +51,7 @@ import re
 import subprocess
 import sys
 import unittest
+from collections import Counter, namedtuple
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS_DIR)
@@ -605,6 +606,416 @@ class InterpreterFacts(unittest.TestCase):
         self.assertIn(OLD_HOOK_MISSING, proc.stderr)
         self.assertIn(missing, proc.stderr)
         self.assertEqual(planted.seen(), [])
+
+
+# --------------------------------------------------------------------------- #
+# The invocation inventory.
+# --------------------------------------------------------------------------- #
+
+# Folders that hold records (past results, design notes) rather than
+# instructions the model runs. Exempt by name only.
+RECORD_DIRS = ("docs",)
+
+Call = namedtuple("Call", "rel line interpreter options operand kind unit")
+
+# A command word `python`, `python3` or `python3.N`, optionally behind an
+# absolute directory, followed by a blank or a backslash-newline. The
+# prefix rule is the one test_inline_python_isolated uses.
+_PY_WORD = re.compile(
+    r"(?<![\w.$/-])((?:/[\w.+-]+)*/)?(python(?:3(?:\.\d+)?)?)"
+    r"(?=[ \t]|\\\n)")
+_PY_NAME = re.compile(r"python(?:3(?:\.\d+)?)?")
+_GAP = re.compile(r"(?:[ \t]|\\\n)+")
+_WORD = re.compile(r'"[^"\n]*"|\'[^\'\n]*\'|[^\s;|&()<>`"\']+')
+_LETTERS = re.compile(r"-[A-Za-z]+")
+_POSITIONAL = re.compile(r"\$\{?(\d)\}?")
+_VC_SCRIPT = re.compile(r"\$VC_ROOT/scripts/([A-Za-z0-9_]+\.py)")
+BOUND_VARS = ("$GUARD_PY", "$CONFIG_PY", "$SCORE_PY")
+HOOK_OPERAND = "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py"
+TARGETS = ("VC_ROOT", "GUARD_PY", "CONFIG_PY", "SCORE_PY", "HOOK", "OTHER")
+VALUE_OPTIONS = ("-X", "-W")
+
+
+def _words(text, pos):
+    """(word, end) for each shell word after `pos`, crossing blanks and
+    backslash-newlines; stops at a line end or a shell operator."""
+    while True:
+        gap = _GAP.match(text, pos)
+        if not gap:
+            return
+        word = _WORD.match(text, gap.end())
+        if not word:
+            return
+        yield word.group(0), word.end()
+        pos = word.end()
+
+
+def _unquote(word):
+    if len(word) >= 2 and word[0] == word[-1] and word[0] in "\"'":
+        return word[1:-1]
+    return word
+
+
+def _parse_call(text, pos, positional=False):
+    """(options, operand) when the words after a command word at `pos` make
+    a script call, else None. An inline program (`-c`, `-m`, a lone `-`) is
+    not a script call."""
+    options = []
+    words = _words(text, pos)
+    for word, _ in words:
+        if word.startswith("-"):
+            if not _LETTERS.fullmatch(word):
+                return None
+            if "c" in word[1:] or "m" in word[1:]:
+                return None
+            options.append(word)
+            if word in VALUE_OPTIONS:
+                value = next(words, None)
+                if value is None:
+                    return None
+                options.append(value[0])
+            continue
+        operand = _unquote(word)
+        if (operand.endswith(".py") or operand in BOUND_VARS
+                or (positional and _POSITIONAL.fullmatch(operand))):
+            return tuple(options), operand
+        return None
+    return None
+
+
+def _scan(text, positional=False):
+    """[(match, options, operand)] for every script call in `text`."""
+    found = []
+    for m in _PY_WORD.finditer(text):
+        parsed = _parse_call(text, m.end(), positional)
+        if parsed:
+            found.append((m, parsed[0], parsed[1]))
+    return found
+
+
+def _span_at(line_text, column):
+    """The backticked inline-code span of `line_text` covering `column`, or
+    the whole line when none does."""
+    for m in _SPAN.finditer(line_text):
+        if m.start() < column < m.end():
+            return m.group(1)
+    return line_text
+
+
+def helper_calls(text, rel):
+    """One Call per script invocation in the Markdown text of `rel`."""
+    fenced = fence_lines(text)
+    bodies = dict(tccv.bash_fences(text))
+    lines = text.splitlines()
+    calls = []
+    for m, options, operand in _scan(text):
+        line = text.count("\n", 0, m.start()) + 1
+        if line in fenced:
+            kind, unit = "fence", bodies[fenced[line]]
+        else:
+            column = m.start() - (text.rfind("\n", 0, m.start()) + 1)
+            kind, unit = "prose", _span_at(lines[line - 1], column)
+        calls.append(Call(rel, line, (m.group(1) or "") + m.group(2),
+                          options, operand, kind, unit))
+    return calls
+
+
+def hook_python_call(text):
+    """The one Python call of hooks.PreToolUse[0].hooks[0] in the hooks.json
+    `text`, for the exec form (`command` is the interpreter, the operand is
+    the first non-option argument) and for a shell wrapper (`command` `sh`,
+    `args[0]` `-c`, the call inside `args[1]`, a `"$N"` operand resolved to
+    the argument the shell binds to `$N`, `args[2 + N]`)."""
+    hook = json.loads(text)["hooks"]["PreToolUse"][0]["hooks"][0]
+    command, args = hook["command"], list(hook.get("args", []))
+    line = text[:text.index('"command"')].count("\n") + 1
+    if _PY_NAME.fullmatch(os.path.basename(command)):
+        options, rest = [], list(args)
+        while rest and rest[0].startswith("-"):
+            options.append(rest.pop(0))
+        operand = rest[0] if rest else ""
+        return Call(HOOK_REL, line, command, tuple(options), operand, "hook",
+                    text)
+    if os.path.basename(command) in ("sh", "bash") and args[:1] == ["-c"]:
+        found = _scan(args[1], positional=True)
+        if len(found) != 1:
+            raise AssertionError("hook shell text holds %d Python calls "
+                                 "(want 1): %r" % (len(found), args[1]))
+        m, options, operand = found[0]
+        positional = _POSITIONAL.fullmatch(operand)
+        if positional:
+            index = 2 + int(positional.group(1))
+            operand = args[index] if index < len(args) else ""
+        return Call(HOOK_REL, line, (m.group(1) or "") + m.group(2), options,
+                    operand, "hook", text)
+    raise AssertionError("unrecognised hook shape: %r" % command)
+
+
+def instruction_files():
+    """tipi.instruction_files() without the record folders."""
+    return [rel for rel in tipi.instruction_files()
+            if rel.split("/", 1)[0] not in RECORD_DIRS]
+
+
+def calls_in(texts):
+    """Every Call in {rel: text}: hooks.json through the hook reader, every
+    other file through the Markdown finder."""
+    calls = []
+    for rel in sorted(texts):
+        if rel == HOOK_REL:
+            calls.append(hook_python_call(texts[rel]))
+        calls += helper_calls(texts[rel], rel)
+    return calls
+
+
+def all_calls():
+    """Every helper and hook invocation in the live instruction files."""
+    texts = {}
+    for rel in instruction_files():
+        texts[rel] = tccv.read_rel(rel)
+    return calls_in(texts)
+
+
+def v215_instruction_texts():
+    """{rel: text} of every instruction file at d5acc19, by the same walk
+    rules (no scripts/, no record folders)."""
+    listing = _git_text("ls-tree", "-r", "--full-tree", "--name-only",
+                        V215_COMMIT, V215_PREFIX)
+    texts = {}
+    for path in listing.splitlines():
+        rel = path[len(V215_PREFIX):]
+        top = rel.split("/", 1)[0]
+        if top == "scripts" or top in RECORD_DIRS:
+            continue
+        if not rel.endswith((".md", ".json", ".txt", ".sh", ".toml", ".yml",
+                             ".yaml")):
+            continue
+        texts[rel] = tsbp._git_show(V215_COMMIT + ":" + path).decode("utf-8")
+    return texts
+
+
+def target_class(operand):
+    if _VC_SCRIPT.fullmatch(operand):
+        return "VC_ROOT"
+    if operand in BOUND_VARS:
+        return operand[1:]
+    if operand == HOOK_OPERAND:
+        return "HOOK"
+    return "OTHER"
+
+
+def target_name(call):
+    """The script basename of a `$VC_ROOT` call, else the operand itself."""
+    m = _VC_SCRIPT.fullmatch(call.operand)
+    return m.group(1) if m else call.operand
+
+
+def flag_problems(calls):
+    """One line per call that is not safe to start: options lacking `E` or
+    `s`, or holding `I` or `P` (isolated mode drops the script's own folder
+    from the import path, which codex_translate.py and worktree_snap.py
+    need), or a relative operand, or an unrecognised operand shape."""
+    problems = []
+    for call in calls:
+        letters = "".join(o[1:] for o in call.options if _LETTERS.fullmatch(o))
+        why = []
+        if "E" not in letters:
+            why.append("lacks -E")
+        if "s" not in letters:
+            why.append("lacks -s")
+        if "I" in letters or "P" in letters:
+            why.append("isolated mode breaks sibling imports")
+        if not call.operand.startswith(("/", "$")):
+            why.append("relative operand")
+        if target_class(call.operand) == "OTHER":
+            why.append("unrecognised operand")
+        if why:
+            problems.append("%s:%d: %s %s %s: %s"
+                            % (call.rel, call.line, call.interpreter,
+                               " ".join(call.options), call.operand,
+                               ", ".join(why)))
+    return problems
+
+
+# Today's script invocations by file, regenerated by the finder. A new,
+# moved or removed call must change a number here.
+EXPECTED_COUNTS = {
+    "agents/codex-adversarial.md": 1,
+    "agents/fix.md": 9,
+    "hooks/hooks.json": 1,
+    "phases/deep-review/01d-coverage.md": 2,
+    "phases/deep-review/2c-codex-kickoff.md": 2,
+    "phases/deep-review/30-codex-collect.md": 1,
+    "phases/review/00-scope-all.md": 3,
+    "phases/review/00-scope.md": 7,
+    "phases/review/02-chunk-plan.md": 1,
+    "phases/review/03-estimate-gate.md": 1,
+    "phases/review/05-state-all.md": 2,
+    "phases/review/05-state.md": 11,
+    "phases/review/06-config.md": 2,
+    "phases/review/10-triage.md": 2,
+    "phases/review/30-collect-score.md": 8,
+    "phases/review/40-render-all.md": 3,
+    "phases/review/40-render.md": 1,
+    "phases/review/45-persist.md": 2,
+    "phases/review/50-fix-loop.md": 20,
+    "phases/shared/90-finalize.md": 13,
+}
+
+# The same calls by operand class. OTHER must stay 0.
+EXPECTED_TARGETS = {
+    "VC_ROOT": 79,
+    "GUARD_PY": 9,
+    "CONFIG_PY": 2,
+    "SCORE_PY": 1,
+    "HOOK": 1,
+    "OTHER": 0,
+}
+
+# The calls the prose tells the model to compose (outside any Bash fence).
+EXPECTED_PROSE_CALLS = [
+    ("agents/codex-adversarial.md", "$GUARD_PY"),
+    ("phases/deep-review/01d-coverage.md", "$GUARD_PY"),
+    ("phases/deep-review/2c-codex-kickoff.md", "codex_gate.py"),
+    ("phases/review/05-state.md", "$GUARD_PY"),
+    ("phases/review/06-config.md", "$CONFIG_PY"),
+    ("phases/review/40-render-all.md", "chunks.py"),
+    ("phases/review/50-fix-loop.md", "$GUARD_PY"),
+    ("phases/shared/90-finalize.md", "$GUARD_PY"),
+    ("phases/shared/90-finalize.md", "finalize_gate.py"),
+]
+
+# A shell-wrapper hook entry, built here so the reader's second shape is
+# proven before any shipped hooks.json uses it.
+WRAPPER_TEXT = 'exec python3 -E -s "$1" hook'
+
+
+def wrapper_hooks_json(shell_text=WRAPPER_TEXT, operand=HOOK_OPERAND):
+    entry = {"type": "command", "command": "sh",
+             "args": ["-c", shell_text, "vibe-check-gitguard", operand],
+             "timeout": 10}
+    return json.dumps({"hooks": {"PreToolUse": [
+        {"matcher": "Bash", "hooks": [entry]}]}}, indent=2)
+
+
+class Inventory(unittest.TestCase):
+    """Every helper and hook invocation, found by one finder."""
+
+    def test_record_dirs_are_exactly_docs(self):
+        self.assertEqual(RECORD_DIRS, ("docs",))
+        skipped = set(tipi.instruction_files()) - set(instruction_files())
+        self.assertTrue(skipped, "the docs folder holds no file any more")
+        for rel in sorted(skipped):
+            with self.subTest(rel=rel):
+                self.assertTrue(rel.startswith("docs/"), rel)
+
+    def test_counts_match_the_pins(self):
+        calls = all_calls()
+        self.assertEqual(dict(Counter(c.rel for c in calls)), EXPECTED_COUNTS)
+        targets = Counter(target_class(c.operand) for c in calls)
+        self.assertEqual({t: targets.get(t, 0) for t in TARGETS},
+                         EXPECTED_TARGETS)
+        self.assertEqual(sum(EXPECTED_COUNTS.values()),
+                         sum(EXPECTED_TARGETS.values()))
+        self.assertEqual(EXPECTED_TARGETS["OTHER"], 0)
+        self.assertEqual(sorted((c.rel, target_name(c)) for c in calls
+                                if c.kind == "prose"),
+                         EXPECTED_PROSE_CALLS)
+
+    def test_every_inventoried_script_exists(self):
+        shipped = set(os.listdir(SCRIPTS_DIR))
+        names = {target_name(c) for c in all_calls()
+                 if target_class(c.operand) == "VC_ROOT"}
+        self.assertGreater(len(names), 15)
+        for name in sorted(names):
+            with self.subTest(script=name):
+                self.assertIn(name, shipped)
+                self.assertFalse(name.startswith("test_"))
+
+    def test_each_call_carries_its_unit(self):
+        for call in all_calls():
+            with self.subTest(rel=call.rel, line=call.line):
+                self.assertIn(call.kind, ("fence", "prose", "hook"))
+                self.assertIn(call.interpreter, call.unit)
+
+    def test_the_scan_catches_each_form(self):
+        vc = '"$VC_ROOT/scripts/x.py"'
+        cases = {
+            'python3 ' + vc: (1, 1),
+            'python3 -E -s ' + vc: (1, 0),
+            'python3 -Es ' + vc: (1, 0),
+            'python3 -sE ' + vc: (1, 0),
+            'python3 -E ' + vc: (1, 1),
+            'python3 -s ' + vc: (1, 1),
+            'python3 -I ' + vc: (1, 1),
+            'python3 -E -s -P ' + vc: (1, 1),
+            'python3 -X utf8 ' + vc: (1, 1),
+            'python3 -W ignore -E -s ' + vc: (1, 0),
+            'python3 \\\n  ' + vc: (1, 1),
+            'python3 -E \\\n  -s ' + vc: (1, 0),
+            'python3.12 ' + vc: (1, 1),
+            '/usr/bin/python3 ' + vc: (1, 1),
+            'python3 scripts/x.py': (1, 1),
+            'python3 -E -s scripts/x.py': (1, 1),
+            'python3 "$GUARD_PY" --root r': (1, 1),
+            'python3 -E -s "$GUARD_PY" --root r': (1, 0),
+            'x=$(printf "{}" | python3 "$SCORE_PY")': (1, 1),
+            'python3 -E -s /abs/x.py': (1, 1),
+            "python3 -I -c 'import json'": (0, 0),
+            "python3 -m json.tool": (0, 0),
+            "python3 - <<'PY'": (0, 0),
+            "x  # python3 … scripts/score.py": (0, 0),
+            'mypython3 ' + vc: (0, 0),
+            '$python3 x.py': (0, 0),
+            "`python3` on the trusted scripts": (0, 0),
+        }
+        for text, (want_calls, want_problems) in cases.items():
+            with self.subTest(text=text):
+                calls = helper_calls(text, "f.md")
+                self.assertEqual(len(calls), want_calls)
+                self.assertEqual(len(flag_problems(calls)), want_problems)
+
+    def test_the_scan_tells_fence_from_prose(self):
+        text = ("Run `python3 \"$GUARD_PY\" --root r --path p` first.\n"
+                "```bash\nA=1\npython3 \"$VC_ROOT/scripts/x.py\" take\n```\n"
+                "```text\npython3 \"$VC_ROOT/scripts/y.py\"\n```\n")
+        calls = helper_calls(text, "f.md")
+        self.assertEqual([(c.kind, c.line) for c in calls],
+                         [("prose", 1), ("fence", 4), ("prose", 7)])
+        self.assertEqual(calls[0].unit,
+                         'python3 "$GUARD_PY" --root r --path p')
+        self.assertEqual(calls[1].unit,
+                         'A=1\npython3 "$VC_ROOT/scripts/x.py" take')
+
+    def test_the_finder_sees_every_2_15_0_call_as_unsafe(self):
+        calls = calls_in(v215_instruction_texts())
+        self.assertGreater(len(calls), 20)
+        self.assertEqual(len(flag_problems(calls)), len(calls))
+        self.assertEqual(sum(1 for c in calls if c.rel == HOOK_REL), 1)
+
+    def test_hook_reader_handles_both_shapes(self):
+        old = hook_python_call(tsbp._git_show(
+            V215_COMMIT + ":" + V215_PREFIX + HOOK_REL).decode("utf-8"))
+        self.assertEqual(old.options, ())
+        self.assertEqual(old.operand, HOOK_OPERAND)
+        self.assertEqual(target_class(old.operand), "HOOK")
+        self.assertEqual(len(flag_problems([old])), 1)
+
+        wrapped = hook_python_call(wrapper_hooks_json())
+        self.assertEqual(wrapped.interpreter, "python3")
+        self.assertEqual(wrapped.options, ("-E", "-s"))
+        self.assertEqual(wrapped.operand, HOOK_OPERAND)
+        self.assertEqual(flag_problems([wrapped]), [])
+
+        mutants = {
+            "no -E": wrapper_hooks_json(WRAPPER_TEXT.replace("-E ", "")),
+            "no -s": wrapper_hooks_json(WRAPPER_TEXT.replace("-s ", "")),
+            "relative": wrapper_hooks_json(operand="scripts/gitguard.py"),
+        }
+        for name, text in mutants.items():
+            with self.subTest(mutant=name):
+                self.assertEqual(len(flag_problems([hook_python_call(text)])),
+                                 1)
 
 
 if __name__ == "__main__":
