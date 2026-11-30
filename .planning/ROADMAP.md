@@ -173,7 +173,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 68-07-PLAN.md — Narrowed `--all` binds the printed narrow literal for its selection and its state key
+- [x] 68-07-PLAN.md — Narrowed `--all` binds the printed narrow literal for its selection and its state key
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
