@@ -452,7 +452,7 @@ GSD_LEGACY = 'LEGACY_STATE_FILE=".turingmind/state/${PHASE_ID}.json"'
 REPO_EXPR = "$(git rev-parse --show-toplevel | xargs basename)-${BRANCH_SLUG}"
 FLAT_BINDING = 'STATE_FILE=".turingmind/state/format-53/%s.json"' % REPO_EXPR
 FLAT_LEGACY = 'LEGACY_STATE_FILE=".turingmind/state/%s.json"' % REPO_EXPR
-MIGRATION = ('if python3 "$VC_ROOT/scripts/review_archive.py" migrate '
+MIGRATION = ('if python3 -E -s "$VC_ROOT/scripts/review_archive.py" migrate '
              '--legacy "$LEGACY_STATE_FILE" --current "$STATE_FILE"; then')
 OLD_MIGRATION = ('if [ ! -f "$STATE_FILE" ] && [ -f "$LEGACY_STATE_FILE" ]; then '
                  'mkdir -p "$(dirname "$STATE_FILE")" && '

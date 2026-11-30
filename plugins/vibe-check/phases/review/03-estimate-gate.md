@@ -19,7 +19,7 @@ Every figure below is a sum/product over already-computed state plus the known a
 - **Agents/chunk RANGE** (D-04) — from `chunks.py`'s `counts`, never re-typed. Re-run the script over the SAME `$CHUNK_INPUT_JSON` Phase 0.2 built, adding `"compliance": true|false` per the compliance term defined immediately below, and read ONLY its `counts` (packing is deterministic, so its `chunks` are identical to `$CHUNK_PLAN`). `counts.floor` is `per_chunk_FLOOR` = `triage` + `bugs` + `security` (+ `compliance`), and under `/deep-review` also `architecture` + `impact` + `test-sufficiency` (6, or 7 with `compliance` — `chunks.py` reads `"mode": "deep"`); `counts.max` is `per_chunk_MAX` = the floor + every applicable `language-*` (typescript / python / go / rust) + `framework-*` (react / fastapi / skill / express / vue / angular / electron / react-native) agent. State that the floor is mode-dependent: `/deep-review` raises it by adding `architecture` + `impact` to the floor — reference it as "deep mode adds architecture + impact to the floor (see deep-review.md)", and note the deep floor/max numbers and the deep cost anchors are confirmed in deep-review.md by Plan 02.
 
   ```bash
-  if CHUNK_COUNTS_JSON=$(printf '%s' "$CHUNK_COUNTS_INPUT_JSON" | python3 "$VC_ROOT/scripts/chunks.py"); then
+  if CHUNK_COUNTS_JSON=$(printf '%s' "$CHUNK_COUNTS_INPUT_JSON" | python3 -E -s "$VC_ROOT/scripts/chunks.py"); then
     printf '%s\n' "$CHUNK_COUNTS_JSON"      # read .counts: floor, max, dispatch_min, dispatch_max, chunk_total
   else
     echo "estimate arithmetic failed — review HALTED." >&2

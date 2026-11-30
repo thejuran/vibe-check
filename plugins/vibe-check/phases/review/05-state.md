@@ -33,7 +33,7 @@ If `$ALL_MODE` is set, **Read $VC_ROOT/phases/review/05-state-all.md** with the 
 
 **Forward migration (non-`--all` modes only).** In this and every later fence of this file, `"$LEGACY_STATE_FILE"` and `"$STATE_FILE"` are the literals printed after `LEGACY_STATE_FILE=` and `STATE_FILE=` above — substitute them; a shell variable does not survive into a separate Bash call. When `$ALL_MODE` is NOT set, run under bash before step 1:
 ```bash
-if python3 "$VC_ROOT/scripts/review_archive.py" migrate --legacy "$LEGACY_STATE_FILE" --current "$STATE_FILE"; then
+if python3 -E -s "$VC_ROOT/scripts/review_archive.py" migrate --legacy "$LEGACY_STATE_FILE" --current "$STATE_FILE"; then
   :
 else
   echo "Review stopped — the previous-format state could not be moved out of the old location (the line above says why). Both files are kept unchanged; re-run the review once the cause is fixed." >&2
@@ -52,7 +52,7 @@ After a copy, step 1 below sees "state file present" and the run continues as a 
 **Saved-progress owner check (every route; review and Close out runs).** Saved progress belongs to exactly one review: its kind (default, PR, range or GSD phase) plus the exact branch name, the pull request (its number in this repository, whether it was typed as a number or as this repository's web address), the range text as typed, or the phase folder name. The state filename alone does not tell them apart: `feat/a` and `feat-a`, or PR 12 and PR 13 on one branch, share one file. So after the forward migration above and before anything reads the state, run in its own Bash call, on every route and on `--finalize` runs too (in `--all` mode, `05-state-all.md` runs its own owner check instead of this one):
 ```bash
 case "<kind>" in default) TV=$(git branch --show-current) ;; *) TV="<value>" ;; esac
-python3 "$VC_ROOT/scripts/scope_bind.py" target-check --state "$STATE_FILE" --kind "<kind>" --value "$TV" --repo "$(git rev-parse --show-toplevel | xargs basename)" --finalize "<finalize-mode>" --command "<review|deep-review>" || exit 1
+python3 -E -s "$VC_ROOT/scripts/scope_bind.py" target-check --state "$STATE_FILE" --kind "<kind>" --value "$TV" --repo "$(git rev-parse --show-toplevel | xargs basename)" --finalize "<finalize-mode>" --command "<review|deep-review>" || exit 1
 ```
 Every placeholder is a fixed word or a printed literal, substituted as written (a shell variable does not survive into a separate Bash call):
 - `<kind>`: `default` (no scope argument), `pr`, `range` or `gsd`.
@@ -82,7 +82,7 @@ On a review run, a file that belongs to a different review is archived next to t
      if [ "$FINALIZE_MODE" = "1" ]; then
        :  # Finalize reads the state file, not the diff; LAST_REVIEWED_SHA is never consumed on this run.
      else
-       python3 "$VC_ROOT/scripts/scope_trust.py" check --root "$(git rev-parse --show-toplevel)" --state "$STATE_FILE"
+       python3 -E -s "$VC_ROOT/scripts/scope_trust.py" check --root "$(git rev-parse --show-toplevel)" --state "$STATE_FILE"
        case $? in
          0|3) ;;
          *)
@@ -99,7 +99,7 @@ On a review run, a file that belongs to a different review is archived next to t
      Any other exit halts the run. The halt names the way out: the owner sets the last pass's `head_sha` in `$STATE_FILE` to the full 40-hex sha of the last reviewed commit, or restores the file from git, and re-runs; a `--finalize` run is not affected. An edited `head_sha` is then unconfirmed (this machine never recorded it), so the next run asks the question below instead of trusting it. The value substituted for `<last-reviewed-sha>` in 30-collect-score.md, and the start of step 3's incremental range, is ONLY the literal printed after `LAST_REVIEWED_SHA=` by this fence (or by the confirm fence below) — never a value copied from the state JSON by hand; a shell variable does not survive into a separate Bash call, so carry the printed literal. Carry the printed `SCOPE_BASIS=` literal too (and, after a wider start, the printed `WIDER_LABEL=`): Phase 4's range line takes them as printed.
    - **Saved starting point unconfirmed (default and GSD modes; never on a `FINALIZE_MODE=1` run).** When the bind fence printed `SAVED_SHA=` and `SCOPE_STATUS=`, nothing is bound, and no reviewer may start until the owner chooses a starting point. PR and range modes never come here (see the paragraph before step 3). First work out the wider start and what the saved commit would skip:
      ```bash
-     if ! python3 "$VC_ROOT/scripts/scope_trust.py" wider --root "$(git rev-parse --show-toplevel)" --mode "<default|gsd>" --saved "<saved-sha>" --phase-start "<phase-start-sha>"; then
+     if ! python3 -E -s "$VC_ROOT/scripts/scope_trust.py" wider --root "$(git rev-parse --show-toplevel)" --mode "<default|gsd>" --saved "<saved-sha>" --phase-start "<phase-start-sha>"; then
        echo "Review halted — the wider starting point could not be worked out (the line above says why); nothing was scored." >&2
        exit 1
      fi
@@ -120,7 +120,7 @@ On a review run, a file that belongs to a different review is archived next to t
 
      For the two answers that bind a starting point, run this fence (`<saved|wider>` is `saved` for "Use the saved commit anyway" and `wider` for "Review from …"; the other placeholders are the same literals as in the wider fence):
      ```bash
-     if ! python3 "$VC_ROOT/scripts/scope_trust.py" confirm --root "$(git rev-parse --show-toplevel)" --state "$STATE_FILE" --choice "<saved|wider>" --saved "<saved-sha>" --mode "<default|gsd>" --phase-start "<phase-start-sha>"; then
+     if ! python3 -E -s "$VC_ROOT/scripts/scope_trust.py" confirm --root "$(git rev-parse --show-toplevel)" --state "$STATE_FILE" --choice "<saved|wider>" --saved "<saved-sha>" --mode "<default|gsd>" --phase-start "<phase-start-sha>"; then
        echo "Review halted — the starting point could not be bound (the line above says why); nothing was scored. Run the review again." >&2
        exit 1
      fi
@@ -129,7 +129,7 @@ On a review run, a file that belongs to a different review is archived next to t
    - `$CARRYFORWARD = state.passes[-1].findings` filtered to status in `["new", "persisted", "needs-recheck"]`. **Do NOT add `"audit"` to this allowlist (impact-01):** the synthetic bare-`// vibe-ignore` "suppression" finding `score.py` emits carries `status: "audit"` precisely so it is EXCLUDED here — it is REGENERATED fresh each pass from the live window scan, so carrying it forward would double-count it and (with its empty `current_code`) mis-classify it as `needs-recheck`/`fixed-since-last`. Its absence from this allowlist is what makes it regenerated-not-carried; it still renders (the Suppression audit section selects by `category == "suppression"`, not status) and still passes the Phase 3/4 structural gates (which key on band/orchestrator_score/stable_hash, not status).
      A carried row carrying `kept_open` (score.py re-emitted it after this pass's filters dropped it) is carried like any persisted/needs-recheck row — its status is one of those, so the allowlist above does not change.
    - `$FIX_VERDICTS_PREV` = every entry of the root `fix_verdicts` object (absent ⇒ none) whose `verdict` is `obsolete` AND `at_pass == state.passes[-1].pass_number`, plus every entry whose `verdict` is `applied` AND whose `stable_hash` names a finding of `state.passes[-1].findings` (the same join `head_blob` below needs) — an `applied` entry is forwarded whatever its `at_pass`: the independent re-check retries on every later pass that dispatches an eligible reviewer, and score.py binds it to the repaired blob, never to its age. Each is forwarded as `{stable_hash: <its key>, verdict, commit_sha, at_pass, head_sha, verified_blob, reason, head_blob}` — `verdict` is `obsolete` or `applied` (a confirmed fix of a Needs-verification item, the only kind that carries `commit_sha`; absent ⇒ null; an `applied` entry also triggers Phase 2's independent re-check, `20-dispatch.md` step 3, and Phase 3 re-reads its `head_blob` at collect time). `head_blob` is read NOW for the finding's `file` (joined from `state.passes[-1].findings` by `stable_hash`) as the output of `git rev-parse "HEAD:<file>"`, and is `null` when ANY of these holds:
-     - `<file>` fails path validation, checked BEFORE any git call on it (the finding's `file` comes from the reviewed diff and may be attacker-authored): it must match `^[A-Za-z0-9._/-]+$` (the PATH_RE pre-filter `agents/fix.md` step 0 uses) AND `python3 "$GUARD_PY" --root "$(git rev-parse --show-toplevel)" --path "<file>"` must exit 0 (`$GUARD_PY` from `$VC_ROOT/phases/shared/01-bootstrap.md`; branch on the EXIT CODE; an unresolved/empty `$GUARD_PY` refuses). A rejected path is never passed to git — none of the three commands below runs for it;
+     - `<file>` fails path validation, checked BEFORE any git call on it (the finding's `file` comes from the reviewed diff and may be attacker-authored): it must match `^[A-Za-z0-9._/-]+$` (the PATH_RE pre-filter `agents/fix.md` step 0 uses) AND `if [ -f "$GUARD_PY" ]; then python3 -E -s "$GUARD_PY" --root "$(git rev-parse --show-toplevel)" --path "<file>"; else echo "vibe-check: guard.py path is empty or missing — path refused" >&2; false; fi` must exit 0 (`$GUARD_PY` from `$VC_ROOT/phases/shared/01-bootstrap.md`; branch on the EXIT CODE; an unresolved/empty `$GUARD_PY` refuses). A rejected path is never passed to git — none of the three commands below runs for it;
      - the rev-parse exits non-zero (file deleted or renamed);
      - `git diff --quiet HEAD -- <file>` exits non-zero (unstaged edits);
      - `git diff --cached --quiet -- <file>` exits non-zero (staged edits).
@@ -138,7 +138,7 @@ On a review run, a file that belongs to a different review is archived next to t
    - `$TOUCHED_PATHS` = a JSON object keyed by each carried LEAD's `stable_hash` (as carried in `$CARRYFORWARD`; members have none and inherit their lead's list) whose value is the list of paths changed between an anchor and HEAD. Anchor: when the carried row carries `recheck_settled`, its `head_sha` (a reviewer said it still applies there, so only changes since then count); otherwise the `head_sha` of the earliest pass whose `findings` contain a record with the same `file`, `agent` and `title` as the carried row (a Codex row with a null `current_code` re-hashes when the HEAD line moves, so the hash cannot anchor it; file + agent + title can). Before any git call the anchor must be a 7-40 character lowercase hex string AND `git rev-parse --verify --quiet "<anchor>^{commit}"` must exit 0; a missing anchor (for example after a rebase) yields `[]` for that row, which then relies on the nearby-change trigger or a later run. Run ONE `git diff --name-only "<anchor>..HEAD"` per distinct anchor (dedupe across rows). Every path git returns is untrusted text: keep only those matching `^[A-Za-z0-9._/-]+$` (PATH_RE) and drop the rest silently — a dropped path is never passed to any further git call. Forward the whole filtered list for the row: which entries are associated tests of the row's `file` is score.py's rule (`_is_associated_test`), not re-derived here. The prose collects these facts; neither the helper nor the scorer runs git. On the carry-forward-only path (step 5: empty incremental diff) `$TOUCHED_PATHS` is still computed — it looks back to the anchor, not to the last pass — but no agent is dispatched on that path, so no re-check runs on that run; the report's "Fix not yet confirmed" line says the retry rides the next run that reviews changes.
    - The state root may also carry `decisions` (written only by Finalize and by the fix-loop card via `carry_state.py record-decisions`). Phase 0.5 binds `$DECIDED_HASHES` from it — the JSON list of the rows and member obligations that hold a current decision; the helper decides which records are decided, the prose never compares evidence:
      ```bash
-     if DECIDED_HASHES=$(python3 "$VC_ROOT/scripts/carry_state.py" decided < "$STATE_FILE"); then
+     if DECIDED_HASHES=$(python3 -E -s "$VC_ROOT/scripts/carry_state.py" decided < "$STATE_FILE"); then
        printf '%s\n' "$DECIDED_HASHES"   # ["<stable_hash>", ...]
      else
        echo "I'm uncertain about the carry-forward — carry_state.py decided failed; stopping before any HEAD read." >&2
@@ -149,7 +149,7 @@ On a review run, a file that belongs to a different review is archived next to t
 
      Phase 0.5 also binds `$DEFERRED_HASHES` from the same family — the JSON list of the hashes the owner deferred (D-20: a deferral never leaves the open set on a score; only the owner closes it):
      ```bash
-     if DEFERRED_HASHES=$(python3 "$VC_ROOT/scripts/carry_state.py" deferred < "$STATE_FILE"); then
+     if DEFERRED_HASHES=$(python3 -E -s "$VC_ROOT/scripts/carry_state.py" deferred < "$STATE_FILE"); then
        printf '%s\n' "$DEFERRED_HASHES"   # ["<stable_hash>", ...]
      else
        echo "I'm uncertain about the carry-forward — carry_state.py deferred failed; stopping before any HEAD read." >&2
@@ -165,9 +165,9 @@ On a review run, a file that belongs to a different review is archived next to t
 
 4. Default and GSD modes only: if incremental diff empty AND `$CARRYFORWARD` empty AND Phase 0 printed `FINALIZE_MODE=0`: run the stop-line fence below and print the literal it printed after `STOP_LINE=` — "No new changes since pass {{$PASS_NUMBER - 1}} (compared <base>..<head> + uncommitted changes)." — and stop. A `FINALIZE_MODE=1` run never stops here: it continues to Phase 0.6 and Finalize (the spine's finalize flow), which reads `$STATE_FILE`, not the diff.
    ```bash
-   python3 "$VC_ROOT/scripts/scope_trust.py" range-line --root "$(git rev-parse --show-toplevel)" --mode "<default|gsd>" --pass "<pass-number>" --basis "<scope-basis>" --base "<last-reviewed-sha>" --form stop
+   python3 -E -s "$VC_ROOT/scripts/scope_trust.py" range-line --root "$(git rev-parse --show-toplevel)" --mode "<default|gsd>" --pass "<pass-number>" --basis "<scope-basis>" --base "<last-reviewed-sha>" --form stop
    ```
-   Every placeholder is a printed literal: `<pass-number>` is `$PASS_NUMBER`, `<scope-basis>` the literal printed after `SCOPE_BASIS=` and `<last-reviewed-sha>` the one printed after `LAST_REVIEWED_SHA=`; add `--wider-label "<wider-label>"` (the literal printed after `WIDER_LABEL=`) only when the basis is `widened` or `chosen`.
+   Every placeholder is a printed literal: `<pass-number>` is `$PASS_NUMBER`, `<scope-basis>` the literal printed after `SCOPE_BASIS=` and `<last-reviewed-sha>` the one printed after `LAST_REVIEWED_SHA=`; add `--wider-label "<wider-label>"` (the literal printed after `WIDER_LABEL=`) only when the basis is `widened` or `chosen`. If the fence prints no `STOP_LINE=` line (a `refused:` line, Python's `can't open file`, or nothing), STOP: the line could not be made, and the "No new changes" line is never written by hand.
 
 5. If incremental diff empty but `$CARRYFORWARD` non-empty: **run Phase 0.6 (Resolve config) FIRST** — so `$CONFIG_THRESHOLDS`/`$CONFIG_DISABLED`/`$CONFIG_TOP_MODEL`/`$CONFIG_MIN_CONFIDENCE`/`$CONFIG_IDIOM_FLOOR`/`$CONFIG_CODEX`/`$CONFIG_WARNINGS` are bound before Phase 3 sources `$CONFIG_THRESHOLDS` / `$CONFIG_MIN_CONFIDENCE` / `$CONFIG_IDIOM_FLOOR` into the score.py envelope and Phase 4 renders `$CONFIG_WARNINGS` — THEN skip agent dispatch and proceed directly to Phase 3 carry-forward check. (Without this, a repo WITH a valid `.vibe-check.toml` would silently drop its config on this carry-forward-only path, violating "reads config ONCE per run on EVERY mode".)
 
@@ -175,7 +175,7 @@ On a review run, a file that belongs to a different review is archived next to t
 
    ```bash
    GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-   if python3 "$VC_ROOT/scripts/gitsnap.py" take --root "$GREPO" --out "$GREPO/.turingmind/git-guard/before.json" && python3 "$VC_ROOT/scripts/gitguard.py" reset --root "$GREPO"; then
+   if python3 -E -s "$VC_ROOT/scripts/gitsnap.py" take --root "$GREPO" --out "$GREPO/.turingmind/git-guard/before.json" && python3 -E -s "$VC_ROOT/scripts/gitguard.py" reset --root "$GREPO"; then
      echo "git-safety snapshot taken"
    else
      echo "git-safety snapshot could not be taken — review HALTED before any agent ran" >&2

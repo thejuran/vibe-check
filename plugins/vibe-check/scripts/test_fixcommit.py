@@ -564,6 +564,7 @@ class TestNoCliInvocation(unittest.TestCase):
 
     def test_mutant_invocations_are_flagged(self):
         for text in ('python3 "$VC_ROOT/scripts/fixcommit.py" --finding-json f',
+                     'python3 -E -s "$VC_ROOT/scripts/fixcommit.py" --finding-json f',
                      "python3 x/fixcommit.py --finding-json f",
                      "if python3 fixcommit.py --root .; then git commit; fi"):
             with self.subTest(text=text):

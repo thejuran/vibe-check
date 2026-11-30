@@ -34,7 +34,7 @@ REVIEW_MD = os.path.join(PLUGIN_ROOT, "commands", "review.md")
 DEEP_MD = os.path.join(PLUGIN_ROOT, "commands", "deep-review.md")
 
 RECORD_CALL = 'scope_trust.py" record'
-RECORD_LINE = ('python3 "$VC_ROOT/scripts/scope_trust.py" record --root '
+RECORD_LINE = ('python3 -E -s "$VC_ROOT/scripts/scope_trust.py" record --root '
                '"$(git rev-parse --show-toplevel)" --state "$STATE_FILE" '
                '--mode "<default|gsd>" --expect "<head-sha>"')
 APPEND_SENTENCE = "Append to `state.passes`, write to state file."

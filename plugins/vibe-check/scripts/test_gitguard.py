@@ -136,6 +136,8 @@ TRUSTED_BYPASS_DENY = (
      frozenset()),
     ("python3 x/gitguard.py reset --root .", "REASON_TRUSTED_SCRIPT",
      frozenset()),
+    ("python3 -E -s x/fixstage.py begin", "REASON_TRUSTED_SCRIPT",
+     frozenset()),
     ("cat /abs/scripts/gitsnap.py", "REASON_TRUSTED_SCRIPT", frozenset()),
     ("cat /abs/scripts/batchsnap.py", "REASON_TRUSTED_SCRIPT",
      frozenset({"batchsnap.py"})),
@@ -1474,6 +1476,21 @@ def _read_blocks(repo):
         return [json.loads(line) for line in fh.read().splitlines()]
 
 
+# The pieces the hook's `sh -c` text must hold: the script-path check, the
+# blocking exit, the flagged exec of the unchanged script, and the recovery
+# steps that work from outside the blocked session.
+HOOK_SHELL_PIECES = (
+    '[ -f "$1" ]',
+    "exit 2",
+    'exec python3 -E -s -X utf8 "$1" hook',
+    "vibe-check@thejuran",
+    "claude plugin uninstall vibe-check@thejuran",
+    "claude plugin install vibe-check@thejuran",
+    "separate terminal",
+    "relaunch",
+)
+
+
 def _hooks_json_problems(text):
     """Static contract check for hooks/hooks.json -> list of problems."""
     problems = []
@@ -1494,11 +1511,24 @@ def _hooks_json_problems(text):
             problems.append("matcher misses " + tool)
     if hook.get("type") != "command":
         problems.append("type is not command")
-    if hook.get("command") != "python3":
-        problems.append("command is not python3")
-    if hook.get("args") != ["${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py",
-                            "hook"]:
-        problems.append("args are not the exec-form gitguard hook")
+    if hook.get("command") != "sh":
+        problems.append("command is not sh")
+    args = hook.get("args")
+    if not (isinstance(args, list) and len(args) == 4
+            and all(isinstance(a, str) for a in args)):
+        problems.append("args are not four strings")
+    else:
+        if args[0] != "-c":
+            problems.append("args[0] is not -c")
+        for piece in HOOK_SHELL_PIECES:
+            if piece not in args[1]:
+                problems.append("shell text lacks " + piece)
+        if "${CLAUDE_PLUGIN_ROOT}" in args[1]:
+            problems.append("plugin root spliced into the shell text")
+        if args[2] != "vibe-check-gitguard":
+            problems.append("args[2] is not vibe-check-gitguard")
+        if args[3] != "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py":
+            problems.append("args[3] is not the gitguard script path")
     timeout = hook.get("timeout")
     if not (isinstance(timeout, int) and not isinstance(timeout, bool)
             and 0 < timeout <= 10):
@@ -1823,6 +1853,48 @@ class TestHooksJson(unittest.TestCase):
         mutated = text.replace("Agent|", "", 1)
         self.assertNotEqual(mutated, text)
         self.assertIn("matcher misses Agent", _hooks_json_problems(mutated))
+
+    def _mutant(self, old, new, problem):
+        text = self._text()
+        mutated = text.replace(old, new, 1)
+        self.assertNotEqual(mutated, text)
+        self.assertIn(problem, _hooks_json_problems(mutated))
+
+    def test_static_mutant_without_dash_e(self):
+        self._mutant("python3 -E -s", "python3 -s",
+                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
+
+    def test_static_mutant_without_dash_s(self):
+        self._mutant("python3 -E -s", "python3 -E",
+                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
+
+    def test_static_mutant_without_utf8_mode(self):
+        # 69-REVIEW CR-01: without UTF-8 mode a non-UTF-8 locale makes the
+        # hook fail to decode a non-ASCII command and allow it.
+        self._mutant("-s -X utf8 ", "-s ",
+                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
+
+    def test_static_mutant_exit_1(self):
+        self._mutant("exit 2", "exit 1", "shell text lacks exit 2")
+
+    def test_static_mutant_non_empty_check(self):
+        self._mutant('[ -f \\"$1\\" ]', '[ -n \\"$1\\" ]',
+                     'shell text lacks [ -f "$1" ]')
+
+    def test_static_mutant_without_exec(self):
+        self._mutant("exec python3", "python3",
+                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
+
+    def test_static_mutant_path_in_shell_text(self):
+        self._mutant('utf8 \\"$1\\" hook',
+                     'utf8 \\"${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py'
+                     '\\" hook',
+                     "plugin root spliced into the shell text")
+
+    def test_static_mutant_without_recovery_command(self):
+        self._mutant("claude plugin uninstall vibe-check@thejuran && "
+                     "claude plugin install vibe-check@thejuran", "",
+                     "shell text lacks vibe-check@thejuran")
 
 
 README_MD = os.path.join(os.path.dirname(os.path.dirname(

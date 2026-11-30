@@ -1013,10 +1013,10 @@ class TestFinalizeCard(LockCase):
         self.assertGreaterEqual(len(lines), 5)
         for name, line in (
                 ("mutant: answer on argv",
-                 'python3 "$VC_ROOT/scripts/batch_card.py" parse --q1 '
+                 'python3 -E -s "$VC_ROOT/scripts/batch_card.py" parse --q1 '
                  '"{{answer}}"'),
                 ("mutant: reason on argv",
-                 'python3 "$VC_ROOT/scripts/carry_state.py" record-decisions '
+                 'python3 -E -s "$VC_ROOT/scripts/carry_state.py" record-decisions '
                  '--reason "$REASON"')):
             with self.subTest(name):
                 mutant = inject_into_card(self.text,
@@ -1728,8 +1728,15 @@ REPORT_BINDING = (
 )
 FILL_HEAD = "\nFill from state:\n"
 # sha256 of the text from `Fill from state:` to the end of 90-finalize.md at
-# dd8e4ab (2.14.1): the fill rules do not change (D-02).
-FILL_RULES_SHA256 = ("4714f17cc2bc5ff8ba6a6f9c3a4cfef456d5aed9486d15959ad300e2afafcd28")
+# dd8e4ab (2.14.1): the fill rules do not change (D-02). The only edit since is
+# ` -E -s` after `python3` in the helper calls of that text (startup settings
+# ignored); with those flags removed the text hashes to the 2.14.1 digest
+# 4714f17cc2bc5ff8ba6a6f9c3a4cfef456d5aed9486d15959ad300e2afafcd28.
+# Then the guard command of the fix-commit lookup became the self-contained
+# `if [ -f "$GUARD_PY" ]; then …; else echo "vibe-check: guard.py …" >&2;
+# false; fi` form; with that wrapper removed the text hashes to the previous
+# pin 39e95617f3f94506b22bcf56885353dfe3a95ea9f92e15c3be742e83443138c7.
+FILL_RULES_SHA256 = ("2d6677b04c5b3772b55b6b191260112862503a3ed8b5a5fbe583c4357fa641f9")
 
 
 def fill_rules(text):

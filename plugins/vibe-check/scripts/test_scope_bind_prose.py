@@ -659,7 +659,7 @@ class OnlyIntendedLookup(unittest.TestCase):
 
 
 HEREDOC_TERMINATOR = "VC_TYPED_PHASE_3d9c"
-HELPER_LINE_NEEDLE = 'if PHASE_DIR=$(python3 "$VC_ROOT/scripts/scope_bind.py"'
+HELPER_LINE_NEEDLE = 'if PHASE_DIR=$(python3 -E -s "$VC_ROOT/scripts/scope_bind.py"'
 OLD_GUARD_START = 'case "$PHASE_DIR" in'
 
 

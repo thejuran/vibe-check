@@ -1201,7 +1201,7 @@ class TestProseRangeFence(_Repo):
 
     def test_fence_shape(self):
         self.assertIn("set -o pipefail", self.fence)
-        self.assertIn('python3 "$VC_ROOT/scripts/diff_ranges.py"', self.fence)
+        self.assertIn('python3 -E -s "$VC_ROOT/scripts/diff_ranges.py"', self.fence)
         flags = " ".join(PROSE_FLAGS)
         self.assertEqual(
             self.default_source,

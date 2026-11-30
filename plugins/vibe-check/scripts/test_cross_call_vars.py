@@ -783,7 +783,7 @@ class TestMutants(LockCase):
         self.assertFalse(names & flagged_names(text))
         head = "\nCONFIG_REPO_ROOT=$(git rev-parse"
         start = text.index(head)
-        split_at = text.index("\nif [ -n \"$CONFIG_PY\" ]", start)
+        split_at = text.index("\nif [ -f \"$CONFIG_PY\" ]", start)
         mutant = text[:split_at] + "\n```\n\n```bash" + text[split_at:]
         self.assertEqual(len(bash_fences(mutant)), len(bash_fences(text)) + 1)
         self.assertEqual(names & flagged_names(mutant), names)
@@ -1268,7 +1268,7 @@ class TestRepro63(unittest.TestCase):
                             [("<arg>", "02")])
         readers = [
             fence_holding(SCOPE_REL,
-                          'python3 "$GUARD_PY" --root "$PWD/.planning"'),
+                          'python3 -E -s "$GUARD_PY" --root "$PWD/.planning"'),
             fence_holding(SCOPE_REL, "PHASE_START=$(git log"),
         ]
         fresh, control, outcome, _, _ = self.run_carried(

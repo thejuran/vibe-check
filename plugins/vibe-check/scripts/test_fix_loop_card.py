@@ -36,10 +36,15 @@ FIX_LOOP = os.path.join(PLUGIN_DIR, "phases", "review", "50-fix-loop.md")
 FIX_MD = os.path.join(PLUGIN_DIR, "agents", "fix.md")
 
 # sha256 of agents/fix.md after the D-08 commit-title paragraph (titles are
-# sanitized into the allowlist, never refused over punctuation). Any further
-# edit must re-pin deliberately.
+# sanitized into the allowlist, never refused over punctuation), with every
+# helper call started as `python3 -E -s` (Python startup settings ignored),
+# and each `$GUARD_PY` call checked with `[ -f "$GUARD_PY" ]` (an empty,
+# missing or directory path refuses). With `-f` turned back into `-n` and the
+# step-0 comment's "or missing" removed, the file hashes to the previous pin
+# 6693bdd40b2e25f8077d964a1d6dfa707a69497bb70f2ed891575ecd21f8df3b.
+# Any further edit must re-pin deliberately.
 FIX_MD_SHA256 = (
-    "fe0f145cac8bcc4d6f4997ab0c08d9245ed57220841592b51ca961b498907707")
+    "15d995480849492216e030d7c2350673d5ee0d4f2411f79e75b7d9df2bcb49bb")
 
 CARD_HEADING = "### The fix-loop card"
 STEP_B_HEADING = "### Step B"
@@ -504,10 +509,10 @@ def label_problems(step_b):
     return ["applied render lacks " + l for l in CHECK_LABELS if l not in line]
 
 
-SUBSET_ROWS_LINE = ('if ROWS_JSON=$(python3 "$VC_ROOT/scripts/batch_card.py" '
+SUBSET_ROWS_LINE = ('if ROWS_JSON=$(python3 -E -s "$VC_ROOT/scripts/batch_card.py" '
                     'rows --mode fix-loop --subset "<subset path>" '
                     '< "$STATE_FILE"); then')
-PLAIN_ROWS_LINE = ('if ROWS_JSON=$(python3 "$VC_ROOT/scripts/batch_card.py" '
+PLAIN_ROWS_LINE = ('if ROWS_JSON=$(python3 -E -s "$VC_ROOT/scripts/batch_card.py" '
                    'rows --mode fix-loop < "$STATE_FILE"); then')
 NO_SUBSET_REFUSAL = ("No fix set from Finalize — the fix loop will not fall "
                      "back to every open row; nothing was changed")
@@ -2437,7 +2442,7 @@ PAYLOAD_NEEDLE = 'batch_card.py" payload'
 STEP_B_FENCE = (
     'PAYLOADFILE=$(mktemp "${TMPDIR:-/tmp}/vc.XXXXXX")\n'
     "printf 'PAYLOADFILE=%s\\n' \"$PAYLOADFILE\"\n"
-    'if python3 "$VC_ROOT/scripts/batch_card.py" payload --rows "$ROWSFILE" '
+    'if python3 -E -s "$VC_ROOT/scripts/batch_card.py" payload --rows "$ROWSFILE" '
     '--answer "$ANSWERFILE" < "$STATE_FILE" > "$PAYLOADFILE"; then\n'
     "  :\n"
     "else\n"

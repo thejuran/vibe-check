@@ -51,7 +51,7 @@ This override **AUGMENTS the INPUT** to the unchanged shared Phase 3 in `$VC_ROO
    with open(sys.argv[2], "rb") as fh:
        files = [f.decode("utf-8", "surrogateescape") for f in fh.read().split(b"\0") if f]
    print(json.dumps({"result": result, "diff_files": files, "root": sys.argv[3]}))' \
-       "$CODEX_OUT" "$DIFF_LIST" "$ROOT" | python3 "$VC_ROOT/scripts/codex_translate.py"); then
+       "$CODEX_OUT" "$DIFF_LIST" "$ROOT" | python3 -E -s "$VC_ROOT/scripts/codex_translate.py"); then
      printf '%s\n' "$CODEX_AGENT_JSON"   # {"agent": "codex-adversarial", "findings": [...], "agent_notes": [...]}
    else
      echo "__CODEX_UNTRANSLATABLE__"     # null result, parseError, or unreadable payload

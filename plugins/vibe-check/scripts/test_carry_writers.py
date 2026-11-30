@@ -268,10 +268,10 @@ class TestProseWriterLock(unittest.TestCase):
         ("passes", 'Then set state.passes[0] = {"pass_number": 1}.'),
         ("decisions", 'Then write decisions[stable_hash] = {"decision": "dismiss"}.'),
         ("decisions",
-         'Run python3 "$VC_ROOT/scripts/carry_state.py" record-decisions here.'),
+         'Run python3 -E -s "$VC_ROOT/scripts/carry_state.py" record-decisions here.'),
         ("fix_verdicts", 'Record fix_verdicts[stable_hash] = {"verdict": "obsolete"}.'),
         ("fix_verdicts",
-         'Run python3 "$VC_ROOT/scripts/carry_state.py" record-fix-verdicts here.'),
+         'Run python3 -E -s "$VC_ROOT/scripts/carry_state.py" record-fix-verdicts here.'),
         ("medium_acknowledgments",
          'Then write medium_acknowledgments[stable_hash] = {"decision": "dismiss"}.'),
         ("medium_acknowledgments", "Record the medium_acknowledgments entry."),
@@ -281,7 +281,7 @@ class TestProseWriterLock(unittest.TestCase):
         ("obligation", 'Set obligation = {"stable_hash": "x"} on the member.'),
         ("archive", 'mv "$STATE_FILE" elsewhere.'),
         ("archive",
-         'Run python3 "$VC_ROOT/scripts/review_archive.py" state --state-file "$STATE_FILE" here.'),
+         'Run python3 -E -s "$VC_ROOT/scripts/review_archive.py" state --state-file "$STATE_FILE" here.'),
     )
     TARGET = "phases/review/40-render.md"
 

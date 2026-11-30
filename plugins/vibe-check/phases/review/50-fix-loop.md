@@ -24,7 +24,7 @@ After Phase 4 renders the report and Phase 4.5 persists state, run an interactiv
   ANSWERFILE=$(mktemp "${TMPDIR:-/tmp}/vc.XXXXXX")
   printf 'ROWSFILE=%s\n' "$ROWSFILE"
   printf 'ANSWERFILE=%s\n' "$ANSWERFILE"
-  if ROWS_JSON=$(python3 "$VC_ROOT/scripts/batch_card.py" rows --mode fix-loop --subset "<subset path>" < "$STATE_FILE"); then
+  if ROWS_JSON=$(python3 -E -s "$VC_ROOT/scripts/batch_card.py" rows --mode fix-loop --subset "<subset path>" < "$STATE_FILE"); then
     printf '%s\n' "$ROWS_JSON" > "$ROWSFILE"
   else
     echo "batch_card.py refused — fix loop cannot render its card; nothing was changed" >&2
@@ -42,7 +42,7 @@ After Phase 4 renders the report and Phase 4.5 persists state, run an interactiv
   printf 'ROWSFILE=%s\n' "$ROWSFILE"
   printf 'CARDROWSFILE=%s\n' "$ROWSFILE"
   printf 'ANSWERFILE=%s\n' "$ANSWERFILE"
-  if ROWS_JSON=$(python3 "$VC_ROOT/scripts/batch_card.py" rows --mode fix-loop < "$STATE_FILE"); then
+  if ROWS_JSON=$(python3 -E -s "$VC_ROOT/scripts/batch_card.py" rows --mode fix-loop < "$STATE_FILE"); then
     printf '%s\n' "$ROWS_JSON" > "$ROWSFILE"
   else
     echo "batch_card.py refused — fix loop cannot render its card; nothing was changed" >&2
@@ -94,7 +94,7 @@ fi
 Write `{"q1": "<grammar>", "q2": null}` to `$SUGGESTFILE` with the Write tool, then run it through `suggest`, which validates it with the same parser the owner's answers go through and trims it: the line may include `fix` for any row but `dismiss`/`defer` for MEDIUM rows only (D-19) — a dropped critical, warning or Needs-verification row still needs your own words (the helper says how many were dropped, never which):
 
 ```bash
-if python3 "$VC_ROOT/scripts/batch_card.py" suggest --rows "$ROWSFILE" --answer "$SUGGESTFILE" > "$SUGGESTFILE.tmp" && mv "$SUGGESTFILE.tmp" "$SUGGESTFILE"; then
+if python3 -E -s "$VC_ROOT/scripts/batch_card.py" suggest --rows "$ROWSFILE" --answer "$SUGGESTFILE" > "$SUGGESTFILE.tmp" && mv "$SUGGESTFILE.tmp" "$SUGGESTFILE"; then
   cat "$SUGGESTFILE"
 else
   rm -f "$SUGGESTFILE" "$SUGGESTFILE.tmp"
@@ -111,7 +111,7 @@ Exit 0 → fill the card's `Bottom line suggests:` slot with the `q1` the file n
 - Apply all & rerun → write `{"all": true}` to `$ANSWERFILE` with the Write tool → Step B → the Rerun.
 - Apply selected… → run under bash:
   ```bash
-  if SELECT_JSON=$(python3 "$VC_ROOT/scripts/batch_card.py" select-questions --rows "$ROWSFILE"); then
+  if SELECT_JSON=$(python3 -E -s "$VC_ROOT/scripts/batch_card.py" select-questions --rows "$ROWSFILE"); then
     printf '%s\n' "$SELECT_JSON"
   else
     echo "batch_card.py refused — no selection card; nothing was changed" >&2
@@ -128,7 +128,7 @@ Exit 0 → fill the card's `Bottom line suggests:` slot with the `q1` the file n
   ```bash
   PARSEFILE=$(mktemp "${TMPDIR:-/tmp}/vc.XXXXXX")
   printf 'PARSEFILE=%s\n' "$PARSEFILE"
-  if python3 "$VC_ROOT/scripts/batch_card.py" parse --rows "$ROWSFILE" --answer "$ANSWERFILE" > "$PARSEFILE"; then
+  if python3 -E -s "$VC_ROOT/scripts/batch_card.py" parse --rows "$ROWSFILE" --answer "$ANSWERFILE" > "$PARSEFILE"; then
     cat "$PARSEFILE"
   else
     echo "— nothing was recorded; answer the card again." >&2
@@ -159,7 +159,7 @@ Exit 0 → fill the card's `Bottom line suggests:` slot with the `q1` the file n
 
   **Recording decisions (fix loop).** `$DECFILE` holds `batch_card.py parse`'s `payload` — `{"at_pass": <passes[-1].pass_number>, "decisions": [{"stable_hash", "decision": "dismiss"|"defer", "reason"}]}` — copied file-to-file, never retyped; the reason is owner free text and never goes on a command line. Run under bash:
   ```bash
-  if python3 "$VC_ROOT/scripts/carry_state.py" record-decisions --decisions-file "$DECFILE" < "$STATE_FILE" > "$STATE_FILE.tmp" && mv "$STATE_FILE.tmp" "$STATE_FILE"; then
+  if python3 -E -s "$VC_ROOT/scripts/carry_state.py" record-decisions --decisions-file "$DECFILE" < "$STATE_FILE" > "$STATE_FILE.tmp" && mv "$STATE_FILE.tmp" "$STATE_FILE"; then
     :
   else
     rm -f "$STATE_FILE.tmp"
@@ -177,7 +177,7 @@ Exit 0 → fill the card's `Bottom line suggests:` slot with the `q1` the file n
   ```
   Then, once the refs are written, substitute the printed `ROWSFILE=`, `REFSFILE=` and `RESOLVEFILE=` paths:
   ```bash
-  if python3 "$VC_ROOT/scripts/batch_card.py" resolve --rows "$ROWSFILE" --answer "$REFSFILE" > "$RESOLVEFILE"; then
+  if python3 -E -s "$VC_ROOT/scripts/batch_card.py" resolve --rows "$ROWSFILE" --answer "$REFSFILE" > "$RESOLVEFILE"; then
     cat "$RESOLVEFILE"
   else
     echo "— nothing was recorded; the answer could not be read." >&2
@@ -197,7 +197,7 @@ Exit 0 → fill the card's `Bottom line suggests:` slot with the `q1` the file n
 
   **Stale card (D-07).** When the card the owner answered is not the current one (the review re-ran since they read it, so its rows may be renumbered or changed), write every row number in the answer as a `prior_number` ref — `{"verb": V, "kind": "prior_number", "n": N}` — and bind `$PRIORROWSFILE` to the literal path printed after `CARDROWSFILE=` by the rows fence that rendered the card the owner read — the previous pass's ordinary fence, or Finalize's rows fence when Finalize routed that pass — never a path printed only after `ROWSFILE=` (the subset fence prints no `CARDROWSFILE=`: its file holds a fix set, no card was shown for it, and the helper refuses it as a prior card) (the Rerun keeps that file; substituted for `"$PRIORROWSFILE"` in the twin fence — never retyped or rebuilt). When no such path was printed in this session there is no prior card to map from: record nothing and go to the full-card fallback at the end of **Ask only what is missing**, its note saying your numbers refer to an earlier card that is no longer available. Otherwise run this twin of the resolve fence in its place, then branch on its output exactly as above:
   ```bash
-  if python3 "$VC_ROOT/scripts/batch_card.py" resolve --rows "$ROWSFILE" --answer "$REFSFILE" --prior-rows "$PRIORROWSFILE" > "$RESOLVEFILE"; then
+  if python3 -E -s "$VC_ROOT/scripts/batch_card.py" resolve --rows "$ROWSFILE" --answer "$REFSFILE" --prior-rows "$PRIORROWSFILE" > "$RESOLVEFILE"; then
     cat "$RESOLVEFILE"
   else
     echo "— nothing was recorded; the answer could not be read." >&2
@@ -234,7 +234,7 @@ Fixes are applied by the dedicated **`fix` agent** (`agents/fix.md`), dispatched
 
 ```bash
 GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-python3 "$VC_ROOT/scripts/fixstage.py" preflight --root "$GREPO"; rc=$?
+python3 -E -s "$VC_ROOT/scripts/fixstage.py" preflight --root "$GREPO"; rc=$?
 case "$rc" in
   0) echo "fix preflight passed — git can run your commit hooks" ;;
   1) echo "git too old — show the line above as message text, then the Abandon Paused. line, and end Phase 5 for this pass; no fix was attempted" >&2 ;;
@@ -249,7 +249,7 @@ Exit 0 → Build the dispatch. Exit 1 → print the `git X.Y is installed; …` 
 ```bash
 PAYLOADFILE=$(mktemp "${TMPDIR:-/tmp}/vc.XXXXXX")
 printf 'PAYLOADFILE=%s\n' "$PAYLOADFILE"
-if python3 "$VC_ROOT/scripts/batch_card.py" payload --rows "$ROWSFILE" --answer "$ANSWERFILE" < "$STATE_FILE" > "$PAYLOADFILE"; then
+if python3 -E -s "$VC_ROOT/scripts/batch_card.py" payload --rows "$ROWSFILE" --answer "$ANSWERFILE" < "$STATE_FILE" > "$PAYLOADFILE"; then
   :
 else
   echo "batch_card.py refused — no fixes dispatched; nothing was changed" >&2
@@ -260,7 +260,7 @@ On a refusal, go to the Rerun with no Task call. `$PAYLOADFILE` is the ONLY sour
 
 Bind `$FIX_SENT` = `$PAYLOADFILE`'s `sent` array (full hashes as score.py returned them — lead or member obligation hashes) before dispatch — it is the guard `carry_state.py` checks every returned `obsolete` against.
 
-**Validate every fingerprinted path FIRST.** A finding's `file` comes from the reviewed diff and may be attacker-authored, so no `file` reaches ANY git call in this step or in `$POST_BLOBS`/`$POST_CLEAN` below until it passes the SAME two checks `agents/fix.md` step 0 applies: it matches `^[A-Za-z0-9._/-]+$` (the PATH_RE pre-filter — no spaces, quotes or shell metacharacters) AND `python3 "$GUARD_PY" --root "$(git rev-parse --show-toplevel)" --path "<file>"` exits 0 (containment; `$GUARD_PY` was bound by `$VC_ROOT/phases/shared/01-bootstrap.md`; branch on the EXIT CODE, and an unresolved/empty `$GUARD_PY` refuses — fail closed). A file failing either check is UNBOUND: git is never run on it, it is absent from `$PRE_BLOBS`/`$POST_BLOBS`, its `$PRE_CLEAN`/`$POST_CLEAN` is false, and so it can never appear in `blobs` below.
+**Validate every fingerprinted path FIRST.** A finding's `file` comes from the reviewed diff and may be attacker-authored, so no `file` reaches ANY git call in this step or in `$POST_BLOBS`/`$POST_CLEAN` below until it passes the SAME two checks `agents/fix.md` step 0 applies: it matches `^[A-Za-z0-9._/-]+$` (the PATH_RE pre-filter — no spaces, quotes or shell metacharacters) AND `if [ -f "$GUARD_PY" ]; then python3 -E -s "$GUARD_PY" --root "$(git rev-parse --show-toplevel)" --path "<file>"; else echo "vibe-check: guard.py path is empty or missing — path refused" >&2; false; fi` exits 0 (containment; `$GUARD_PY` was bound by `$VC_ROOT/phases/shared/01-bootstrap.md`; branch on the EXIT CODE, and an unresolved/empty `$GUARD_PY` refuses — fail closed). A file failing either check is UNBOUND: git is never run on it, it is absent from `$PRE_BLOBS`/`$POST_BLOBS`, its `$PRE_CLEAN`/`$POST_CLEAN` is false, and so it can never appear in `blobs` below.
 
 **Pre-batch fingerprints (BEFORE the Task call).** Bind `$PRE_BLOBS` = an object mapping each DISTINCT `file` named by a sent finding that passed the validation above to the output of `git rev-parse "HEAD:<file>"` run NOW (a non-zero exit — file absent at HEAD — ⇒ the file is omitted), and `$PRE_CLEAN` = for each of those files whether BOTH `git diff --quiet HEAD -- <file>` AND `git diff --cached --quiet -- <file>` exit 0 (working tree and index byte-identical to HEAD). This is the content the fix agent will be looking at when the batch starts — but only if the file is clean: `agents/fix.md` Reads the WORKING TREE, not HEAD, and Phase 0.5 reviews staged + unstaged changes, so an uncommitted edit can make the agent say `obsolete` about a file whose HEAD blob still carries the defect; recording that HEAD blob as `verified_blob` would let Finalize close the finding after the uncommitted edit is reverted, with HEAD never having changed (codex rewrite-3 high). The fix agent also processes the findings SEQUENTIALLY in one Task — it can record `obsolete` for finding A and then edit the SAME file for finding B — so a fingerprint sampled only after the batch returns would describe code A's verdict never examined (codex rewrite-2 high: B's final blob would be recorded as A's `verified_blob`, and if B reintroduced A's condition Finalize's equality check would close A against unverified code).
 
@@ -308,7 +308,7 @@ Parse the returned `results[]`. Each has `status ∈ {applied, applied-uncommitt
    The helper records a confirmed fix ONLY when: the commit is in `commits` and its `files` include the finding's file; the result's `files_touched` names that file; the result's `check` is an object whose `outcome` is `passed` or `not-run` (the fix agent's after-check passed, or no automated check existed and its own re-check of the cited condition stood — failed, timeout and unavailable never count); and the file's blob in that commit equals `clean_head_blobs[file]` (the repaired code is exactly what HEAD holds). Anything less is skipped with `fix verdict skipped: no verification evidence` on stderr (exit 0) and the item stays open for a decision.
 3. Serialize `{"at_pass": <state.passes[-1].pass_number>, "head_sha": <git rev-parse HEAD, run now — the post-batch revision>, "sent": $FIX_SENT, "results": <the parsed results array verbatim>, "blobs": <the subset above>, "commits": <step 2b, {} when none>, "clean_head_blobs": <step 2b, {} when none>}` to a temp file with the Write tool (`$verdictfile`). `at_pass` is the LAST PERSISTED pass's number read from `$STATE_FILE` — the same last-pass number Finalize stamps on the owner's choices — never `$PASS_NUMBER`: when Finalize routes into this file, `$PASS_NUMBER` is `passes[-1].pass_number + 1` with no pass written for it, so a verdict stamped with it could never close anything; the helper refuses a payload whose `at_pass` is not the last pass's number. The results carry agent-authored `summary` text, so this payload never goes on a command line — the same rule as `fixstage.py`'s `--finding-json`. Then run under bash:
    ```bash
-   if python3 "$VC_ROOT/scripts/carry_state.py" record-fix-verdicts --verdicts-file "$verdictfile" < "$STATE_FILE" > "$STATE_FILE.tmp" && mv "$STATE_FILE.tmp" "$STATE_FILE"; then
+   if python3 -E -s "$VC_ROOT/scripts/carry_state.py" record-fix-verdicts --verdicts-file "$verdictfile" < "$STATE_FILE" > "$STATE_FILE.tmp" && mv "$STATE_FILE.tmp" "$STATE_FILE"; then
      :
    else
      echo "carry_state.py refused the fix verdicts — state left unchanged; the obsolete findings stay open until the next pass or an owner decision" >&2
@@ -329,7 +329,7 @@ How it is consumed: Finalize's `carry_state.py finalize-counts --head-blobs` tre
 - **Check git first** — once per pass, before the first inline Edit (skip it when Step B already ran it this pass). Run under bash:
   ```bash
   GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-  python3 "$VC_ROOT/scripts/fixstage.py" preflight --root "$GREPO"; rc=$?
+  python3 -E -s "$VC_ROOT/scripts/fixstage.py" preflight --root "$GREPO"; rc=$?
   case "$rc" in
     0) echo "fix preflight passed — git can run your commit hooks" ;;
     1) echo "git too old — show the line above as message text, then the Abandon Paused. line, and end Phase 5 for this pass; no fix was attempted" >&2 ;;
@@ -341,7 +341,7 @@ How it is consumed: Finalize's `carry_state.py finalize-counts --head-blobs` tre
 - **Open a fresh attempt.** Run under bash:
   ```bash
   GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-  python3 "$VC_ROOT/scripts/fixstage.py" begin --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json"; rc=$?
+  python3 -E -s "$VC_ROOT/scripts/fixstage.py" begin --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json"; rc=$?
   case "$rc" in
     0) echo "attempt opened — copy the attempt= value printed above" ;;
     *) echo "fixstage begin refused (exit $rc) — recording errored; nothing was edited" >&2 ;;
@@ -351,7 +351,7 @@ How it is consumed: Finalize's `carry_state.py finalize-counts --head-blobs` tre
 - **Snapshot and baseline BEFORE the inline Edit.** Give this Bash call `timeout: 300000`:
   ```bash
   GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-  if python3 "$VC_ROOT/scripts/fixstage.py" snapshot --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A> && python3 "$VC_ROOT/scripts/fixcheck.py" baseline --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; then
+  if python3 -E -s "$VC_ROOT/scripts/fixstage.py" snapshot --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A> && python3 -E -s "$VC_ROOT/scripts/fixcheck.py" baseline --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; then
     : # pre-edit bytes recorded and the check chosen — the inline Edit may now proceed
   else
     echo "snapshot/baseline refused — recording errored; nothing was edited" >&2
@@ -361,7 +361,7 @@ How it is consumed: Finalize's `carry_state.py finalize-counts --head-blobs` tre
 - **Edit, then seal at once** — right after the last inline Edit and before any check runs:
   ```bash
   GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-  if python3 "$VC_ROOT/scripts/fixstage.py" seal --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; then
+  if python3 -E -s "$VC_ROOT/scripts/fixstage.py" seal --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; then
     : # the fix's own bytes are recorded — the re-check and the after-check may now run
   else
     echo "seal refused — recording errored: could not record the fix's edit; left applied and uncommitted" >&2
@@ -371,14 +371,14 @@ How it is consumed: Finalize's `carry_state.py finalize-counts --head-blobs` tre
 - **Re-check, then run the after-check.** Re-read the changed region and decide whether the cited condition still holds. Then, with `timeout: 300000`:
   ```bash
   GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-  python3 "$VC_ROOT/scripts/fixcheck.py" after --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
+  python3 -E -s "$VC_ROOT/scripts/fixcheck.py" after --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
   echo "after-check exit $rc"
   ```
   Keep the JSON line it prints (`kind`, `command`, `outcome`, `label`) as the result's `check`.
 - **Undo when the fix is not proven.** Undo when the cited condition still holds OR `fixcheck.py after` exited non-zero: exit 1 covers the outcomes `failed`, `timeout` AND `unavailable` (the check chosen before the edit could not run after it — never a pass), and exit 2 means no baseline exists for this attempt (the check could not run). Only the fix's own edit is reversed:
   ```bash
   GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-  python3 "$VC_ROOT/scripts/fixstage.py" undo --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
+  python3 -E -s "$VC_ROOT/scripts/fixstage.py" undo --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
   case "$rc" in
     0) echo "undone — record unverified with the reason and the check; nothing was committed" ;;
     3) echo "could not undo cleanly: the not-undone paths above changed while the check ran and were left as is — record errored; nothing was committed" >&2 ;;
@@ -389,7 +389,7 @@ How it is consumed: Finalize's `carry_state.py finalize-counts --head-blobs` tre
 - **Otherwise commit through fixstage** — the cited condition is gone AND the after-check exited 0:
   ```bash
   GREPO=$(git rev-parse --show-toplevel 2>/dev/null)
-  python3 "$VC_ROOT/scripts/fixstage.py" commit --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
+  python3 -E -s "$VC_ROOT/scripts/fixstage.py" commit --root "$GREPO" --finding-json "$GREPO/.turingmind/fixstage/finding.json" --attempt <A>; rc=$?
   case "$rc" in
     0) echo "committed — record applied; commit_sha is the commit_sha= value above" ;;
     3) echo "not separable — record applied-uncommitted: applied, not committed — mixed with your unfinished edits; build/test re-run won't see it" >&2 ;;

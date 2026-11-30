@@ -51,11 +51,11 @@ def review_md_archives_use_helper_holds(text):
             and DATED_ARCHIVE not in text)
 
 
-ARCHIVE_CALL = 'python3 "$VC_ROOT/scripts/review_archive.py"'
+ARCHIVE_CALL = 'python3 -E -s "$VC_ROOT/scripts/review_archive.py"'
 # The calling line must branch on the helper's exit code: `if ! python3 …;
 # then` or `if VAR=$(python3 …); then`.
 CHECKED_LINE = re.compile(
-    r'^\s*if (?:! |[A-Z_]+=\$\()python3 "\$VC_ROOT/scripts/review_archive\.py"'
+    r'^\s*if (?:! |[A-Z_]+=\$\()python3 -E -s "\$VC_ROOT/scripts/review_archive\.py"'
     r'[^\n]*; then$')
 STOP_NO_WRITE = "do NOT write REVIEW.md"
 STOP_KEEPS_BOTH = "the earlier report and the live state are both kept"
@@ -135,7 +135,7 @@ class TestMutants(unittest.TestCase):
 
     def test_restored_bare_state_mv_trips(self):
         mutant = self._mutant(
-            'python3 "$VC_ROOT/scripts/' + STATE_CALL, OLD_STATE_LINE)
+            'python3 -E -s "$VC_ROOT/scripts/' + STATE_CALL, OLD_STATE_LINE)
         self.assertFalse(state_archive_uses_helper_holds(mutant))
 
     def test_deleted_state_call_trips(self):
@@ -144,7 +144,7 @@ class TestMutants(unittest.TestCase):
 
     def test_restored_bare_unstamped_mv_trips(self):
         mutant = self._mutant(
-            'python3 "$VC_ROOT/scripts/' + UNSTAMPED_CALL + " --dir .turingmind",
+            'python3 -E -s "$VC_ROOT/scripts/' + UNSTAMPED_CALL + " --dir .turingmind",
             OLD_UNSTAMPED_LINE)
         self.assertFalse(review_md_archives_use_helper_holds(mutant))
 
@@ -154,8 +154,8 @@ class TestMutants(unittest.TestCase):
 
     def test_bare_review_mv_added_trips(self):
         mutant = self._mutant(
-            'python3 "$VC_ROOT/scripts/' + REVIEW_MD_CALL,
-            'python3 "$VC_ROOT/scripts/' + REVIEW_MD_CALL + "\n    "
+            'python3 -E -s "$VC_ROOT/scripts/' + REVIEW_MD_CALL,
+            'python3 -E -s "$VC_ROOT/scripts/' + REVIEW_MD_CALL + "\n    "
             + BARE_REVIEW_MV + ' ".turingmind/REVIEW-x.md"')
         self.assertFalse(review_md_archives_use_helper_holds(mutant))
 

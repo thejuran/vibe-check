@@ -363,7 +363,7 @@ class TestTriageClauseMutation(unittest.TestCase):
 CASES = coverage_gate.CASES
 GATED_CASES = coverage_gate.CASES[1:]
 
-INVOCATION = 'python3 "$VC_ROOT/scripts/coverage_gate.py"'
+INVOCATION = 'python3 -E -s "$VC_ROOT/scripts/coverage_gate.py"'
 EMPTY_CASE_ANCHOR = "**EMPTY CASE (D-02).**"
 GATE_01D_ANCHOR = "**DIFF-MODE COVERAGE GATE ("
 CHUNK_SCOPING_ANCHOR = "**`--all` CHUNK SCOPING"

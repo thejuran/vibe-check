@@ -19,7 +19,7 @@
   if ALL_STATE_FILE=$(set -o pipefail
        python3 -I -c 'import json,sys; print(json.dumps({"mode":"all","repo":sys.argv[1],"branch":sys.argv[2],"narrow":sys.argv[3]}))' \
          "$REPO" "$BRANCH" "$SCOPE_TOKEN" \
-       | python3 "$VC_ROOT/scripts/statepath.py" \
+       | python3 -E -s "$VC_ROOT/scripts/statepath.py" \
        | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["current_path"]) if r["current_path"] else sys.exit("statepath.py refused: " + r["reason"])'); then
     STATE_FILE="$ALL_STATE_FILE"      # the single canonical handle Finalize consumes (alias of the --all key)
     case "$STATE_FILE" in *[\$\`\"\\$'\n\r']*) echo "Review halted — the state-file name (repo folder, branch or phase) holds \$, \`, \", \\ or a line break; nothing was scored." >&2; exit 1;; esac
@@ -35,7 +35,7 @@
 
   Then check who owns the saved progress at this key, in its own Bash call, on review and `--finalize` runs alike:
   ```bash
-  python3 "$VC_ROOT/scripts/scope_bind.py" target-check --state "$STATE_FILE" --kind all --value "<narrow>" --repo "$(basename "$(git rev-parse --show-toplevel)")" --finalize "<finalize-mode>" --command "<review|deep-review>" || exit 1
+  python3 -E -s "$VC_ROOT/scripts/scope_bind.py" target-check --state "$STATE_FILE" --kind all --value "<narrow>" --repo "$(basename "$(git rev-parse --show-toplevel)")" --finalize "<finalize-mode>" --command "<review|deep-review>" || exit 1
   ```
   `"<narrow>"` is the same `NARROW=` literal as above (empty for the whole tree); `"$STATE_FILE"` is the literal printed after `STATE_FILE=` by the fence above; `<finalize-mode>` and `<review|deep-review>` are as in `05-state.md`'s "Saved-progress owner check", which also says what to do with each answer (`TARGET=new`, `TARGET=match`, `TARGET=set-aside` with its notice, or a stop).
   (Hashing repo+branch+scope means a whole-tree `--all` in repo A and in repo B yield DIFFERENT keys even in a shared `.turingmind/`, and `statepath.py` produces one deterministic key, read and written the same way within a run.) **Reserved-path guard (state in prose, enforced structurally):** default-mode state resolution (the GSD-mode and "other modes" branches in `05-state.md`) MUST NOT read or write anything under `.turingmind/state/format-53/by-mode/` — that subtree is reserved for mode-scoped state — and conversely the `--all` branch MUST NOT read or write a flat `.turingmind/state/format-53/<repo>-<branch>.json` file. Because the default branches build a FLAT filename and the `--all` branch builds a `by-mode/all/` path, a plain `/review` can NEVER resolve INTO the `by-mode/all/` subtree (and `--all` can never resolve out of it). The disjointness is a structural property of the path grammar, restated here as the guard. `format-53/` is a second reserved subtree, reachable only through `current_path`, that no shipped-version mode resolves into.

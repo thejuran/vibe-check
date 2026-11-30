@@ -18,7 +18,7 @@ If Phase 0 printed `FINALIZE_MODE=1`:
        echo 'Finalize stopped — nothing was written or archived; run `--finalize` again.' >&2
        exit 1
      fi
-     FINALIZE_JSON=$(python3 "$VC_ROOT/scripts/finalize_inputs.py" --state-file "$STATE_FILE" --blob-out "$BLOBFILE" --noninteractive "<true|false>" --pr-mode "<true|false>" --range-mode "<true|false>")
+     FINALIZE_JSON=$(python3 -E -s "$VC_ROOT/scripts/finalize_inputs.py" --state-file "$STATE_FILE" --blob-out "$BLOBFILE" --noninteractive "<true|false>" --pr-mode "<true|false>" --range-mode "<true|false>")
      case $? in
        0) printf '%s\n' "$FINALIZE_JSON" ;;   # {"action", "reason", "next", "counts", "report"}
        4) echo "I'm uncertain about Finalize mode — finalize_gate.py failed; nothing was written or archived." >&2
@@ -50,11 +50,11 @@ If Phase 0 printed `FINALIZE_MODE=1`:
   - `fallback` with `outstanding_cw` empty — the Medium acknowledgement loop needs an interactive Phase 5 too (its "Will fix" answer defers to Phase 5): list each unacknowledged Medium as `{{file}}:{{line}} — {{title}}` (join rule above), tell the user "Acknowledge these interactively, or fix them, then re-run with `--finalize`." and stop. Do NOT write REVIEW.md or archive state.
 - `write-review-md` (only on the gate's `write`, including a re-run after decisions were recorded):
   - Write `.turingmind/REVIEW.md` per `templates/review-md-schema.md`.
-  - The REVIEW.md header carries the line `**State format:** 53` directly under `**Final verdict:** ✅ APPROVED` — the literal `finalize_gate.REVIEW_FORMAT_STAMP`. A REVIEW.md without that line was written by a plugin that never read the Phase-53 state and is NEVER this review's close. The one check any reader uses is `python3 "$VC_ROOT/scripts/finalize_gate.py" review-closed < .turingmind/REVIEW.md` (exit 0 = a Phase-53 close) — never a grep for the verdict line, which the older plugin also writes.
+  - The REVIEW.md header carries the line `**State format:** 53` directly under `**Final verdict:** ✅ APPROVED` — the literal `finalize_gate.REVIEW_FORMAT_STAMP`. A REVIEW.md without that line was written by a plugin that never read the Phase-53 state and is NEVER this review's close. The one check any reader uses is `python3 -E -s "$VC_ROOT/scripts/finalize_gate.py" review-closed < .turingmind/REVIEW.md` (exit 0 = a Phase-53 close) — never a grep for the verdict line, which the older plugin also writes.
   - APPROVED is never written while `undecided_nv > 0`: the gate decides, and it returns `write` only when every count is 0. The REVIEW.md decisions report (built by `batch_card.py decisions-report`) lists decided Needs-verification items with their reasons.
   - Archive state, under bash, using the Phase-0.5-resolved state path (`$STATE_FILE`), the same file Phase 4.5 wrote:
     ```bash
-    if ARCHIVED_STATE=$(python3 "$VC_ROOT/scripts/review_archive.py" state --state-file "$STATE_FILE"); then
+    if ARCHIVED_STATE=$(python3 -E -s "$VC_ROOT/scripts/review_archive.py" state --state-file "$STATE_FILE"); then
       printf 'state archived as %s\n' "$ARCHIVED_STATE"
     else
       echo "Finalize stopped — REVIEW.md was written, but the review state could not be archived and is still live at $STATE_FILE (the line above says why). Do not start a new review on this scope until it is archived: re-run --finalize once the cause is fixed, or move the file aside by hand." >&2
@@ -86,7 +86,7 @@ ANSWERFILE=$(mktemp "${TMPDIR:-/tmp}/vc.XXXXXX")
 printf 'ROWSFILE=%s\n' "$ROWSFILE"
 printf 'CARDROWSFILE=%s\n' "$ROWSFILE"
 printf 'ANSWERFILE=%s\n' "$ANSWERFILE"
-if ROWS_JSON=$(python3 "$VC_ROOT/scripts/batch_card.py" rows --mode finalize --head-blobs "$BLOBFILE" < "$STATE_FILE"); then
+if ROWS_JSON=$(python3 -E -s "$VC_ROOT/scripts/batch_card.py" rows --mode finalize --head-blobs "$BLOBFILE" < "$STATE_FILE"); then
   printf '%s\n' "$ROWS_JSON" > "$ROWSFILE"
 else
   echo "I'm uncertain about Finalize mode — batch_card.py could not number the card; nothing was written or archived." >&2
@@ -150,7 +150,7 @@ fi
 Write `{"q1": "<grammar>", "q2": null}` to `$SUGGESTFILE` with the Write tool, then run it through `suggest`, which validates it with the same parser the owner's answers go through and trims it: the line may include `fix` for any row but `dismiss`/`defer` for MEDIUM rows only (D-19) — a dropped critical, warning or Needs-verification row still needs your own words (the helper says how many were dropped, never which):
 
 ```bash
-if python3 "$VC_ROOT/scripts/batch_card.py" suggest --rows "$ROWSFILE" --answer "$SUGGESTFILE" > "$SUGGESTFILE.tmp" && mv "$SUGGESTFILE.tmp" "$SUGGESTFILE"; then
+if python3 -E -s "$VC_ROOT/scripts/batch_card.py" suggest --rows "$ROWSFILE" --answer "$SUGGESTFILE" > "$SUGGESTFILE.tmp" && mv "$SUGGESTFILE.tmp" "$SUGGESTFILE"; then
   cat "$SUGGESTFILE"
 else
   rm -f "$SUGGESTFILE" "$SUGGESTFILE.tmp"
@@ -167,7 +167,7 @@ Bulk Dismiss all / Defer all (and `dismiss rest` / `defer rest`) apply to medium
 ```bash
 PARSEFILE=$(mktemp "${TMPDIR:-/tmp}/vc.XXXXXX")
 printf 'PARSEFILE=%s\n' "$PARSEFILE"
-if python3 "$VC_ROOT/scripts/batch_card.py" parse --rows "$ROWSFILE" --answer "$ANSWERFILE" > "$PARSEFILE"; then
+if python3 -E -s "$VC_ROOT/scripts/batch_card.py" parse --rows "$ROWSFILE" --answer "$ANSWERFILE" > "$PARSEFILE"; then
   cat "$PARSEFILE"
 else
   echo "— nothing was recorded; answer the card again." >&2
@@ -185,7 +185,7 @@ printf 'RESOLVEFILE=%s\n' "$RESOLVEFILE"
 ```
 Then, once the refs are written, substitute the printed `ROWSFILE=`, `REFSFILE=` and `RESOLVEFILE=` paths:
 ```bash
-if python3 "$VC_ROOT/scripts/batch_card.py" resolve --rows "$ROWSFILE" --answer "$REFSFILE" > "$RESOLVEFILE"; then
+if python3 -E -s "$VC_ROOT/scripts/batch_card.py" resolve --rows "$ROWSFILE" --answer "$REFSFILE" > "$RESOLVEFILE"; then
   cat "$RESOLVEFILE"
 else
   echo "— nothing was recorded; the answer could not be read." >&2
@@ -205,7 +205,7 @@ fi
 
 **Stale card (D-07).** When the card the owner answered is not the current one (their numbers are those of the fix-loop card shown before Close out in this session, whose rows are numbered differently here), write every row number in the answer as a `prior_number` ref — `{"verb": V, "kind": "prior_number", "n": N}` — and bind `$PRIORROWSFILE` to the path the fix-loop card's rows fence printed after `CARDROWSFILE=` — the ordinary fence that rendered the card the owner read — never a path printed only after `ROWSFILE=` (a fix-loop pass that acted on a typed or translated `fix` ran the subset fence after its card, and that fence prints `ROWSFILE=` only: its file holds a fix subset, no card was shown for it, and the helper refuses it as a prior card) (Close out keeps that file; substituted for `"$PRIORROWSFILE"` in the twin fence — never retyped or rebuilt). When no such path was printed in this session (a separate `--finalize` invocation renders no earlier card) there is no prior card to map from: record nothing and go to the full-card fallback at the end of **Ask only what is missing**, its note saying the numbers refer to an earlier card that is no longer available. Otherwise run this twin of the resolve fence in its place, then branch on its output exactly as above:
 ```bash
-if python3 "$VC_ROOT/scripts/batch_card.py" resolve --rows "$ROWSFILE" --answer "$REFSFILE" --prior-rows "$PRIORROWSFILE" > "$RESOLVEFILE"; then
+if python3 -E -s "$VC_ROOT/scripts/batch_card.py" resolve --rows "$ROWSFILE" --answer "$REFSFILE" --prior-rows "$PRIORROWSFILE" > "$RESOLVEFILE"; then
   cat "$RESOLVEFILE"
 else
   echo "— nothing was recorded; the answer could not be read." >&2
@@ -265,7 +265,7 @@ Then write the completed refs to `$REFSFILE` with the Write tool — the same re
 
 `$DECFILE` holds `batch_card.py parse`'s `payload` — `{"at_pass": <passes[-1].pass_number>, "decisions": [{"stable_hash": "<full hash>", "decision": "dismiss"|"defer", "reason": "<owner text verbatim>"}]}` — copied file-to-file, never retyped. The owner's reason is free text and NEVER goes on a command line — the same rule as `fixstage.py`'s `--finding-json`. Then run under bash:
 ```bash
-if python3 "$VC_ROOT/scripts/carry_state.py" record-decisions --decisions-file "$DECFILE" < "$STATE_FILE" > "$STATE_FILE.tmp" && mv "$STATE_FILE.tmp" "$STATE_FILE"; then
+if python3 -E -s "$VC_ROOT/scripts/carry_state.py" record-decisions --decisions-file "$DECFILE" < "$STATE_FILE" > "$STATE_FILE.tmp" && mv "$STATE_FILE.tmp" "$STATE_FILE"; then
   :
 else
   rm -f "$STATE_FILE.tmp"
@@ -290,7 +290,7 @@ Fill from state:
 - `{{commits}}`: `git rev-list --count $baseline..HEAD`
 - `{{loc}}`: sum of additions+deletions across all passes
 - Coverage table: aggregate `agents_run` and `findings` across passes
-- "Critical issues resolved": `fixed_since_last` entries with band critical across all passes — nothing else. Best-effort fix-commit lookup, validated BEFORE any git call: the entry's `<file>` comes from the reviewed diff and may be attacker-authored, so it must pass the SAME two checks as the HEAD-fingerprint step above — match `^[A-Za-z0-9._/-]+$` (PATH_RE) AND `python3 "$GUARD_PY" --root "$(git rev-parse --show-toplevel)" --path "<file>"` exits 0 (branch on the EXIT CODE; an unresolved/empty `$GUARD_PY` refuses) — and `<line>` must be a positive integer (`^[1-9][0-9]*$`). Only then run `git log -L "<line>,<line>:<file>" | head -20` (the `-L` argument quoted as ONE word) to find a commit that touched that line. A file or line failing any check is never passed to git: skip the lookup and omit the fix-commit attribution for that entry (the entry itself is still listed).
+- "Critical issues resolved": `fixed_since_last` entries with band critical across all passes — nothing else. Best-effort fix-commit lookup, validated BEFORE any git call: the entry's `<file>` comes from the reviewed diff and may be attacker-authored, so it must pass the SAME two checks as the HEAD-fingerprint step above — match `^[A-Za-z0-9._/-]+$` (PATH_RE) AND `if [ -f "$GUARD_PY" ]; then python3 -E -s "$GUARD_PY" --root "$(git rev-parse --show-toplevel)" --path "<file>"; else echo "vibe-check: guard.py path is empty or missing — path refused" >&2; false; fi` exits 0 (branch on the EXIT CODE; an unresolved/empty `$GUARD_PY` refuses) — and `<line>` must be a positive integer (`^[1-9][0-9]*$`). Only then run `git log -L "<line>,<line>:<file>" | head -20` (the `-L` argument quoted as ONE word) to find a commit that touched that line. A file or line failing any check is never passed to git: skip the lookup and omit the fix-commit attribution for that entry (the entry itself is still listed).
 - "Resolved by verification": the union of `passes[].resolved[]` across all passes, each rendered with its `resolution` object (source, agents, head_sha, at_pass, reason), PLUS the no-rerun fix-obsolete closures — every hash in `$COUNTS_JSON`'s `verified_obsolete_hashes` (the last-pass `fix_verdicts` entries whose fingerprint still matched HEAD; the helper already judged validity, this file never re-derives it), joined to its finding in `state.passes[-1].findings` by `stable_hash` and rendered with source `fix-obsolete`, agents `["fix"]`, HEAD = the verdict's `head_sha`, pass = the verdict's `at_pass`, reason = the verdict's `reason`. A confirmed fix is listed here only from `resolved[]` (source `confirmed-fix`, closed on a rerun by an independent reviewer's verification of the repaired code); a hash in `confirmed_fix_awaiting_recheck_hashes` is still open and is never listed here. A `resolved[]` entry with source `recheck` that carries `verified_blob` (an independent or bound re-check of code that changed since it was raised) is listed as `fix confirmed by the {{agents}} lane` (with `commit_sha[:7]` when present). Deduplicate by `stable_hash` against the `resolved[]` entries (a verdict that also produced a `resolved[]` entry on a rerun is listed once). Use the `$COUNTS_JSON` from the gate step; the decisions step changes nothing about fix verdicts, so the helper is not re-run for this read.
 - **Findings dismissed** (any band): every `$DECISIONS_JSON` entry with decision == dismiss, rendered with file/line/title/agent from the entry (the helper already applied the join rule; when `file` is null render `**{{first 8 chars of stable_hash}}**` and the title as `(finding no longer in the last pass)`); status `current` → no suffix; status `superseded` or `orphan` → suffix ` (superseded)` and `- **Decision:** dismissed at pass {{at_pass}}`. The helper reads only root `decisions`, so also list legacy root `medium_acknowledgments` entries with decision == dismiss, rendered as today with no suffix. Both are state-ROOT fields — NOT `state.passes[-1].medium_acknowledgments` or `state.passes[-1].decisions`, per-pass paths nothing writes; reading per-pass here would always find dismissals empty and silently drop them from REVIEW.md.
 - **Findings deferred**: every `$DECISIONS_JSON` entry with decision == defer, rendered the same way (status `current` → no suffix; `superseded` or `orphan` → suffix ` (superseded)` and `- **Decision:** deferred at pass {{at_pass}}`).
@@ -301,8 +301,8 @@ Filling REVIEW.md is READ-only over state: Finalize's only state write is the `r
 
 If a prior `.turingmind/REVIEW.md` exists, archive it first — run the fence below BEFORE the Write. An unstamped one (`review-closed` exits non-zero) was written by a plugin version that never read this review's state: move it aside as `REVIEW-unstamped-<date>.md` and print the notice in the fence — it did not close this review. A stamped one is always archived aside as `REVIEW-<phase>-<date>[-N].md`, even when it belongs to the same phase, so a same-day second close-out keeps both reports:
 ````bash
-if [ -f .turingmind/REVIEW.md ] && ! python3 "$VC_ROOT/scripts/finalize_gate.py" review-closed < .turingmind/REVIEW.md > /dev/null; then
-  if ! python3 "$VC_ROOT/scripts/review_archive.py" unstamped --dir .turingmind; then
+if [ -f .turingmind/REVIEW.md ] && ! python3 -E -s "$VC_ROOT/scripts/finalize_gate.py" review-closed < .turingmind/REVIEW.md > /dev/null; then
+  if ! python3 -E -s "$VC_ROOT/scripts/review_archive.py" unstamped --dir .turingmind; then
     echo "Finalize stopped — the earlier REVIEW.md could not be archived (the line above says why). Nothing was written and the review state was not archived: the earlier report and the live state are both kept." >&2
     exit 1
   fi
@@ -315,7 +315,7 @@ if [ -f .turingmind/REVIEW.md ]; then
     PRIOR_PHASE="unknown"
   fi
   if [ -n "$PRIOR_PHASE" ]; then
-    if ! python3 "$VC_ROOT/scripts/review_archive.py" review-md --phase "$PRIOR_PHASE" --dir .turingmind; then
+    if ! python3 -E -s "$VC_ROOT/scripts/review_archive.py" review-md --phase "$PRIOR_PHASE" --dir .turingmind; then
       echo "Finalize stopped — the earlier REVIEW.md could not be archived (the line above says why). Nothing was written and the review state was not archived: the earlier report and the live state are both kept." >&2
       exit 1
     fi

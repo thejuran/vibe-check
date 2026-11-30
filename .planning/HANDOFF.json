@@ -1,9 +1,9 @@
 {
   "version": "1.0",
-  "timestamp": "2026-10-30T20:59:23.371Z",
+  "timestamp": "2026-11-30T15:50:00.551Z",
   "source": "auto-postool",
   "partial": true,
-  "phase": "61",
+  "phase": "69",
   "phase_name": null,
   "phase_dir": null,
   "plan": null,
@@ -16,6 +16,6 @@
   "human_actions_pending": [],
   "decisions": [],
   "uncommitted_files": [],
-  "next_action": "Ready to plan",
-  "context_notes": "Status: Ready to plan\n\nStopped at: Phase 60 complete (16/16) — ready to discuss Phase 61"
+  "next_action": "Phase 68 merged (PR #15)",
+  "context_notes": "Status: Phase 68 merged (PR #15)\n\nStopped at: Phase 68 merged (PR #15) — ready to discuss Phase 69"
 }

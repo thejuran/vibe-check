@@ -22,7 +22,7 @@ Compute a two-key risk key per `$REVIEW_SET` file, then emit the risk order. Ste
    iv. **Tier, sort and pack — `scripts/chunks.py` (CHUNK-01/02).** With the size columns from step iii, build ONE JSON envelope — `{"files": [{"path": …, "lines": <wc -l>, "bytes": <wc -c>, "churn": <count>}, …], "mode": "review"}` (`"mode": "deep"` under `/deep-review` — it changes only the agents/chunk `counts`, never the packing), one entry per `$REVIEW_SET` file — with a JSON encoder, never by concatenating path strings (a tracked path may contain a quote). Bind it to `$CHUNK_INPUT_JSON` (Phase 0.3 re-uses it) and pipe it to the script. It owns the path-tier table (tier PRIMARY — lower tier = higher audit risk, first matching arm wins), the within-tier churn booster, the explicit `path` tie-break, the greedy "risk seeds, directory fills" packer, and both per-chunk budgets. **The budgets are `chunks.py --budgets` — do not re-type them here or anywhere.**
 
    ```bash
-   if CHUNK_PLAN_JSON=$(printf '%s' "$CHUNK_INPUT_JSON" | python3 "$VC_ROOT/scripts/chunks.py"); then
+   if CHUNK_PLAN_JSON=$(printf '%s' "$CHUNK_INPUT_JSON" | python3 -E -s "$VC_ROOT/scripts/chunks.py"); then
      printf '%s\n' "$CHUNK_PLAN_JSON"
    else
      echo "chunk planning failed — review HALTED." >&2
