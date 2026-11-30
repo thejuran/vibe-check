@@ -299,6 +299,27 @@ def phases_texts():
     return texts
 
 
+# bash >= 4 (Linux CI) warns on stderr when a here-document runs to end of
+# file; bash 3.2 (macOS /bin/bash) is silent. Either way the fence succeeds
+# and prints nothing on stdout, which is the silent failure the column lock
+# exists for. Accept exactly that one warning for the named terminator.
+_HEREDOC_EOF_WARNING = re.compile(
+    r"\A/bin/bash: line \d+: warning: here-document at line \d+ delimited "
+    r"by end-of-file \(wanted `(?P<tag>[A-Za-z0-9_]+)'\)\n\Z")
+
+
+def assert_silent_heredoc_run(test, result, terminator):
+    """`result` is (rc, out, err) from a fence whose terminator was indented:
+    exit 0, nothing on stdout, and stderr empty or only bash's EOF warning
+    naming `terminator`."""
+    rc, out, err = result
+    test.assertEqual((rc, out), (0, ""))
+    if err:
+        m = _HEREDOC_EOF_WARNING.match(err)
+        test.assertIsNotNone(m, err)
+        test.assertEqual(m.group("tag"), terminator)
+
+
 def heredoc_column_problems(texts):
     """Every `<<'VC_TYPED_...'` here-document under phases/ must be closed
     where the shell sees it: the line after the opener and the terminator
@@ -723,10 +744,10 @@ class LookupFenceMutants(unittest.TestCase):
                   if LOOKUP_NEEDLE in b]
         self.assertEqual(len(bodies), 1)
         repo = planning_layout(self, LAYOUTS["flat"])
-        rc, out, err = tpng.run_bash(
+        result = tpng.run_bash(
             tccv.substitute(bodies[0], [(OLD_ARG, "01")]), repo)
         # The silent failure the lock exists for: success, and nothing.
-        self.assertEqual((rc, out, err), (0, "", ""))
+        assert_silent_heredoc_run(self, result, HEREDOC_TERMINATOR)
 
     def test_mutant_silent_fence_stop_sentence_removed_trips(self):
         texts = phases_texts()
@@ -1939,9 +1960,9 @@ class RangeFenceMutants(unittest.TestCase):
         self.assertEqual(len(bodies), 1)
         work, _base = typed_workdir(self)
         # The silent failure the column rule exists for: success, nothing.
-        self.assertEqual(
-            tpng.run_bash(new_range("main..feat", bodies[0]), work),
-            (0, "", ""))
+        assert_silent_heredoc_run(
+            self, tpng.run_bash(new_range("main..feat", bodies[0]), work),
+            RANGE_TERMINATOR)
 
     def test_mutant_range_silent_fence_stop_sentence_removed_trips(self):
         sites = [s for s in SILENT_FENCE_SITES if s != PR_SILENT_SITE]
@@ -2043,10 +2064,10 @@ class PrFenceMutants(unittest.TestCase):
         bodies = [b for _, b in tccv.bash_fences(mutant) if PR_NEEDLE in b]
         self.assertEqual(len(bodies), 1)
         work, _base = typed_workdir(self)
-        self.assertEqual(
-            tpng.run_bash(new_pr("13", bodies[0]), work,
-                          {"PATH": stub_gh(self)}),
-            (0, "", ""))
+        assert_silent_heredoc_run(
+            self, tpng.run_bash(new_pr("13", bodies[0]), work,
+                                {"PATH": stub_gh(self)}),
+            PR_TERMINATOR)
 
     def test_mutant_pr_silent_fence_stop_sentence_removed_trips(self):
         sites = [s for s in SILENT_FENCE_SITES if s != RANGE_SILENT_SITE]
