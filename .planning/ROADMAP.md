@@ -169,7 +169,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 68-06-PLAN.md — Range and PR reference checked once before any command, reused as printed literals at every site
+- [x] 68-06-PLAN.md — Range and PR reference checked once before any command, reused as printed literals at every site
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
