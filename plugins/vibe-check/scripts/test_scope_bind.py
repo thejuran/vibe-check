@@ -302,8 +302,10 @@ class PhaseRefusals(unittest.TestCase):
 
 class PhaseUnprintable(unittest.TestCase):
     """T-68-03: a refusal list never echoes a name holding shell text or a
-    control character; the one unique match is printed raw (the fence's
-    printed-name guard refuses it)."""
+    control character. WR-04 (68-REVIEW): the one unique match is never
+    returned when its path holds such text; it is refused with a fixed
+    message (a trailing line break would otherwise be lost when the fence
+    captures the output, past the fence's own check)."""
 
     def test_phase_unprintable_masked_in_prefix_list(self):
         for label, char in UNPRINTABLE_CHARS:
@@ -347,10 +349,48 @@ class PhaseUnprintable(unittest.TestCase):
         self.assertEqual(run_phase(root, "03"), (
             1, "", not_found("Available: 02-ok, and 1 more\n")))
 
-    def test_phase_unprintable_unique_match_printed_raw(self):
+    def test_phase_unprintable_unique_match_refused(self):
+        # Was test_phase_unprintable_unique_match_printed_raw: before WR-04
+        # the unique match was printed raw, (0, ".planning/phases/01-a$b\n").
         root = layout(self, ("phases/01-a$b",))
         self.assertEqual(run_phase(root, "01"),
-                         (0, ".planning/phases/01-a$b\n", ""))
+                         (1, "", scope_bind.HALT_UNPRINTABLE_PATH))
+
+    def test_phase_unprintable_unique_prefix_match_refused(self):
+        rows = ([(label, "01-a%sb" % char) for label, char in UNPRINTABLE_CHARS]
+                + [("trailing newline", "01-x\n"),
+                   ("trailing carriage return", "01-x\r"),
+                   ("tab", "01-a\tb")])
+        for label, bad in rows:
+            with self.subTest(char=label):
+                root = layout(self, ("phases/" + bad, "phases/02-ok"))
+                self.assertEqual(run_phase(root, "01"),
+                                 (1, "", scope_bind.HALT_UNPRINTABLE_PATH))
+
+    def test_phase_unprintable_unique_exact_match_refused(self):
+        # A typed id cannot hold such text, so an exact match reaches it
+        # only through the milestone folder.
+        for milestone in ("v$1-phases", "v1\n-phases", "v1`x`-phases"):
+            with self.subTest(milestone=milestone):
+                root = layout(self, ("milestones/%s/02-code-review"
+                                     % milestone,))
+                self.assertEqual(run_phase(root, "02-code-review"),
+                                 (1, "", scope_bind.HALT_UNPRINTABLE_PATH))
+
+    def test_phase_unprintable_refusal_never_echoes_the_name(self):
+        message = scope_bind.HALT_UNPRINTABLE_PATH
+        self.assertTrue(message.startswith("Review halted — "))
+        self.assertTrue(message.endswith("\n"))
+        self.assertNotIn("%", message)
+        self.assertEqual(message.count("\n"), 1)
+
+    def test_phase_printable_unique_match_still_resolves(self):
+        root = layout(self, ("phases/01-x y", "milestones/v1.2_(a)-phases/"
+                                              "02-x+y,z"))
+        self.assertEqual(run_phase(root, "01"),
+                         (0, ".planning/phases/01-x y\n", ""))
+        self.assertEqual(run_phase(root, "02"), (
+            0, ".planning/milestones/v1.2_(a)-phases/02-x+y,z\n", ""))
 
 
 class Cli(unittest.TestCase):
@@ -512,6 +552,10 @@ class Mutants(unittest.TestCase):
     def test_mutant_id_rule_dropped_trips(self):
         self._breaks(scenario_bad_id_refused, *MUTANT_ID_RULE)
 
+    def test_mutant_unprintable_match_returned_trips(self):
+        self._breaks(scenario_unprintable_match_refused,
+                     *MUTANT_UNPRINTABLE_PATH)
+
 
 # --- AST locks: each takes helper SOURCE TEXT -> list of problems ----------
 
@@ -630,6 +674,7 @@ MUTANT_SYMLINK = ("follow_symlinks=False", "follow_symlinks=True")
 MUTANT_MASK = ("    if _unprintable(path):\n", "    if False:\n")
 MUTANT_STRUCTURAL = ("    return m.endswith(CONTAINER_SUFFIX)\n",
                      "    return True\n")
+MUTANT_UNPRINTABLE_PATH = ("    if _unprintable(where):\n", "    if False:\n")
 MUTANT_ID_RULE = (
     '    bad_id = (re.fullmatch(r"[A-Za-z0-9._-]+", phase_id) is None\n'
     '              or phase_id in (".", ".."))\n',
@@ -720,6 +765,20 @@ def scenario_unprintable_masked(case, helper=SCOPE_BIND_PY):
     return problems
 
 
+def scenario_unprintable_match_refused(case, helper=SCOPE_BIND_PY):
+    """WR-04: a unique match whose name ends in a line break is refused,
+    never printed (by prefix and, through the milestone, exactly)."""
+    problems = []
+    root = layout(case, ("phases/01-x\n",))
+    _expect(problems, "prefix 01 -> 01-x<LF>", run_phase(root, "01", helper),
+            (1, "", scope_bind.HALT_UNPRINTABLE_PATH))
+    root = layout(case, ("milestones/v1\n-phases/02-code-review",))
+    _expect(problems, "exact 02-code-review under v1<LF>-phases",
+            run_phase(root, "02-code-review", helper),
+            (1, "", scope_bind.HALT_UNPRINTABLE_PATH))
+    return problems
+
+
 def scenario_structural_rule(case, helper=SCOPE_BIND_PY):
     """A folder under a milestone folder not ending -phases is never a
     candidate."""
@@ -744,7 +803,7 @@ def scenario_bad_id_refused(case, helper=SCOPE_BIND_PY):
 SCENARIOS = (scenario_duplicate_refused, scenario_container_refused,
              scenario_prefix_refused, scenario_symlink_not_candidate,
              scenario_unprintable_masked, scenario_structural_rule,
-             scenario_bad_id_refused)
+             scenario_bad_id_refused, scenario_unprintable_match_refused)
 
 
 # === range and pr: typed-text allowlists (999.48) and the PR identity =====

@@ -18,12 +18,17 @@ phase --planning DIR --id TEXT
     exit 0: stdout is the ONE resolved folder path and a newline,
             `DIR/phases/<name>` or `DIR/milestones/<m>-phases/<name>`
             (DIR as given, so `--planning .planning` prints
-            `.planning/phases/<name>`); the path is printed raw.
+            `.planning/phases/<name>`); the path is printed raw, and only
+            when it holds no text the refusal-list mask would hide.
     exit 1: stdout empty; stderr is one of the HALT_* messages:
             HALT_PHASE_ID        the id is not [A-Za-z0-9._-]+, or is . or ..
             HALT_CONTAINER       the id is phases, milestones or ends -phases
             HALT_DUPLICATE_*     two or more folders share the matching name
             HALT_PREFIX_*        a short id matches differently named folders
+            HALT_UNPRINTABLE_PATH the one match's path holds a control
+                                 character (a line break included), $,
+                                 backtick, double quote, backslash or
+                                 non-UTF-8 text (never echoed)
             HALT_NOT_FOUND_HEAD  nothing matches, then
                                  "Available: <name>, <name>, ...\n" or
                                  "No phase folders were found.\n"
@@ -145,6 +150,10 @@ HALT_NOT_FOUND_HEAD = ("Review halted — no phase folder matches this id under 
                        ".planning/milestones/<milestone>-phases/; nothing was "
                        "scored.\n")
 UNPRINTABLE = "<unprintable name>"
+HALT_UNPRINTABLE_PATH = ("Review halted — the matching phase folder's path holds a line break, "
+                         "another control character, $, `, \", \\ or text that is not UTF-8, "
+                         "so it cannot be used safely; nothing was scored. Rename the folder, "
+                         "then retry.\n")
 HALT_RANGE = ("Review halted — the range is not in an accepted form; nothing was scored. "
               "Give two branch names, tags or commit IDs joined by .. or ..., for example "
               "main..feat, origin/main...HEAD, main~3..main or HEAD^..HEAD. Reflog forms such as "
@@ -280,6 +289,17 @@ def _printable_names(matches):
                    if not _unprintable(name)})
 
 
+def _resolved(candidate):
+    """(code, stdout, stderr) for the one matching candidate: its path, or
+    HALT_UNPRINTABLE_PATH when the path holds text _unprintable() flags. The
+    fence captures the path with $(...), which drops trailing line breaks
+    before its own check could see them, so the refusal lives here."""
+    where = candidate[0]
+    if _unprintable(where):
+        return (EXIT_HALT, "", HALT_UNPRINTABLE_PATH)
+    return (EXIT_OK, where + "\n", "")
+
+
 def phase(planning, phase_id):
     """(code, stdout text, stderr text) for one typed phase id."""
     bad_id = (re.fullmatch(r"[A-Za-z0-9._-]+", phase_id) is None
@@ -291,13 +311,13 @@ def phase(planning, phase_id):
     found = _candidates(planning)
     exact = [c for c in found if c[1] == phase_id]
     if len(exact) == 1:
-        return (EXIT_OK, exact[0][0] + "\n", "")
+        return _resolved(exact[0])
     if exact:
         return (EXIT_HALT, "", _listing(HALT_DUPLICATE_HEAD, exact,
                                         HALT_DUPLICATE_TAIL))
     prefixed = [c for c in found if c[1].startswith(phase_id + "-")]
     if len(prefixed) == 1:
-        return (EXIT_OK, prefixed[0][0] + "\n", "")
+        return _resolved(prefixed[0])
     if prefixed:
         if len({c[1] for c in prefixed}) == 1:
             return (EXIT_HALT, "", _listing(HALT_DUPLICATE_HEAD, prefixed,

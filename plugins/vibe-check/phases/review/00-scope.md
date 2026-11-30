@@ -122,6 +122,7 @@ VC_TYPED_PHASE_3d9c
    - The same name in two or more folders (an archived and an active copy, or two archives) → the fence stops, lists every matching path, and suggests a range review (`/review <start>..HEAD`) or renaming one folder so the name is unique. Never guess between them.
    - A short id matching several differently named folders → the fence stops, lists each with its location, and says to retry with the full folder name.
    - A container name (`phases`, `milestones`, any name ending in `-phases`) or no match → the fence stops (for no match it lists the available phase names).
+   - One match whose folder path holds a line break (a trailing one included), another control character, `$`, a backtick, `"`, `\` or text that is not UTF-8 → the helper stops without printing the path and says to rename the folder. A trailing line break would be dropped when the fence captures the path, so the fence's own check after it could not see one.
 
    On any of these stops print the fence's message as message text and STOP: do not continue to the containment check or to Phase 0.5; no review state has been read. If the fence prints neither a `PHASE_DIR=` line nor a "Review halted" message, STOP: a fence that prints nothing has not run (for example its here-document was not closed); never continue as if the check had passed.
 

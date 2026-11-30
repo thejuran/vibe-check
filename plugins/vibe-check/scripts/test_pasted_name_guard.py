@@ -52,6 +52,30 @@ def unguarded(body):
     return without_line(body, GUARD_NEEDLE)
 
 
+def vc_root_without_match_refusal(tmp):
+    """A stand-in VC_ROOT under `tmp` whose scripts/scope_bind.py is the
+    live helper with only its unique-match refusal (68-REVIEW WR-04) taken
+    out, siblings alongside. Since WR-04 the helper refuses such a folder
+    first; the fence's own guard is the second layer, and this is how a
+    real folder still carries each character to it."""
+    import test_scope_bind as tsb  # the helper's mutant anchor, not re-typed
+    old, new = tsb.MUTANT_UNPRINTABLE_PATH
+    scripts_dir = os.path.join(PLUGIN_ROOT, "scripts")
+    with open(os.path.join(scripts_dir, "scope_bind.py"), encoding="utf-8") as fh:
+        source = fh.read()
+    if source.count(old) != 1:
+        raise AssertionError("WR-04 anchor not found exactly once: %r" % old)
+    root = tempfile.mkdtemp(prefix="vc-no-match-refusal-", dir=tmp)
+    os.makedirs(os.path.join(root, "scripts"))
+    for sibling in ("carry_state.py", "review_archive.py"):
+        shutil.copyfile(os.path.join(scripts_dir, sibling),
+                        os.path.join(root, "scripts", sibling))
+    with open(os.path.join(root, "scripts", "scope_bind.py"), "w",
+              encoding="utf-8") as fh:
+        fh.write(source.replace(old, new, 1))
+    return root
+
+
 # The GSD state-key block refuses an empty phase id before it binds a path,
 # so no two GSD phases can share `.turingmind/state/format-53/.json`.
 EMPTY_ID_STOP = "Review halted — the phase id is empty; nothing was scored."
@@ -247,13 +271,28 @@ class TestPhaseDirGuard(GuardCase):
                 self.assertEqual(rest[1][1], "PHASE_START=%s\n" % sha)
                 self.assertEqual(found, [])
 
+    def test_bad_names_are_refused_by_the_guard_alone(self):
+        # The helper's WR-04 refusal taken out: the fence's guard still
+        # refuses every bad name.
+        vc_root = vc_root_without_match_refusal(self.tmp)
+        for label, rel, arg in self.BAD:
+            with self.subTest(label):
+                repo = self.phase_repo(rel)
+                first, _, found = self.run_case(
+                    repo, self.setter(arg), self.readers(), self.NAMES,
+                    {"VC_ROOT": vc_root})
+                self.assert_refused(first, self.NAMES, found, label)
+
     def test_without_the_guard_the_cases_fail(self):
+        # Run with the helper's WR-04 refusal taken out, so the mutant
+        # removes the last layer (see vc_root_without_match_refusal).
+        vc_root = vc_root_without_match_refusal(self.tmp)
         for label, rel, arg in self.BAD:
             with self.subTest(label):
                 repo = self.phase_repo(rel)
                 first, _, found = self.run_case(
                     repo, self.setter(arg, mutant=True), self.readers(),
-                    self.NAMES)
+                    self.NAMES, {"VC_ROOT": vc_root})
                 self.assert_mutant_trips(first, "PHASE_DIR", rel, label)
                 if "dollar" in label or label == "backtick":
                     self.assertTrue(found, label)
@@ -452,10 +491,14 @@ class TestEachCharacterAtEachSite(GuardCase):
             body = substitute(drop_member(body, char) if mutant else body,
                               [("<arg>", "02")])
             rel = ".planning/phases/02-" + bad
-            # scope_bind.py prints a unique match raw, so a real folder
-            # carries every character, a newline included.
+            # scope_bind.py refuses such a unique match itself (WR-04); with
+            # only that refusal taken out it prints the match raw, so a real
+            # folder carries every character, a newline included, to the
+            # fence's own guard.
             repo = TestPhaseDirGuard.phase_repo(self, rel)
-            return run_bash(body, repo), "PHASE_DIR", rel, "real folder"
+            vc_root = vc_root_without_match_refusal(self.tmp)
+            return (run_bash(body, repo, {"VC_ROOT": vc_root}), "PHASE_DIR",
+                    rel, "real folder (helper refusal taken out)")
         if site == "05-state.md GSD key":
             body = fence_holding(STATE_REL, TestStateFileGuard.GSD_NEEDLE)
             body = drop_member(body, char) if mutant else body

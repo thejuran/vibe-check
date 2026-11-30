@@ -516,6 +516,18 @@ class LookupFence(unittest.TestCase):
         self.assertEqual(keys.get("01-setup"),
                          {".turingmind/state/format-53/01-setup.json"})
 
+    def test_trailing_line_break_folder_refused_through_the_fence(self):
+        # WR-04: `$(...)` drops trailing newlines before the fence's own
+        # check, so the helper refuses; the review never binds `01-x`.
+        repo = planning_layout(self, ("phases/01-x\n",))
+        for shell in (tpng.BASH, ZSH):
+            with self.subTest(shell=shell):
+                rc, out, err = run_shell(shell, new_lookup("01"), repo)
+                self.assertEqual(rc, 1, (out, err))
+                self.assertEqual(tpng.printed(out, "PHASE_DIR"), [])
+                self.assertEqual(tpng.printed(out, "PHASE_ID"), [])
+                self.assertEqual(err, scope_bind.HALT_UNPRINTABLE_PATH)
+
     def test_both_shells_resolve_the_fence_as_extracted(self):
         repo = planning_layout(self, LAYOUTS["flat"])
         for shell in (tpng.BASH, ZSH):
@@ -726,6 +738,23 @@ class LookupFenceMutants(unittest.TestCase):
         mutant = text.replace(hits[0], "")
         self.assertEqual(
             len(silent_fence_problems(dict(texts, **{SCOPE_REL: mutant}))), 1)
+
+    def test_mutant_unprintable_match_returned_trips(self):
+        # The reproduction of WR-04: with the helper's refusal taken out,
+        # the fence's capture drops the line break and binds a folder that
+        # does not exist, with no "Review halted".
+        repo = planning_layout(self, ("phases/01-x\n",))
+        self.assertEqual(refusal_problems(
+            tpng.run_bash(new_lookup("01"), repo)), [])
+        helper = tsb.mutated_helper(self, *tsb.MUTANT_UNPRINTABLE_PATH)
+        vc_root = os.path.dirname(os.path.dirname(helper))
+        rc, out, err = tpng.run_bash(new_lookup("01"), repo,
+                                     {"VC_ROOT": vc_root})
+        self.assertEqual((rc, err), (0, ""), out)
+        self.assertEqual(tpng.printed(out, "PHASE_DIR"),
+                         [".planning/phases/01-x"])
+        self.assertFalse(os.path.isdir(os.path.join(
+            repo, ".planning", "phases", "01-x")))
 
     def test_mutant_lookup_fence_names_state_path_trips(self):
         live = lookup_fence_text()
