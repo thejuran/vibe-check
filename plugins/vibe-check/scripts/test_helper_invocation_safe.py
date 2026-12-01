@@ -1481,9 +1481,80 @@ DIFF_ROWS = [DiffRow(*r) for r in (
     ("phases/shared/90-finalize.md", "batch_card.py", 4, 0, None),
 )]
 
+# Below Python 3.14 the 2.15.0 Codex collect fence fails to compile its
+# indented inline program (only 3.14 dedents a `-c` program), so it prints
+# __CODEX_UNTRANSLATABLE__ where the candidate translates. On 3.14 and later
+# the two sides must not differ.
+CODEX_INDENT_DIFFERENCE = "codex-fence-indent-below-3.14"
+CODEX_INDENT_SITE = ("phases/deep-review/30-codex-collect.md",
+                     "codex_translate.py")
+CODEX_UNTRANSLATABLE = "__CODEX_UNTRANSLATABLE__"
+
 LISTED_DIFFERENCES = ("planted-pythonpath-sitecustomize",
                       "fake-home-user-site",
-                      "empty-root-sitecustomize-before-refusal")
+                      "empty-root-sitecustomize-before-refusal",
+                      CODEX_INDENT_DIFFERENCE)
+
+_PATH_PYTHON_VERSION = []
+
+
+def path_python_version():
+    """(major, minor) of the `python3` first on PATH, the interpreter the
+    fences run; asked once by a subprocess, never read from the test
+    process's own `sys.version_info`."""
+    if not _PATH_PYTHON_VERSION:
+        proc = subprocess.run(
+            ["python3", "-I", "-c",
+             "import sys; print('%d %d' % sys.version_info[:2])"],
+            env=tsbp.clean_env(), stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=CALL_TIMEOUT, check=True)
+        major, minor = proc.stdout.split()
+        _PATH_PYTHON_VERSION.append((int(major), int(minor)))
+    return _PATH_PYTHON_VERSION[0]
+
+
+def codex_indent_expected(row):
+    """True when `row` is the Codex collect fence and the PATH interpreter
+    is below 3.14, where CODEX_INDENT_DIFFERENCE applies."""
+    return ((row.rel, row.script) == CODEX_INDENT_SITE
+            and path_python_version() < (3, 14))
+
+
+def codex_indent_problems(row, old_result, new_result):
+    """Named problems for CODEX_INDENT_DIFFERENCE: the 2.15.0 side must
+    print __CODEX_UNTRANSLATABLE__ and the candidate must not, and the
+    candidate keeps its pinned exit code and success literal."""
+    problems = [p for p in differential_problems(row, old_result, new_result)
+                if "differs from 2.15.0" not in p]
+    if CODEX_UNTRANSLATABLE not in old_result[1]:
+        problems.append("%s: 2.15.0 side did not print %s"
+                        % (CODEX_INDENT_DIFFERENCE, CODEX_UNTRANSLATABLE))
+    if CODEX_UNTRANSLATABLE in new_result[1]:
+        problems.append("%s: candidate side printed %s"
+                        % (CODEX_INDENT_DIFFERENCE, CODEX_UNTRANSLATABLE))
+    return problems
+
+
+_IF1_OPEN = "python3 -I -c 'if 1:\n"
+
+
+def without_if1_guard(text):
+    """`text` with each `python3 -I -c 'if 1:` program put back in its
+    2.15.0 form: the guard line removed and every body line four spaces
+    shallower. That is the whole change to those programs since 2.15.0, so
+    the selection below still pairs the fence with its literal old body."""
+    out, pos = [], 0
+    while True:
+        i = text.find(_IF1_OPEN, pos)
+        if i < 0:
+            out.append(text[pos:])
+            return "".join(out)
+        start = i + len(_IF1_OPEN)
+        end = text.index("'", start)
+        body = "\n".join(l[4:] if l.startswith("    ") else l
+                         for l in text[start:end].split("\n"))
+        out.append(text[pos:i] + "python3 -I -c '\n" + body)
+        pos = end
 
 DiffFence = namedtuple("DiffFence", "rel script index live old")
 
@@ -1516,7 +1587,7 @@ def differential_selection(same_helper=frozen_same_helper):
             text = tsbp._git_show("%s:%s%s" % (V215_COMMIT, V215_PREFIX,
                                                call.rel)).decode("utf-8")
             old_bodies[call.rel] = [b for _, b in tccv.bash_fences(text)]
-        old = call.unit.replace(" -E -s", "")
+        old = without_if1_guard(call.unit.replace(" -E -s", ""))
         if old not in old_bodies[call.rel]:
             continue
         names = [target_name(c) for c in tier_a_calls()
@@ -1676,7 +1747,12 @@ class CleanEnvDifferential(unittest.TestCase):
                                         self.old_root, shell)
                     new = run_diff_side(base, _diff_fill(fence.live, base),
                                         live_root, shell)
-                    self.assertEqual(differential_problems(row, old, new), [])
+                    if codex_indent_expected(row):
+                        self.assertEqual(
+                            codex_indent_problems(row, old, new), [])
+                    else:
+                        self.assertEqual(
+                            differential_problems(row, old, new), [])
 
     def _chunk_plan_fence(self):
         fences = [f for f in differential_selection()
@@ -1728,17 +1804,48 @@ class CleanEnvDifferential(unittest.TestCase):
             results.append((planted.seen(), result))
         return results
 
+    def _codex_indent_case(self):
+        """CODEX_INDENT_DIFFERENCE on the Codex collect fence, both shells:
+        below 3.14 the 2.15.0 side is untranslatable and the candidate is
+        not; on 3.14 and later the two sides are equal."""
+        fences = [f for f in differential_selection()
+                  if (f.rel, f.script) == CODEX_INDENT_SITE]
+        self.assertEqual(len(fences), 1)
+        fence, row = fences[0], _row_for(fences[0])
+        base = tsbp._temp_dir(self, "helper-codex-indent-")
+        for shell in SHELLS:
+            with self.subTest(case=CODEX_INDENT_DIFFERENCE, shell=shell):
+                old = run_diff_side(base, _diff_fill(fence.old, base),
+                                    self.old_root, shell)
+                new = run_diff_side(base, _diff_fill(fence.live, base),
+                                    tccv.PLUGIN_ROOT, shell)
+                if path_python_version() < (3, 14):
+                    self.assertEqual(codex_indent_problems(row, old, new), [])
+                else:
+                    self.assertEqual(old, new)
+                    self.assertNotIn(CODEX_UNTRANSLATABLE, new[1])
+                # The checker names a candidate that is still untranslatable.
+                self.assertIn(
+                    "%s: candidate side printed %s"
+                    % (CODEX_INDENT_DIFFERENCE, CODEX_UNTRANSLATABLE),
+                    codex_indent_problems(row, old, (0, CODEX_UNTRANSLATABLE,
+                                                     "")))
+
     def test_listed_differences_and_no_others(self):
         self.assertEqual(LISTED_DIFFERENCES,
                          ("planted-pythonpath-sitecustomize",
                           "fake-home-user-site",
-                          "empty-root-sitecustomize-before-refusal"))
+                          "empty-root-sitecustomize-before-refusal",
+                          "codex-fence-indent-below-3.14"))
         fences = [f for f in differential_selection()
                   if f.script == "chunks.py"]
         self.assertTrue(fences)
         fence = fences[0]
         planted = PlantedRepo(self)
         for case_id in LISTED_DIFFERENCES:
+            if case_id == CODEX_INDENT_DIFFERENCE:
+                self._codex_indent_case()
+                continue
             with self.subTest(case=case_id):
                 (old_seen, old), (new_seen, new) = self._listed_case(
                     case_id, planted, fence.old, fence.live)
