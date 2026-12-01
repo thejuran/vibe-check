@@ -237,7 +237,33 @@ Plans:
   4. Public claims put the stricter v2.11 12/15 catch reading beside 15/15, keep the MISS verdict and the no-current-release-measurement disclosure, and say what estimated costs include; byte/step reductions are never presented as billing savings.
   5. A record for the exact candidate lists installation and portal checks as performed or still pending, and the affected offline compatibility checks pass.
 
-**Plans**: TBD
+**Plans:** 10 plans
+
+Plans:
+**Wave 1**
+
+- [ ] 70-01-PLAN.md — Split the two test files over 256 KiB; proof by test id and outcome that no test was lost; size lock for the plugin folder
+- [ ] 70-02-PLAN.md — Fix the three indented inline Python programs in the Codex fences (fail below Python 3.14); two-sided reproduction
+- [ ] 70-05-PLAN.md — CI matrix Python 3.11 + 3.14 on every push and PR; per-version skip set (3.11 left unrecorded); workflow-shape clauses
+- [ ] 70-06-PLAN.md — Remove dollar ranges from the `--all` estimate output and the plugin's cost notes; cost-claim lock
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 70-03-PLAN.md — "Codex (configured default)" label; `✗ Codex failed` for passes that started but did not finish; fixtures on the real fences
+- [ ] 70-04-PLAN.md — Git-safety hook start-up without an inline program (portal hook rule); still blocks when its script is missing; decisions identical to 2.15.0
+- [ ] 70-07-PLAN.md — Root README claims: 12/15 beside 15/15 with the MISS, size disclaimer, usage paragraph without dollars, Codex label, model families
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 70-08-PLAN.md — Standalone plugin-folder README; one identical setup section in both READMEs; tested Python versions tied to the CI matrix
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 70-09-PLAN.md — Push the phase branch; record the Python 3.11 skip set from the real CI run; both jobs green
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 70-10-PLAN.md — Gate on the exact candidate (suite, stdlib, replay vs 2.15.0, intended differences) and the candidate check record (performed vs pending)
 
 ### Phase 71: Release gate — publication readiness
 
