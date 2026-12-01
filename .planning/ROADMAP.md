@@ -263,7 +263,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 70-10-PLAN.md — Gate on the exact candidate (suite, stdlib, replay vs 2.15.0, intended differences) and the candidate check record (performed vs pending)
+- [x] 70-10-PLAN.md — Gate on the exact candidate (suite, stdlib, replay vs 2.15.0, intended differences) and the candidate check record (performed vs pending)
 
 ### Phase 71: Release gate — publication readiness
 
