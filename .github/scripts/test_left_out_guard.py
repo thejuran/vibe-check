@@ -357,21 +357,27 @@ def pinned_314():
 
 
 class TestPinnedSkipList(SkipCase):
+    """The live pinned list for VERSION, and the break mutants that must trip it."""
+    VERSION = "3.14"
+
+    def pinned(self):
+        return log_guard.RECORDED_SKIPS[self.VERSION]
+
     def pinned_files(self):
-        pinned = pinned_314()
+        pinned = self.pinned()
         summary = ("4319 passed, %d skipped, 5 deselected, 5298 subtests passed in 209.65s"
                    % len(pinned))
         return self.files(_cases_skipping(pinned), summary)
 
     def run_pinned(self, recorded):
-        """check-skips on Python 3.14 with the live mapping, its 3.14 entry replaced."""
+        """check-skips on VERSION with the live mapping, its VERSION entry replaced."""
         xml, logp = self.pinned_files()
         mapping = dict(log_guard.RECORDED_SKIPS)
-        mapping["3.14"] = recorded
-        return self.check(xml, logp, mapping, "3.14")
+        mapping[self.VERSION] = recorded
+        return self.check(xml, logp, mapping, self.VERSION)
 
     def test_skip_list_is_recorded(self):
-        pinned = pinned_314()
+        pinned = self.pinned()
         self.assertIsNotNone(pinned)
         self.assertEqual(len(pinned), RECORDED_SKIP_COUNT_AT_PIN)
         self.assertEqual(log_guard.skip_list_problems(pinned), [])
@@ -387,17 +393,18 @@ class TestPinnedSkipList(SkipCase):
     def test_pinned_set_passes_unpatched(self):
         # The live mapping, unpatched; only the running version is forced.
         xml, logp = self.pinned_files()
-        code, out, _err = self.check(xml, logp, None, "3.14")
+        code, out, _err = self.check(xml, logp, None, self.VERSION)
         self.assertEqual(code, 0)
-        self.assertIn("skipped set matches the recorded %d" % RECORDED_SKIP_COUNT_AT_PIN, out)
+        self.assertIn("skipped set matches the recorded %d for Python %s"
+                      % (RECORDED_SKIP_COUNT_AT_PIN, self.VERSION), out)
 
     def test_break_back_to_none_is_a_recording_run(self):
         code, _out, err = self.run_pinned(None)
         self.assertEqual(code, 1)
-        self.assertIn(NOT_RECORDED_STOP, err)
+        self.assertIn(NOT_RECORDED_STOP_FOR % self.VERSION, err)
 
     def test_break_one_pair_removed_reports_unexpected(self):
-        pinned = pinned_314()
+        pinned = self.pinned()
         removed = pinned[1:]
         self.assertEqual(len(removed), len(pinned) - 1)
         code, _out, err = self.run_pinned(removed)
@@ -406,7 +413,7 @@ class TestPinnedSkipList(SkipCase):
         self.assertIn("unexpected %s — %s" % pinned[0], err)
 
     def test_break_one_pair_added_reports_missing(self):
-        pinned = pinned_314()
+        pinned = self.pinned()
         self.assertNotIn(EXTRA_SKIP_PAIR, pinned)
         added = tuple(sorted(pinned + (EXTRA_SKIP_PAIR,)))
         self.assertEqual(len(added), len(pinned) + 1)
@@ -416,7 +423,7 @@ class TestPinnedSkipList(SkipCase):
         self.assertIn("missing %s — %s" % EXTRA_SKIP_PAIR, err)
 
     def test_break_one_reason_changed_reports_unexpected_and_missing(self):
-        pinned = pinned_314()
+        pinned = self.pinned()
         test_id, reason = pinned[0]
         changed_reason = reason[:-1] + ("X" if reason[-1] != "X" else "Y")
         changed = ((test_id, changed_reason),) + pinned[1:]
@@ -438,6 +445,24 @@ class TestPinnedSkipList(SkipCase):
         self.assertIn("unexpected %s — %s" % (test_id, reason), err)
         self.assertIn("missing %s — %s" % (test_id, changed_reason), err)
 
+
+# The 3.11 set as observed by the runner's recording run
+# https://github.com/thejuran/vibe-check/actions/runs/46578455989 (commit
+# a9044a3e), copied character for character from its OBSERVED-SKIP lines.
+PINNED_311 = (
+    ("plugins/vibe-check/scripts/test_lanearchive.py::TestSandboxTempRoot::"
+     "test_real_sandbox_root_tmp_and_private_tmp_forms",
+     "no sandbox temp root on this machine"),
+    ("plugins/vibe-check/scripts/test_replay.py::TestReconstruction::"
+     "test_transcript_recovery_covers_survivor_agents",
+     "Phase-40 transcripts are local-only (gitignored); "
+     "a linked worktree has none to recover from"),
+)
+
+
+class TestPinnedSkipList311(TestPinnedSkipList):
+    """The same checks and break mutants, run against the Python 3.11 entry."""
+    VERSION = "3.11"
 
 class TestCheckSkipsMatch(SkipCase):
     def test_recorded_pairs_match(self):
@@ -681,8 +706,25 @@ class TestPerVersionSkipList(SkipCase):
     def test_314_entry_is_the_pinned_set_character_for_character(self):
         self.assertEqual(log_guard.RECORDED_SKIPS["3.14"], PINNED_314)
 
-    def test_311_entry_is_not_yet_recorded(self):
-        self.assertIsNone(log_guard.RECORDED_SKIPS["3.11"])
+    def test_311_entry_is_the_pinned_set_character_for_character(self):
+        self.assertEqual(log_guard.RECORDED_SKIPS["3.11"], PINNED_311)
+
+    def test_every_version_is_recorded(self):
+        self.assertTrue(log_guard.RECORDED_SKIPS)
+        for version, recorded in log_guard.RECORDED_SKIPS.items():
+            with self.subTest(version=version):
+                self.assertIsNotNone(recorded)
+                self.assertIsInstance(recorded, tuple)
+
+    def test_311_empty_tuple_means_no_skips_expected(self):
+        cases = [c for c in GOOD_CASES if c[2] is None]
+        summary = GOOD_SUMMARY.replace(" 2 skipped,", "")
+        code, out, err = self.skips((), cases, summary, "3.11")
+        self.assertEqual(code, 0, err)
+        self.assertIn("skipped set matches the recorded 0 for Python 3.11", out)
+        code, _out, err = self.skips(None, cases, summary, "3.11")
+        self.assertEqual(code, 1)
+        self.assertIn(NOT_RECORDED_STOP_FOR % "3.11", err)
 
     def test_every_recorded_entry_passes_the_class_rule(self):
         entries = {k: v for k, v in log_guard.RECORDED_SKIPS.items() if v is not None}
@@ -706,7 +748,7 @@ class TestPerVersionSkipList(SkipCase):
     def test_311_unrecorded_is_a_recording_run(self):
         xml, logp = self.pinned_files()
         mapping = dict(log_guard.RECORDED_SKIPS)
-        self.assertIsNone(mapping["3.11"])
+        mapping["3.11"] = None
         code, out, err = self.check(xml, logp, mapping, "3.11")
         self.assertEqual(code, 1)
         self.assertIn(NOT_RECORDED_STOP_FOR % "3.11", err)
