@@ -26,8 +26,18 @@ saying that nothing there is measured, that cost depends on the user's plan
 or API pricing, and that Codex usage is excluded and subject to the user's
 plan or billing arrangement.
 
-The root README's cost and claims paragraphs get their own checker in this
-file in a later change.
+THE README CLAIMS LOCK. `readme_claim_problems` checks the root README's
+public claims, one named clause per statement, each prefixed with its clause
+id: the v2.11 result keeps both catch readings (15/15 and the stricter
+12/15), its MISS verdict attributed to false alarms and its link to the
+results record; the "not B3-measured" statements stay; the size paragraph
+carries the disclaimer that bytes and steps are not token usage or billing;
+no dollar figure appears; the usage paragraph says nothing is measured and
+that Codex usage is excluded and billed under the user's own arrangement; the
+Codex lane is called "Codex (configured default)" with no fixed model name
+and its outcome summary lists a failed pass; and from the Quick Start heading
+down, Claude models are named by family, not by version. Historical
+measured-run records above the Quick Start heading keep their wording.
 """
 
 import os
@@ -61,6 +71,9 @@ POSITIONAL_ALLOW = (
      "sh -c 'until [ -e \"$1\" ]; do sleep 2; done'"),
     ("agents/security.md",
      "use a bound parameter ($1) and pass email in the values array"),
+    # The root README's sample output shows a parameterized SQL query.
+    ("README.md",
+     "+ const query = `SELECT * FROM users WHERE email = $1`;"),
 )
 
 DOLLAR_DIGIT = re.compile(r"\$\d")
@@ -107,9 +120,21 @@ CODEX_BILLING = "excluded and subject to the user's plan or billing arrangement"
 COST_NOTE_HEADING = "## Cost note"
 
 
+ROOT_README_REL = "README.md"
+ROOT_README = os.path.join(REPO_ROOT, ROOT_README_REL)
+
+
 def read_rel(rel):
     with open(os.path.join(PLUGIN_ROOT, rel), encoding="utf-8") as f:
         return f.read()
+
+
+def read_allow_source(rel):
+    """`POSITIONAL_ALLOW` entries name plugin files, except the root README."""
+    if rel == ROOT_README_REL:
+        with open(ROOT_README, encoding="utf-8") as f:
+            return f.read()
+    return read_rel(rel)
 
 
 def shipped_text_files(root=PLUGIN_ROOT):
@@ -272,7 +297,7 @@ class TestMoneyMutants(unittest.TestCase):
 class TestPositionalAllowControl(unittest.TestCase):
     def test_allow_listed_positionals_exist_and_are_not_reported(self):
         for rel, frag in POSITIONAL_ALLOW:
-            text = read_rel(rel)
+            text = read_allow_source(rel)
             lines = [ln for ln in text.splitlines() if frag in ln]
             with self.subTest(rel=rel):
                 self.assertEqual(len(lines), 1)
@@ -325,6 +350,299 @@ class TestCostNote(unittest.TestCase):
         mutant = text.replace(CODEX_BILLING, "billed separately")
         self.assertNotEqual(mutant, text)
         self.assertNotEqual(cost_note_problems(mutant), [])
+
+
+# ---------------------------------------------------------------------------
+# Root README claims
+# ---------------------------------------------------------------------------
+
+V211_LEAD = "**v2.11 (previous release"
+V211_MISS_FRAGMENT = "received a MISS verdict due to false alarms"
+V211_LINK = "(plugins/vibe-check/docs/efficacy/RESULTS-v2.11.md)"
+NOT_MEASURED_LEAD = "**Release not B3-measured.**"
+V215_LEAD = "**v2.15.0 (this release)"
+V215_NO_NUMBERS = "no v2.15 false-alarm or catch numbers"
+SIZE_LEAD = "**What changed in size**"
+SIZE_DISCLAIMER = (
+    "These figures measure instruction-text size and step counts, not actual "
+    "token usage or billing.",
+    "Smaller numbers do not guarantee lower costs.",
+)
+USAGE_LEAD = "**What drives usage"
+RUNS_WHERE_LEAD = "**What runs where.**"
+CODEX_ROW_LEAD = "| `[noise].codex`"
+CODEX_TREE_MARK = "codex-adversarial.md"
+CODEX_LABEL = "Codex (configured default)"
+GPT_NAME = re.compile(r"GPT-\d")
+QUICK_START_HEADING = "## 🚀 Quick Start"
+VERSION_TOKENS = ("Sonnet 5", "Opus 5", "Haiku 4.5", "Fable 5.1")
+# Exact sentences below the Quick Start heading that may keep a versioned
+# model name: (sentence, reason). Only a record of what a past measured run
+# used qualifies, never a statement of what runs today. Empty: the one such
+# record (the v2.10 "What was measured" sentence) sits above Quick Start.
+VERSION_ALLOW = ()
+
+
+def read_root_readme():
+    with open(ROOT_README, encoding="utf-8") as f:
+        return f.read()
+
+
+def readme_paragraph(text, start):
+    """The paragraph whose first line begins with `start`, through the next
+    blank line; None when no line begins with it."""
+    if text.startswith(start):
+        i = 0
+    else:
+        i = text.find("\n" + start)
+        if i == -1:
+            return None
+        i += 1
+    end = text.find("\n\n", i)
+    return text[i:] if end == -1 else text[i:end]
+
+
+def readme_line(text, start):
+    """The single line beginning with `start`; None when there is none."""
+    for line in text.splitlines():
+        if line.startswith(start):
+            return line
+    return None
+
+
+def readme_line_with(text, mark):
+    for line in text.splitlines():
+        if mark in line:
+            return line
+    return None
+
+
+def _version_problems(text):
+    i = text.find("\n" + QUICK_START_HEADING + "\n")
+    if i == -1:
+        return ["model-families: no %r heading" % QUICK_START_HEADING]
+    first = text[:i + 1].count("\n") + 1
+    problems = []
+    for offset, line in enumerate(text[i + 1:].splitlines()):
+        if any(s in line for s, _ in VERSION_ALLOW):
+            continue
+        for tok in VERSION_TOKENS:
+            if tok in line:
+                problems.append("model-families: line %d names %r"
+                                % (first + offset, tok))
+    return problems
+
+
+def readme_claim_problems(text):
+    """One problem per failed README clause, each prefixed `<clause-id>:`."""
+    problems = []
+
+    v211 = readme_paragraph(text, V211_LEAD)
+    if v211 is None:
+        problems.append("v211-both-readings: no v2.11 paragraph")
+        problems.append("v211-miss-kept: no v2.11 paragraph")
+        problems.append("v211-link-kept: no v2.11 paragraph")
+    else:
+        for needle in ("15/15", "12/15", "stricter reading"):
+            if needle not in v211:
+                problems.append("v211-both-readings: v2.11 paragraph lacks %r"
+                                % needle)
+        if V211_MISS_FRAGMENT not in v211:
+            problems.append("v211-miss-kept: v2.11 paragraph lacks %r"
+                            % V211_MISS_FRAGMENT)
+        if V211_LINK not in v211:
+            problems.append("v211-link-kept: v2.11 paragraph lacks the "
+                            "RESULTS-v2.11 link")
+
+    if readme_paragraph(text, NOT_MEASURED_LEAD) is None:
+        problems.append("not-measured-kept: no %r paragraph" % NOT_MEASURED_LEAD)
+    v215 = readme_paragraph(text, V215_LEAD)
+    if v215 is None or V215_NO_NUMBERS not in v215:
+        problems.append("not-measured-kept: v2.15.0 paragraph lacks %r"
+                        % V215_NO_NUMBERS)
+
+    size = readme_paragraph(text, SIZE_LEAD)
+    if size is None:
+        problems.append("size-disclaimer: no size paragraph")
+    else:
+        for sentence in SIZE_DISCLAIMER:
+            if sentence not in size:
+                problems.append("size-disclaimer: size paragraph lacks %r"
+                                % sentence[:50])
+
+    for p in dollar_claim_problems(ROOT_README_REL, text):
+        problems.append("no-money: " + p)
+
+    if CODEX_BILLING not in text:
+        problems.append("codex-billing: README lacks %r" % CODEX_BILLING)
+
+    usage = readme_paragraph(text, USAGE_LEAD)
+    if usage is None:
+        problems.append("usage-not-measured: no %r paragraph" % USAGE_LEAD)
+    else:
+        for needle in ("not measured", "your plan or API pricing"):
+            if needle not in usage:
+                problems.append("usage-not-measured: usage paragraph lacks %r"
+                                % needle)
+
+    for m in GPT_NAME.finditer(text):
+        line = text[:m.start()].count("\n") + 1
+        problems.append("codex-label: line %d names a fixed GPT model" % line)
+    places = (
+        ("What runs where", readme_paragraph(text, RUNS_WHERE_LEAD)),
+        ("[noise].codex row", readme_line(text, CODEX_ROW_LEAD)),
+        ("file tree", readme_line_with(text, CODEX_TREE_MARK)),
+    )
+    for name, chunk in places:
+        if chunk is None or CODEX_LABEL not in chunk:
+            problems.append("codex-label: %s lacks %r" % (name, CODEX_LABEL))
+
+    row = readme_line(text, CODEX_ROW_LEAD)
+    if row is None:
+        problems.append("codex-outcomes: no [noise].codex row")
+    else:
+        for needle in ("joined", "skipped: reason", "failed: reason"):
+            if needle not in row:
+                problems.append("codex-outcomes: [noise].codex row lacks %r"
+                                % needle)
+
+    problems.extend(_version_problems(text))
+    return problems
+
+
+def _clause_ids(problems):
+    return {p.split(":", 1)[0] for p in problems}
+
+
+def _replace_in_chunk(text, chunk, old, new, count=1):
+    """`text` with the first `count` `old` inside `chunk` replaced."""
+    if chunk is None:
+        return text
+    i = text.find(chunk)
+    changed = chunk.replace(old, new, count) if count else chunk.replace(old, new)
+    return text[:i] + changed + text[i + len(chunk):]
+
+
+class TestReadmeClaims(unittest.TestCase):
+    def setUp(self):
+        self.text = read_root_readme()
+
+    def assert_trips(self, mutant, clause):
+        self.assertTrue(mutant != self.text, "mutant did not change the text")
+        ids = _clause_ids(readme_claim_problems(mutant))
+        self.assertTrue(clause in ids, "%s not reported; got %s"
+                        % (clause, sorted(ids)))
+
+    def test_live_readme_holds_every_claim(self):
+        self.assertEqual(readme_claim_problems(self.text), [])
+
+    def test_v211_second_reading_removed(self):
+        para = readme_paragraph(self.text, V211_LEAD)
+        self.assert_trips(_replace_in_chunk(self.text, para, "12/15", "", 0),
+                          "v211-both-readings")
+
+    def test_v211_miss_replaced_by_pass(self):
+        para = readme_paragraph(self.text, V211_LEAD)
+        self.assert_trips(_replace_in_chunk(self.text, para, "MISS", "PASS", 0),
+                          "v211-miss-kept")
+
+    def test_v211_false_alarm_attribution_removed(self):
+        para = readme_paragraph(self.text, V211_LEAD)
+        mutant = _replace_in_chunk(
+            self.text, para, V211_MISS_FRAGMENT,
+            V211_MISS_FRAGMENT.replace(" due to false alarms", ""))
+        mutated_para = readme_paragraph(mutant, V211_LEAD)
+        self.assertTrue("false alarms" in mutated_para)
+        self.assert_trips(mutant, "v211-miss-kept")
+
+    def test_v211_link_removed(self):
+        para = readme_paragraph(self.text, V211_LEAD)
+        self.assert_trips(_replace_in_chunk(self.text, para, V211_LINK, ""),
+                          "v211-link-kept")
+
+    def test_not_measured_paragraph_removed(self):
+        para = readme_paragraph(self.text, NOT_MEASURED_LEAD)
+        self.assertIsNotNone(para)
+        self.assert_trips(self.text.replace(para + "\n\n", "", 1),
+                          "not-measured-kept")
+
+    def test_size_disclaimer_first_sentence_removed(self):
+        para = readme_paragraph(self.text, SIZE_LEAD)
+        self.assert_trips(
+            _replace_in_chunk(self.text, para, " " + SIZE_DISCLAIMER[0], ""),
+            "size-disclaimer")
+
+    def test_size_disclaimer_weakened(self):
+        para = readme_paragraph(self.text, SIZE_LEAD)
+        self.assert_trips(
+            _replace_in_chunk(self.text, para, "do not guarantee", "guarantee"),
+            "size-disclaimer")
+
+    def test_dollar_range_restored_in_usage_paragraph(self):
+        para = readme_paragraph(self.text, USAGE_LEAD)
+        self.assertIsNotNone(para)
+        self.assert_trips(
+            _replace_in_chunk(self.text, para, para,
+                              para + " A typical pass is ~$2–5."),
+            "no-money")
+
+    def test_dollar_amount_added(self):
+        self.assert_trips(self.text + "\nA pass costs about $0.25.\n",
+                          "no-money")
+
+    def test_codex_billing_removed(self):
+        self.assert_trips(self.text.replace(CODEX_BILLING, "billed separately"),
+                          "codex-billing")
+
+    def test_usage_heading_renamed_back(self):
+        self.assert_trips(
+            self.text.replace(USAGE_LEAD, "**Rough cost", 1),
+            "usage-not-measured")
+
+    def test_fixed_codex_model_restored(self):
+        places = (
+            ("What runs where", readme_paragraph(self.text, RUNS_WHERE_LEAD)),
+            ("[noise].codex row", readme_line(self.text, CODEX_ROW_LEAD)),
+            ("file tree", readme_line_with(self.text, CODEX_TREE_MARK)),
+        )
+        for name, chunk in places:
+            with self.subTest(place=name):
+                self.assert_trips(
+                    _replace_in_chunk(self.text, chunk, CODEX_LABEL,
+                                      "Codex (GPT-5-codex)"),
+                    "codex-label")
+
+    def test_failed_outcome_removed(self):
+        row = readme_line(self.text, CODEX_ROW_LEAD)
+        self.assert_trips(
+            _replace_in_chunk(self.text, row, "failed: reason / ", ""),
+            "codex-outcomes")
+
+    def test_version_names_restored(self):
+        cases = (
+            ("Sonnet 5 in What runs where",
+             readme_paragraph(self.text, RUNS_WHERE_LEAD), "Sonnet", "Sonnet 5"),
+            ("Opus 5 in the Configuration lead-in",
+             readme_paragraph(self.text, "The plugin works out of the box"),
+             "Opus", "Opus 5"),
+            ("Fable 5.1 in the Top-tier agents row",
+             readme_line(self.text, "| **Top-tier agents**"),
+             "Fable", "Fable 5.1"),
+            ("Haiku 4.5 in the /review paragraph",
+             readme_paragraph(self.text, "`/review` never uses the top tier"),
+             "Haiku", "Haiku 4.5"),
+        )
+        for name, chunk, old, new in cases:
+            with self.subTest(case=name):
+                self.assertIsNotNone(chunk)
+                self.assert_trips(_replace_in_chunk(self.text, chunk, old, new),
+                                  "model-families")
+
+    def test_version_allow_entries_are_records_with_reasons(self):
+        for sentence, reason in VERSION_ALLOW:
+            with self.subTest(sentence=sentence[:40]):
+                self.assertTrue(reason.strip())
+                self.assertEqual(self.text.count(sentence), 1)
 
 
 if __name__ == "__main__":
