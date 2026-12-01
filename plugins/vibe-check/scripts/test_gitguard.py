@@ -24,6 +24,7 @@ import ast
 import json
 import os
 import re
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -1476,35 +1477,20 @@ def _read_blocks(repo):
         return [json.loads(line) for line in fh.read().splitlines()]
 
 
-# The pieces the hook's `sh -c` text must hold: the script-path check (an
-# absolute path, so an unexpanded `${CLAUDE_PLUGIN_ROOT}` or a relative path
-# never resolves inside the reviewed repository; then a regular file joined to
-# a non-empty test; `-s` alone is true for a directory), the blocking exit,
-# the flagged exec of the unchanged script, and the recovery steps that work
-# from outside the blocked session.
-ABSOLUTE_PATH_TEST = 'case "$1" in /*) ;; *) false ;; esac && [ -f "$1" ]'
-HOOK_SHELL_PIECES = (
-    ABSOLUTE_PATH_TEST,
-    '[ -f "$1" ]',
-    '[ -s "$1" ]',
-    '[ -f "$1" ] && [ -s "$1" ] || {',
-    "exit 2",
-    'exec python3 -E -s -X utf8 "$1" hook',
-    "vibe-check@thejuran",
-    "claude plugin uninstall vibe-check@thejuran",
-    "claude plugin install vibe-check@thejuran",
-    "separate terminal",
-    "relaunch",
-)
-
-
-# The hooks.json description's scope sentences (D-14d). The hook runs before
-# every matched tool call in every session; what differs between sessions is
-# whether it blocks.
+# The hooks.json description's scope sentences (D-14d, D-19). The hook runs
+# before every matched tool call in every session; what differs between
+# sessions is whether it blocks.
 DESCRIPTION_NORMAL = (
     "When the plugin is installed correctly, the guard leaves calls from the "
     "main session, the fix agent and other plugins' agents unaffected.")
-DESCRIPTION_MISSING_SCRIPT = (
+DESCRIPTION_CANNOT_START = (
+    "When the guard cannot start (for example Python 3 is not on the PATH), "
+    "or one of its two scripts is missing, empty or not a regular file, Bash, "
+    "file-edit and agent calls in every session are blocked until that is "
+    "repaired; blocking on a guard that cannot start needs Claude Code "
+    "2.1.295 or later.")
+# Phase 70's sentence: false under D-19 (python3 missing now blocks too).
+PHASE70_MISSING_SCRIPT = (
     "When Python is available and the guard's script is missing, Bash, "
     "file-edit and agent calls in every session are blocked until the plugin "
     "is reinstalled.")
@@ -1512,7 +1498,67 @@ OLD_NEVER_FIRES = ("Never fires for the main session, the fix agent, or other "
                    "plugins' agents.")
 PROBLEM_NEVER_FIRES = "unqualified claim that the hook never fires"
 PROBLEM_NO_NORMAL = "description lacks the qualified main-session sentence"
-PROBLEM_NO_MISSING = "description lacks the missing-script consequence"
+PROBLEM_NO_CANNOT_START = "description lacks the cannot-start consequence"
+PROBLEM_PHASE70_SENTENCE = "description keeps the Phase 70 missing-script sentence"
+
+# The chosen hook (D-15, D-19): two exec-form entries under one matcher, each
+# a plain `python3` call with the startup flags and `"onFailure": "block"`.
+# 71-04 writes hooks/hooks.json to exactly this text.
+TARGET_HOOKS_JSON = r"""{
+  "description": "vibe-check: review agents may only run read-only git and may not spawn agents, write files or switch worktrees (FIX-03, 999.20). When the plugin is installed correctly, the guard leaves calls from the main session, the fix agent and other plugins' agents unaffected. When the guard cannot start (for example Python 3 is not on the PATH), or one of its two scripts is missing, empty or not a regular file, Bash, file-edit and agent calls in every session are blocked until that is repaired; blocking on a guard that cannot start needs Claude Code 2.1.295 or later. WebFetch and MCP are outside the git-state guard's scope by decision (D-02): the guard protects the reviewed repo's git state only; those tools cannot change it, and their output is treated as untrusted review input like any file content.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Agent|Task|Write|Edit|MultiEdit|NotebookEdit|EnterWorktree|ExitWorktree",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["-E", "-s", "-X", "utf8", "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py", "hook"],
+            "timeout": 10,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["-E", "-s", "-X", "utf8", "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard_entry.py", "check"],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}
+"""
+
+HOOK_OPTIONS = ("-E", "-s", "-X", "utf8")
+ROOT_SCRIPTS = "${CLAUDE_PLUGIN_ROOT}/scripts/"
+# (script, subcommand) per entry, in order.
+HOOK_ENTRIES = (("gitguard.py", "hook"), ("gitguard_entry.py", "check"))
+HOOKS_REL = "plugins/vibe-check/hooks/hooks.json"
+# Before-sides, by blob id: the literal 2.15.0 hooks.json and the Phase 70
+# hooks.json on main.
+OLD_HOOKS_BLOBS = {"d5acc19": "6315009faaf521782af9e75fd14406494b761c87",
+                   "3400e72c": "a5f148f3760d8a2cfbabb2291bcfec97a1db7414"}
+
+
+def hooks_json_at(rev):
+    """The hooks.json text at `rev` (one of OLD_HOOKS_BLOBS), checked by blob
+    id so a rewritten history cannot swap the before-side."""
+    def git(*args):
+        proc = subprocess.run(["git"] + list(args), cwd=SCRIPTS_DIR,
+                              stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=60)
+        if proc.returncode != 0:
+            raise AssertionError("git %s failed (needs full history): %s"
+                                 % (" ".join(args), proc.stderr))
+        return proc.stdout
+    blob = git("rev-parse", "%s:%s" % (rev, HOOKS_REL)).strip()
+    if blob != OLD_HOOKS_BLOBS[rev]:
+        raise AssertionError("hooks.json at %s is blob %s, want %s"
+                             % (rev, blob, OLD_HOOKS_BLOBS[rev]))
+    return git("cat-file", "blob", blob)
 
 
 def hook_description_problems(desc):
@@ -1524,54 +1570,120 @@ def hook_description_problems(desc):
         problems.append(PROBLEM_NEVER_FIRES)
     if DESCRIPTION_NORMAL not in desc:
         problems.append(PROBLEM_NO_NORMAL)
-    if DESCRIPTION_MISSING_SCRIPT not in desc:
-        problems.append(PROBLEM_NO_MISSING)
+    if DESCRIPTION_CANNOT_START not in desc:
+        problems.append(PROBLEM_NO_CANNOT_START)
+    if PHASE70_MISSING_SCRIPT in desc:
+        problems.append(PROBLEM_PHASE70_SENTENCE)
+    return problems
+
+
+def _entry_problems(index, hook):
+    """The contract of hook entry `index` -> list of problems."""
+    tag = "entry %d: " % index
+    script, word = HOOK_ENTRIES[index]
+    problems = []
+    if not isinstance(hook, dict):
+        return [tag + "not an object"]
+    if hook.get("type") != "command":
+        problems.append(tag + "type is not command")
+    if hook.get("command") != "python3":
+        problems.append(tag + "command is not python3")
+    args = hook.get("args")
+    if not (isinstance(args, list) and all(isinstance(a, str) for a in args)
+            and len(args) >= 2):
+        problems.append(tag + "args are not a list of strings")
+    else:
+        options = args[:-2]
+        if "-E" not in options:
+            problems.append(tag + "args lack -E")
+        if "-s" not in options:
+            problems.append(tag + "args lack -s")
+        if not any(options[i:i + 2] == ["-X", "utf8"]
+                   for i in range(len(options))):
+            problems.append(tag + "args lack -X utf8")
+        if tuple(options) != HOOK_OPTIONS:
+            problems.append(tag + "options are not -E -s -X utf8")
+        if args[-2] != ROOT_SCRIPTS + script:
+            problems.append(tag + "script is not " + ROOT_SCRIPTS + script)
+        if args[-1] != word:
+            problems.append(tag + "subcommand is not " + word)
+    if hook.get("onFailure") != "block":
+        problems.append(tag + "onFailure is not block")
+    timeout = hook.get("timeout")
+    if not (isinstance(timeout, int) and not isinstance(timeout, bool)
+            and 0 < timeout <= 10):
+        problems.append(tag + "timeout not a positive int <= 10")
     return problems
 
 
 def _hooks_json_problems(text):
-    """Static contract check for hooks/hooks.json -> list of problems."""
+    """Static contract check for hooks/hooks.json -> list of problems: one
+    PreToolUse group whose matcher covers every guarded tool, holding exactly
+    the two exec-form entries of TARGET_HOOKS_JSON."""
     problems = []
     try:
         data = json.loads(text)
     except ValueError:
         return ["not valid JSON"]
     try:
-        entry = data["hooks"]["PreToolUse"][0]
-        hook = entry["hooks"][0]
+        groups = data["hooks"]["PreToolUse"]
+        entry = groups[0]
+        hooks = entry["hooks"]
     except (KeyError, IndexError, TypeError):
-        return ["missing hooks.PreToolUse[0].hooks[0]"]
+        return ["missing hooks.PreToolUse[0].hooks"]
+    if len(groups) != 1:
+        problems.append("expected one PreToolUse group")
     matcher = entry.get("matcher")
     if not isinstance(matcher, str):
-        return ["matcher missing"]
+        return problems + ["matcher missing"]
     for tool in GUARDED_TOOLS:
         if not re.fullmatch("(?:%s)" % matcher, tool):
             problems.append("matcher misses " + tool)
-    if hook.get("type") != "command":
-        problems.append("type is not command")
-    if hook.get("command") != "sh":
-        problems.append("command is not sh")
-    args = hook.get("args")
-    if not (isinstance(args, list) and len(args) == 4
-            and all(isinstance(a, str) for a in args)):
-        problems.append("args are not four strings")
-    else:
-        if args[0] != "-c":
-            problems.append("args[0] is not -c")
-        for piece in HOOK_SHELL_PIECES:
-            if piece not in args[1]:
-                problems.append("shell text lacks " + piece)
-        if "${CLAUDE_PLUGIN_ROOT}" in args[1]:
-            problems.append("plugin root spliced into the shell text")
-        if args[2] != "vibe-check-gitguard":
-            problems.append("args[2] is not vibe-check-gitguard")
-        if args[3] != "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py":
-            problems.append("args[3] is not the gitguard script path")
-    timeout = hook.get("timeout")
-    if not (isinstance(timeout, int) and not isinstance(timeout, bool)
-            and 0 < timeout <= 10):
-        problems.append("timeout not a positive int <= 10")
+    if not isinstance(hooks, list) or len(hooks) != len(HOOK_ENTRIES):
+        problems.append("expected two hook entries")
+    if isinstance(hooks, list):
+        for index, hook in enumerate(hooks[:len(HOOK_ENTRIES)]):
+            problems += _entry_problems(index, hook)
     return problems
+
+
+_PORTAL_VAR = re.compile(r"\$(\{[^}]*\}|[A-Za-z_0-9@*#?$!-])")
+_PORTAL_SHELLS = ("sh", "bash", "zsh", "dash")
+PORTAL_INLINE = "inline program"
+PORTAL_VARIABLE = "extra variable"
+PORTAL_SUBSTITUTION = "command substitution"
+PORTAL_WILDCARD = "wildcard"
+PORTAL_PATH = "path not written from the plugin root"
+
+
+def portal_rule_problems(text):
+    """The portal's hook-command rule (70-04's five clauses) over every hook
+    entry's `command` and `args` -> sorted list of clause names broken: no
+    inline program, no variable other than `${CLAUDE_PLUGIN_ROOT}`, no
+    command substitution, no wildcard, every `/`-holding token written from
+    `${CLAUDE_PLUGIN_ROOT}/` (not applied inside an inline program, which is
+    already a problem)."""
+    found = set()
+    for group in json.loads(text)["hooks"]["PreToolUse"]:
+        for hook in group["hooks"]:
+            tokens = [hook["command"]] + list(hook.get("args", []))
+            base = os.path.basename(hook["command"])
+            inline = "-c" in tokens[1:] and (
+                base in _PORTAL_SHELLS or base.startswith("python"))
+            if inline:
+                found.add(PORTAL_INLINE)
+            for tok in tokens:
+                if any(m.group(0) != "${CLAUDE_PLUGIN_ROOT}"
+                       for m in _PORTAL_VAR.finditer(tok)):
+                    found.add(PORTAL_VARIABLE)
+                if "$(" in tok or "`" in tok:
+                    found.add(PORTAL_SUBSTITUTION)
+                if any(c in tok for c in "*?["):
+                    found.add(PORTAL_WILDCARD)
+                if not inline and "/" in tok \
+                        and not tok.startswith("${CLAUDE_PLUGIN_ROOT}/"):
+                    found.add(PORTAL_PATH)
+    return sorted(found)
 
 
 class TestHookScoping(unittest.TestCase):
@@ -1882,6 +1994,10 @@ class TestHookRecording(unittest.TestCase):
 
 
 class TestHooksJson(unittest.TestCase):
+    """Static contract of hooks/hooks.json (D-15, D-19). The live-file tests
+    fail while the live entry is still the Phase 70 `sh -c` form; the mutant
+    tests run on TARGET_HOOKS_JSON and on materialized old texts."""
+
     def _text(self):
         with open(HOOKS_JSON, "r", encoding="utf-8") as fh:
             return fh.read()
@@ -1889,25 +2005,46 @@ class TestHooksJson(unittest.TestCase):
     def test_static_contract(self):
         self.assertEqual(_hooks_json_problems(self._text()), [])
 
-    def _description(self):
-        return json.loads(self._text()).get("description", "")
+    def test_live_file_is_the_target_text(self):
+        self.assertEqual(json.loads(self._text()),
+                         json.loads(TARGET_HOOKS_JSON))
 
     def test_description_scopes_the_hook(self):
-        self.assertEqual(hook_description_problems(self._description()), [])
+        desc = json.loads(self._text()).get("description", "")
+        self.assertEqual(hook_description_problems(desc), [])
+
+    def test_target_static_contract(self):
+        self.assertEqual(_hooks_json_problems(TARGET_HOOKS_JSON), [])
+        desc = json.loads(TARGET_HOOKS_JSON)["description"]
+        self.assertEqual(hook_description_problems(desc), [])
+
+    def test_phase70_text_is_rejected(self):
+        problems = _hooks_json_problems(hooks_json_at("3400e72c"))
+        self.assertIn("entry 0: command is not python3", problems)
+        self.assertIn("expected two hook entries", problems)
+        desc = json.loads(hooks_json_at("3400e72c"))["description"]
+        self.assertIn(PROBLEM_PHASE70_SENTENCE,
+                      hook_description_problems(desc))
+        self.assertIn(PROBLEM_NO_CANNOT_START,
+                      hook_description_problems(desc))
 
     def test_description_mutants_trip(self):
-        desc = self._description()
-        both = DESCRIPTION_NORMAL + " " + DESCRIPTION_MISSING_SCRIPT
+        desc = json.loads(TARGET_HOOKS_JSON)["description"]
         mutants = (
-            ("old never-fires sentence put back", both, OLD_NEVER_FIRES,
-             (PROBLEM_NEVER_FIRES, PROBLEM_NO_NORMAL, PROBLEM_NO_MISSING)),
+            ("old never-fires sentence put back", DESCRIPTION_NORMAL,
+             OLD_NEVER_FIRES, (PROBLEM_NEVER_FIRES, PROBLEM_NO_NORMAL)),
             ("installed-correctly qualifier removed",
              "When the plugin is installed correctly, ", "",
              (PROBLEM_NO_NORMAL,)),
-            ("Python-available qualifier removed",
-             "When Python is available and ", "", (PROBLEM_NO_MISSING,)),
-            ("missing-script sentence removed",
-             " " + DESCRIPTION_MISSING_SCRIPT, "", (PROBLEM_NO_MISSING,)),
+            ("Phase 70 sentence put back", DESCRIPTION_CANNOT_START,
+             PHASE70_MISSING_SCRIPT,
+             (PROBLEM_NO_CANNOT_START, PROBLEM_PHASE70_SENTENCE)),
+            ("version clause removed",
+             "; blocking on a guard that cannot start needs Claude Code "
+             "2.1.295 or later", "", (PROBLEM_NO_CANNOT_START,)),
+            ("FIX-03 removed", "FIX-03, ", "", ("description lacks FIX-03",)),
+            ("fix agent removed", "the fix agent and ", "",
+             ("description lacks fix agent", PROBLEM_NO_NORMAL)),
         )
         for label, old, new, expected in mutants:
             with self.subTest(label):
@@ -1917,69 +2054,92 @@ class TestHooksJson(unittest.TestCase):
                 for problem in expected:
                     self.assertIn(problem, problems)
 
-    def test_static_mutant_matcher_without_agent(self):
-        text = self._text()
-        mutated = text.replace("Agent|", "", 1)
-        self.assertNotEqual(mutated, text)
-        self.assertIn("matcher misses Agent", _hooks_json_problems(mutated))
-
-    def _mutant(self, old, new, problem):
-        text = self._text()
-        mutated = text.replace(old, new, 1)
-        self.assertNotEqual(mutated, text)
+    def _mutant(self, edit, problem):
+        data = json.loads(TARGET_HOOKS_JSON)
+        edit(data["hooks"]["PreToolUse"][0])
+        mutated = json.dumps(data, indent=2)
+        self.assertNotEqual(json.loads(mutated),
+                            json.loads(TARGET_HOOKS_JSON))
         self.assertIn(problem, _hooks_json_problems(mutated))
 
-    def test_static_mutant_without_dash_e(self):
-        self._mutant("python3 -E -s", "python3 -s",
-                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
+    def test_static_mutants(self):
+        def pop(index, key):
+            return lambda g: g["hooks"][index].pop(key)
 
-    def test_static_mutant_without_dash_s(self):
-        self._mutant("python3 -E -s", "python3 -E",
-                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
+        def setkey(index, key, value):
+            return lambda g: g["hooks"][index].__setitem__(key, value)
 
-    def test_static_mutant_without_utf8_mode(self):
-        # 69-REVIEW CR-01: without UTF-8 mode a non-UTF-8 locale makes the
-        # hook fail to decode a non-ASCII command and allow it.
-        self._mutant("-s -X utf8 ", "-s ",
-                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
+        def drop_arg(index, value, count=1):
+            def edit(g):
+                args = g["hooks"][index]["args"]
+                at = args.index(value)
+                del args[at:at + count]
+            return edit
 
-    def test_static_mutant_exit_1(self):
-        self._mutant("exit 2", "exit 1", "shell text lacks exit 2")
+        def swap(g):
+            g["hooks"].reverse()
 
-    def test_static_mutant_non_empty_check(self):
-        self._mutant('[ -f \\"$1\\" ]', '[ -n \\"$1\\" ]',
-                     'shell text lacks [ -f "$1" ]')
+        def outside(g):
+            g["hooks"][1]["args"][-2] = "${CLAUDE_PLUGIN_ROOT}/gitguard_entry.py"
 
-    def test_static_mutant_without_size_test(self):
-        self._mutant(' && [ -s \\"$1\\" ]', "",
-                     'shell text lacks [ -s "$1" ]')
+        def matcher(g):
+            g["matcher"] = g["matcher"].replace("Agent|", "", 1)
+        mutants = (
+            ("onFailure removed from entry 0", pop(0, "onFailure"),
+             "entry 0: onFailure is not block"),
+            ("onFailure removed from entry 1", pop(1, "onFailure"),
+             "entry 1: onFailure is not block"),
+            ("onFailure bogus", setkey(0, "onFailure", "bogus"),
+             "entry 0: onFailure is not block"),
+            ("-X utf8 removed", drop_arg(0, "-X", 2),
+             "entry 0: args lack -X utf8"),
+            ("-E removed", drop_arg(1, "-E"), "entry 1: args lack -E"),
+            ("-s removed", drop_arg(0, "-s"), "entry 0: args lack -s"),
+            ("entry 1 removed", lambda g: g["hooks"].pop(1),
+             "expected two hook entries"),
+            ("entry order swapped", swap,
+             "entry 0: script is not " + ROOT_SCRIPTS + "gitguard.py"),
+            ("script not under scripts/", outside,
+             "entry 1: script is not " + ROOT_SCRIPTS + "gitguard_entry.py"),
+            ("timeout missing", pop(1, "timeout"),
+             "entry 1: timeout not a positive int <= 10"),
+            ("timeout above 10", setkey(0, "timeout", 11),
+             "entry 0: timeout not a positive int <= 10"),
+            ("matcher tool removed", matcher, "matcher misses Agent"),
+            ("command sh", setkey(0, "command", "sh"),
+             "entry 0: command is not python3"),
+        )
+        for label, edit, problem in mutants:
+            with self.subTest(label):
+                self._mutant(edit, problem)
 
-    def test_static_mutant_without_absolute_path_test(self):
-        self._mutant('case \\"$1\\" in /*) ;; *) false ;; esac && ', "",
-                     "shell text lacks " + ABSOLUTE_PATH_TEST)
+    def test_portal_rule_on_known_forms(self):
+        self.assertEqual(portal_rule_problems(TARGET_HOOKS_JSON), [])
+        self.assertEqual(portal_rule_problems(hooks_json_at("d5acc19")), [])
+        self.assertEqual(portal_rule_problems(hooks_json_at("3400e72c")),
+                         sorted([PORTAL_INLINE, PORTAL_VARIABLE,
+                                 PORTAL_WILDCARD]))
 
-    def test_static_mutant_absolute_path_test_accepts_all(self):
-        self._mutant("*) false ;;", "*) true ;;",
-                     "shell text lacks " + ABSOLUTE_PATH_TEST)
-
-    def test_static_mutant_tests_joined_by_or(self):
-        self._mutant('[ -f \\"$1\\" ] && [ -s', '[ -f \\"$1\\" ] || [ -s',
-                     'shell text lacks [ -f "$1" ] && [ -s "$1" ] || {')
-
-    def test_static_mutant_without_exec(self):
-        self._mutant("exec python3", "python3",
-                     'shell text lacks exec python3 -E -s -X utf8 "$1" hook')
-
-    def test_static_mutant_path_in_shell_text(self):
-        self._mutant('utf8 \\"$1\\" hook',
-                     'utf8 \\"${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py'
-                     '\\" hook',
-                     "plugin root spliced into the shell text")
-
-    def test_static_mutant_without_recovery_command(self):
-        self._mutant("claude plugin uninstall vibe-check@thejuran && "
-                     "claude plugin install vibe-check@thejuran", "",
-                     "shell text lacks vibe-check@thejuran")
+    def test_portal_rule_mutants(self):
+        def args_of(*args):
+            def edit(hook):
+                hook["args"] = list(args)
+            return edit
+        mutants = (
+            (PORTAL_INLINE, lambda h: (h.__setitem__("command", "sh"),
+                                       h.__setitem__("args", ["-c", "true"]))),
+            (PORTAL_VARIABLE, args_of("${CLAUDE_PLUGIN_ROOT}/scripts/$X.py")),
+            (PORTAL_SUBSTITUTION, args_of("${CLAUDE_PLUGIN_ROOT}/scripts/"
+                                          "`id`.py")),
+            (PORTAL_WILDCARD, args_of("${CLAUDE_PLUGIN_ROOT}/scripts/*.py")),
+            (PORTAL_PATH, args_of("/tmp/gitguard.py", "hook")),
+        )
+        for clause, edit in mutants:
+            with self.subTest(clause):
+                data = json.loads(TARGET_HOOKS_JSON)
+                edit(data["hooks"]["PreToolUse"][0]["hooks"][1])
+                self.assertEqual(portal_rule_problems(json.dumps(data)),
+                                 [clause])
 
 
 README_MD = os.path.join(os.path.dirname(os.path.dirname(

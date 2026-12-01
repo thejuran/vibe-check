@@ -314,14 +314,20 @@ def run_in(shell, script, cwd, env):
             proc.stderr.decode("utf-8", "replace"))
 
 
-def hook_argv(hooks_json_path, root):
-    """The argv Claude Code spawns for the PreToolUse hook entry of
-    `hooks_json_path`, with `${CLAUDE_PLUGIN_ROOT}` replaced by `root` in
+def hook_argvs(hooks_json_path, root):
+    """One argv per PreToolUse hook entry of `hooks_json_path`, in order, as
+    Claude Code spawns them: `${CLAUDE_PLUGIN_ROOT}` replaced by `root` in
     each argument (exec form: no shell)."""
     with open(hooks_json_path, encoding="utf-8") as fh:
-        hook = json.load(fh)["hooks"]["PreToolUse"][0]["hooks"][0]
-    return [hook["command"]] + [a.replace("${CLAUDE_PLUGIN_ROOT}", root)
-                                for a in hook["args"]]
+        hooks = json.load(fh)["hooks"]["PreToolUse"][0]["hooks"]
+    return [[hook["command"]] + [a.replace("${CLAUDE_PLUGIN_ROOT}", root)
+                                 for a in hook.get("args", [])]
+            for hook in hooks]
+
+
+def hook_argv(hooks_json_path, root):
+    """The argv of the first PreToolUse hook entry (`hook_argvs()[0]`)."""
+    return hook_argvs(hooks_json_path, root)[0]
 
 
 def spawn_hook(argv, payload, cwd, env):
@@ -650,6 +656,8 @@ _POSITIONAL = re.compile(r"\$\{?(\d)\}?")
 _VC_SCRIPT = re.compile(r"\$VC_ROOT/scripts/([A-Za-z0-9_]+\.py)")
 BOUND_VARS = ("$GUARD_PY", "$CONFIG_PY", "$SCORE_PY")
 HOOK_OPERAND = "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py"
+# The second hook entry (D-15, D-19): `gitguard_entry.py check`.
+HOOK_ENTRY_OPERAND = "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard_entry.py"
 TARGETS = ("VC_ROOT", "GUARD_PY", "CONFIG_PY", "SCORE_PY", "HOOK", "OTHER")
 VALUE_OPTIONS = ("-X", "-W")
 
@@ -738,19 +746,28 @@ def helper_calls(text, rel):
     return calls
 
 
-def hook_python_call(text):
-    """The one Python call of hooks.PreToolUse[0].hooks[0] in the hooks.json
+def hook_python_calls(text):
+    """`hook_python_call` for every entry of hooks.PreToolUse[0], in order."""
+    count = len(json.loads(text)["hooks"]["PreToolUse"][0]["hooks"])
+    return [hook_python_call(text, index) for index in range(count)]
+
+
+def hook_python_call(text, index=0):
+    """The one Python call of hooks.PreToolUse[0].hooks[index] in the hooks.json
     `text`, for the exec form (`command` is the interpreter, the operand is
     the first non-option argument) and for a shell wrapper (`command` `sh`,
     `args[0]` `-c`, the call inside `args[1]`, a `"$N"` operand resolved to
     the argument the shell binds to `$N`, `args[2 + N]`)."""
-    hook = json.loads(text)["hooks"]["PreToolUse"][0]["hooks"][0]
+    hook = json.loads(text)["hooks"]["PreToolUse"][0]["hooks"][index]
     command, args = hook["command"], list(hook.get("args", []))
     line = text[:text.index('"command"')].count("\n") + 1
     if _PY_NAME.fullmatch(os.path.basename(command)):
         options, rest = [], list(args)
         while rest and rest[0].startswith("-"):
-            options.append(rest.pop(0))
+            option = rest.pop(0)
+            options.append(option)
+            if option in VALUE_OPTIONS and rest:
+                options.append(rest.pop(0))  # `-X utf8`: the value too
         operand = rest[0] if rest else ""
         return Call(HOOK_REL, line, command, tuple(options), operand, "hook",
                     text)
@@ -817,7 +834,7 @@ def target_class(operand):
         return "VC_ROOT"
     if operand in BOUND_VARS:
         return operand[1:]
-    if operand == HOOK_OPERAND:
+    if operand in (HOOK_OPERAND, HOOK_ENTRY_OPERAND):
         return "HOOK"
     return "OTHER"
 
@@ -1064,12 +1081,22 @@ class Inventory(unittest.TestCase):
         with open(os.path.join(tccv.PLUGIN_ROOT, HOOK_REL),
                   encoding="utf-8") as fh:
             text = fh.read()
-        call = hook_python_call(text)
-        self.assertEqual(call.options, HOOK_OPTIONS)
-        self.assertEqual(hook_flag_problems(call), [])
-        mutant = text.replace("-X utf8 ", "", 1)
-        self.assertNotEqual(mutant, text)
-        self.assertEqual(len(hook_flag_problems(hook_python_call(mutant))), 1)
+        calls = hook_python_calls(text)
+        self.assertEqual(len(calls), 2, "want exactly two hook entries")
+        for index, call in enumerate(calls):
+            with self.subTest(entry=index):
+                self.assertEqual(call.options, HOOK_OPTIONS)
+                self.assertEqual(hook_flag_problems(call), [])
+        for index in range(len(calls)):
+            with self.subTest(mutant_entry=index):
+                data = json.loads(text)
+                args = data["hooks"]["PreToolUse"][0]["hooks"][index]["args"]
+                at = args.index("-X")
+                del args[at:at + 2]
+                mutant = json.dumps(data)
+                self.assertEqual(
+                    len(hook_flag_problems(hook_python_call(mutant, index))),
+                    1)
 
 
 # --------------------------------------------------------------------------- #
