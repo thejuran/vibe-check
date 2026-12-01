@@ -34,20 +34,20 @@ In order:
    # .auth.loggedIn == false; available=true only on exit 0 AND parseable JSON AND .ready == true.
    if [ "$INSTALLED" = true ]; then
      if PROBE=$(node "$CODEX_PLUGIN_ROOT/scripts/codex-companion.mjs" setup --json 2>/dev/null); then PROBE_RC=0; else PROBE_RC=$?; fi
-     PROBE_FACTS=$(printf '%s' "$PROBE" | python3 -I -c '
-   import json, sys
-   rc = int(sys.argv[1])
-   try:
-       p = json.load(sys.stdin)
-   except ValueError:
-       p = None
-   if not isinstance(p, dict):
-       print("true true false"); sys.exit(0)
-   codex = p.get("codex") if isinstance(p.get("codex"), dict) else {}
-   auth = p.get("auth") if isinstance(p.get("auth"), dict) else {}
-   print("false" if codex.get("available") is False else "true",
-         "false" if auth.get("loggedIn") is False else "true",
-         "true" if rc == 0 and p.get("ready") is True else "false")' "$PROBE_RC")
+     PROBE_FACTS=$(printf '%s' "$PROBE" | python3 -I -c 'if 1:
+       import json, sys
+       rc = int(sys.argv[1])
+       try:
+           p = json.load(sys.stdin)
+       except ValueError:
+           p = None
+       if not isinstance(p, dict):
+           print("true true false"); sys.exit(0)
+       codex = p.get("codex") if isinstance(p.get("codex"), dict) else {}
+       auth = p.get("auth") if isinstance(p.get("auth"), dict) else {}
+       print("false" if codex.get("available") is False else "true",
+             "false" if auth.get("loggedIn") is False else "true",
+             "true" if rc == 0 and p.get("ready") is True else "false")' "$PROBE_RC")
      read -r INSTALLED AUTHENTICATED AVAILABLE <<< "$PROBE_FACTS"
    fi
 
@@ -77,11 +77,11 @@ In order:
 
    # Envelope built with a JSON encoder from argv, never string-spliced. A value other than
    # true/false passes through as a string, and the gate refuses it (fail closed).
-   if CODEX_DECISION=$(python3 -I -c '
-   import json, sys
-   a = sys.argv[1:]
-   b = {"true": True, "false": False}
-   print(json.dumps({"mode": a[0], "facts": {k: b.get(v, v) for k, v in zip(a[1::2], a[2::2])}}))' \
+   if CODEX_DECISION=$(python3 -I -c 'if 1:
+       import json, sys
+       a = sys.argv[1:]
+       b = {"true": True, "false": False}
+       print(json.dumps({"mode": a[0], "facts": {k: b.get(v, v) for k, v in zip(a[1::2], a[2::2])}}))' \
        "$CODEX_MODE" installed "$INSTALLED" authenticated "$AUTHENTICATED" available "$AVAILABLE" \
        timeout_binary "$TIMEOUT_OK" focus_readable "$FOCUS_OK" dirty "$DIRTY" phase_start_is_ancestor "$PHASE_START_OK" \
        head_is_upper "$HEAD_IS_UPPER" a_is_ancestor_of_b "$A_ANC_B" head_is_pr_head "$HEAD_IS_PR" \

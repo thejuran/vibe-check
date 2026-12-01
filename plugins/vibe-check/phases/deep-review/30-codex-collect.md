@@ -38,19 +38,19 @@ This override **AUGMENTS the INPUT** to the unchanged shared Phase 3 in `$VC_ROO
    DIFF_LIST=$(mktemp "${TMPDIR:-/tmp}/vc.XXXXXX")
    git diff --name-only -z <the Phase-0 range arguments> > "$DIFF_LIST"   # plus untracked files where Phase 0 includes them
    ROOT=$(git rev-parse --show-toplevel)
-   if CODEX_AGENT_JSON=$(python3 -I -c '
-   import json, sys
-   try:
-       with open(sys.argv[1]) as fh:
-           payload = json.load(fh)
-   except (OSError, ValueError):
-       sys.exit(3)
-   result = payload.get("result") if isinstance(payload, dict) else None
-   if not isinstance(result, dict) or payload.get("parseError"):
-       sys.exit(3)
-   with open(sys.argv[2], "rb") as fh:
-       files = [f.decode("utf-8", "surrogateescape") for f in fh.read().split(b"\0") if f]
-   print(json.dumps({"result": result, "diff_files": files, "root": sys.argv[3]}))' \
+   if CODEX_AGENT_JSON=$(python3 -I -c 'if 1:
+       import json, sys
+       try:
+           with open(sys.argv[1]) as fh:
+               payload = json.load(fh)
+       except (OSError, ValueError):
+           sys.exit(3)
+       result = payload.get("result") if isinstance(payload, dict) else None
+       if not isinstance(result, dict) or payload.get("parseError"):
+           sys.exit(3)
+       with open(sys.argv[2], "rb") as fh:
+           files = [f.decode("utf-8", "surrogateescape") for f in fh.read().split(b"\0") if f]
+       print(json.dumps({"result": result, "diff_files": files, "root": sys.argv[3]}))' \
        "$CODEX_OUT" "$DIFF_LIST" "$ROOT" | python3 -E -s "$VC_ROOT/scripts/codex_translate.py"); then
      printf '%s\n' "$CODEX_AGENT_JSON"   # {"agent": "codex-adversarial", "findings": [...], "agent_notes": [...]}
    else
