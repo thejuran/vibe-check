@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
-status: "Phase 70 merged (PR #17) — ready to discuss Phase 71"
-last_updated: "2026-12-01T15:38:16.000Z"
-last_activity: "2026-12-01 -- Phase 70 merged via PR #17 (squash 3400e72c, main CI green 3.11 + 3.14 run 46679596138); main now requires offline (3.11) + offline (3.14); phase branch deleted; next: /bm:discuss-phase 71 on feat/v2.16-phase-71"
+status: "Phase 71 context gathered — ready to plan"
+last_updated: "2026-12-01T18:00:00.000Z"
+last_activity: "2026-12-01 -- Phase 71 discussed (71-CONTEXT.md D-01..D-18, commit c5a6a3a8): full live batch approved (minimal runs), every non-portal check required, release held until all pass; next: /bm:plan-phase 71"
 progress:
   total_phases: 6
   completed_phases: 5
   total_plans: 46
   completed_plans: 46
   percent: 83
-stopped_at: "Phase 70 merged (PR #17); main protected — ready to discuss Phase 71"
+stopped_at: "Phase 71 context gathered — ready to plan"
 ---
 
 # Project State
@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 
 Phase: 71
 Plan: Not started
-Status: Phase 70 merged (PR #17) — ready to discuss Phase 71
-Last activity: 2026-12-01 -- Phase 70 merged via PR #17 (squash 3400e72c); main requires offline (3.11) + offline (3.14)
+Status: Phase 71 context gathered — ready to plan
+Last activity: 2026-12-01 -- Phase 71 context gathered (71-CONTEXT.md, c5a6a3a8)
 
 ## Operator Next Steps
 
