@@ -1476,11 +1476,15 @@ def _read_blocks(repo):
         return [json.loads(line) for line in fh.read().splitlines()]
 
 
-# The pieces the hook's `sh -c` text must hold: the script-path check (a
-# regular file joined to a non-empty test; `-s` alone is true for a
-# directory), the blocking exit, the flagged exec of the unchanged script, and
-# the recovery steps that work from outside the blocked session.
+# The pieces the hook's `sh -c` text must hold: the script-path check (an
+# absolute path, so an unexpanded `${CLAUDE_PLUGIN_ROOT}` or a relative path
+# never resolves inside the reviewed repository; then a regular file joined to
+# a non-empty test; `-s` alone is true for a directory), the blocking exit,
+# the flagged exec of the unchanged script, and the recovery steps that work
+# from outside the blocked session.
+ABSOLUTE_PATH_TEST = 'case "$1" in /*) ;; *) false ;; esac && [ -f "$1" ]'
 HOOK_SHELL_PIECES = (
+    ABSOLUTE_PATH_TEST,
     '[ -f "$1" ]',
     '[ -s "$1" ]',
     '[ -f "$1" ] && [ -s "$1" ] || {',
@@ -1938,6 +1942,14 @@ class TestHooksJson(unittest.TestCase):
     def test_static_mutant_without_size_test(self):
         self._mutant(' && [ -s \\"$1\\" ]', "",
                      'shell text lacks [ -s "$1" ]')
+
+    def test_static_mutant_without_absolute_path_test(self):
+        self._mutant('case \\"$1\\" in /*) ;; *) false ;; esac && ', "",
+                     "shell text lacks " + ABSOLUTE_PATH_TEST)
+
+    def test_static_mutant_absolute_path_test_accepts_all(self):
+        self._mutant("*) false ;;", "*) true ;;",
+                     "shell text lacks " + ABSOLUTE_PATH_TEST)
 
     def test_static_mutant_tests_joined_by_or(self):
         self._mutant('[ -f \\"$1\\" ] && [ -s', '[ -f \\"$1\\" ] || [ -s',

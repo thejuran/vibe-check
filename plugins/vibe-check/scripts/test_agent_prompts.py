@@ -625,10 +625,13 @@ DISCLOSURE_LINE = ("▶ Running Codex (configured default) adversarial review in
 CONFIGURED_LABEL = "Codex (configured default)"
 NO_MODEL_PHRASE = "passes no model"
 FIXED_MODEL = re.compile(r"GPT-\d")
-FAILED_LINES = ("✗ Codex failed: hit the 300 s limit (code: timeout)",
-                "✗ Codex failed: exited with an error (code: timeout)",
-                "✗ Codex failed: no result arrived (code: timeout)",
-                "✗ Codex failed: output unreadable (code: timeout)")
+# The printed failed lines carry no `(code: …)` suffix: the saved reason code
+# stays `timeout`, which would misdescribe a crash or unreadable output.
+FAILED_LINES = ("✗ Codex failed: hit the 300 s limit",
+                "✗ Codex failed: exited with an error",
+                "✗ Codex failed: no result arrived",
+                "✗ Codex failed: output unreadable")
+CODE_SUFFIX = "(code:"
 OUTCOME_HEAD = "5. **ONE unconditional Codex outcome line"
 ONE_LINE_RULE = "EXACTLY ONE Codex-status line — never zero, never two"
 NO_NEW_SLUGS = "Do NOT invent new slugs"
@@ -668,7 +671,7 @@ def codex_outcome_problems(collect_text):
         problems.append("no failed bullet")
     else:
         for text in FAILED_LINES:
-            if text not in failed:
+            if "`%s`" % text not in failed:
                 problems.append("failed bullet lacks %r" % text)
         if "`CODEX_FAIL`" not in failed or FAIL_SOURCE not in failed:
             problems.append("failed text not chosen by CODEX_FAIL alone")
@@ -684,6 +687,18 @@ def codex_outcome_problems(collect_text):
     prominence = _bullet(lines, PROMINENCE_HEAD)
     if prominence is None or "✗ Codex failed" not in prominence:
         problems.append("prominence does not name the failed form")
+    return problems
+
+
+def failed_line_suffix_problems(texts):
+    """One problem per {rel: text} line that names the `✗ Codex failed` line
+    and still prints a `(code: …)` suffix on it."""
+    problems = []
+    for rel in sorted(texts):
+        for number, line in enumerate(texts[rel].splitlines(), 1):
+            if "✗ Codex failed" in line and CODE_SUFFIX in line:
+                problems.append("%s:%d: failed line prints a code suffix"
+                                % (rel, number))
     return problems
 
 
@@ -2137,7 +2152,9 @@ class TestCodexOutcomeAndLabel(unittest.TestCase):
         self._outcome_mutant("- **failed**", "- **dropped**", "no failed bullet")
         for text in FAILED_LINES:
             with self.subTest(text=text):
-                self._outcome_mutant(text, text.replace(" (code: timeout)", ""),
+                self._outcome_mutant("`%s`" % text, "`%s (code: timeout)`" % text,
+                                     "failed bullet lacks %r" % text)
+                self._outcome_mutant("`%s`" % text, "`✗ Codex failed: timeout`",
                                      "failed bullet lacks %r" % text)
         self._outcome_mutant(FAIL_SOURCE, "or from stderr",
                              "failed text not chosen by CODEX_FAIL alone")
@@ -2153,6 +2170,20 @@ class TestCodexOutcomeAndLabel(unittest.TestCase):
         self.assertIsNotNone(prominence)
         self._outcome_mutant(prominence, prominence.replace("✗ Codex failed", "failed"),
                              "prominence does not name the failed form")
+
+    def test_failed_line_has_no_code_suffix(self):
+        texts = {COLLECT: read(COLLECT), CONTRACT: read(CONTRACT)}
+        self.assertEqual(failed_line_suffix_problems(texts), [])
+
+    def test_failed_line_code_suffix_trips(self):
+        for rel in (COLLECT, CONTRACT):
+            texts = {COLLECT: read(COLLECT), CONTRACT: read(CONTRACT)}
+            old = next(ln for ln in texts[rel].splitlines() if "✗ Codex failed" in ln)
+            with self.subTest(rel=rel):
+                texts[rel] = texts[rel].replace(old, old + " (code: timeout)", 1)
+                problems = failed_line_suffix_problems(texts)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("%s:" % rel, problems[0])
 
     def test_skipped_bullet_offering_collection_slug_trips(self):
         c = read(COLLECT)

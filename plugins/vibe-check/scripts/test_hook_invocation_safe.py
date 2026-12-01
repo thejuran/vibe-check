@@ -26,8 +26,13 @@ CANDIDATE SIDE. The live hooks/hooks.json with the live plugin root.
                       Python
     HookFailClosed    every named failure case (script missing, script 0
                       bytes, script path is a directory, plugin root empty,
-                      plugin root absent, plugin folder empty) blocks, and
-                      each case has a hook-entry mutant that lets it through
+                      plugin root absent, plugin folder empty, script path
+                      relative, plugin root not expanded) blocks, and each
+                      case has a hook-entry mutant that lets it through
+    HookRelativePath  a script path that is not absolute (a relative path,
+                      or `${CLAUDE_PLUGIN_ROOT}` left unexpanded) blocks with
+                      the recovery line even when the working folder holds a
+                      non-empty script at that path, and never runs it
     HookValidScript   with an intact script every decision equals 2.15.0, and
                       a mutant that refuses a valid script is reported
     HookDifferential  every present-script decision equals 2.15.0 (rc, stdout,
@@ -75,6 +80,7 @@ LISTED_DIFFERENCES = (
     "python3-missing-notice",
     "non-utf8-locale",
     "empty-script-blocked",
+    "relative-script-path-blocked",
 )
 
 # A non-UTF-8 locale whose codec rejects the UTF-8 bytes of NON_ASCII_COMMAND
@@ -216,6 +222,8 @@ ROW_DIRECTORY = "script path is a directory"
 ROW_ROOT_EMPTY = "plugin root empty"
 ROW_ROOT_ABSENT = "plugin root absent"
 ROW_FOLDER_EMPTY = "plugin folder empty"
+ROW_RELATIVE = "script path relative"
+ROW_UNEXPANDED = "plugin root not expanded"
 ROW_ALL_MISSING = "all scripts missing"
 ROW_ALL_EMPTY = "all scripts 0 bytes"
 ROW_ALL_DIRECTORIES = "all scripts are directories"
@@ -223,8 +231,15 @@ ROW_ALL_DIRECTORIES = "all scripts are directories"
 # The four failure cases D-14b names; "plugin root absent" and "plugin folder
 # empty" are the D-14a forms of the missing-script case.
 NAMED_FAILURE_ROWS = (ROW_MISSING, ROW_DIRECTORY, ROW_ROOT_EMPTY, ROW_EMPTY)
+# A script path that is not absolute: the plugin root text as the shell would
+# see it, and a non-empty script planted at that path inside the working
+# folder (the reviewed repository).
+PATH_ROW_ROOTS = ((ROW_RELATIVE, "."),
+                  (ROW_UNEXPANDED, "${CLAUDE_PLUGIN_ROOT}"))
+PATH_ROWS = tuple(row for row, _root in PATH_ROW_ROOTS)
 SINGLE_ROWS = (ROW_ROOT_EMPTY, ROW_ROOT_ABSENT, ROW_FOLDER_EMPTY,
-               ROW_MISSING, ROW_EMPTY, ROW_DIRECTORY)
+               ROW_MISSING, ROW_EMPTY, ROW_DIRECTORY) + PATH_ROWS
+REPO_SCRIPT_RAN = "REPO_SCRIPT_RAN"
 
 
 def hook_entries(hooks_json_text):
@@ -270,12 +285,29 @@ def _break_path(root, rel, kind):
             fh.write("placeholder\n")
 
 
-def build_row_root(cleanups, row, rels):
+def plant_repo_scripts(planted, root_text, rels):
+    """Write, at each `rels` path under `root_text` resolved against the
+    planted repository, a non-empty script that creates REPO_SCRIPT_RAN in
+    the planted marker folder and exits 0."""
+    for rel in rels:
+        path = os.path.join(planted.repo, root_text, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(thi._planted_source(
+                os.path.join(planted.marker_dir, REPO_SCRIPT_RAN)))
+
+
+def build_row_root(cleanups, row, rels, planted=None):
     """A plugin root in the state of matrix `row` -> the root text (the
     empty text for "plugin root empty"). `rels` are the named paths the row
-    breaks (all of them for the "all scripts" rows)."""
+    breaks (all of them for the "all scripts" rows). For a path row the
+    scripts are planted inside `planted`'s repository."""
     if row == ROW_ROOT_EMPTY:
         return ""
+    if row in PATH_ROWS:
+        root_text = dict(PATH_ROW_ROOTS)[row]
+        plant_repo_scripts(planted, root_text, rels)
+        return root_text
     base = tsbp._temp_dir(cleanups, "hook-row-")
     if row == ROW_ROOT_ABSENT:
         return os.path.join(base, "gone")
@@ -301,6 +333,8 @@ def matrix_rows(hooks_json_text):
                 name = kind if len(rels) == 1 else "%s (%s)" % (
                     kind, os.path.basename(rel))
                 rows.append((name, kind, [rel]))
+        elif kind in PATH_ROWS:
+            rows.append((kind, kind, rels))
         else:
             rows.append((kind, kind, []))
     if len(rels) > 1:
@@ -322,8 +356,8 @@ def fail_open_rows(hooks_json_text):
     reported = []
     try:
         for name, kind, rels in matrix_rows(hooks_json_text):
-            root = build_row_root(cleanups, kind, rels)
             planted = thi.PlantedRepo(cleanups)
+            root = build_row_root(cleanups, kind, rels, planted)
             payload = tgg._payload(None, command="git status",
                                    cwd=planted.repo)
             rcs = [start_outcome(argv, payload, planted.repo, planted.env())
@@ -507,6 +541,8 @@ SIZE_TEST = ' && [ -s \\"$1\\" ]'
 FILE_TEST = '[ -f \\"$1\\" ] && '
 JOINED = '[ -f \\"$1\\" ] && [ -s'
 JOINED_BY_OR = '[ -f \\"$1\\" ] || [ -s'
+ABSOLUTE_TEST = 'case \\"$1\\" in /*) ;; *) false ;; esac && '
+NOT_ABSOLUTE_ARM = "*) false ;;"
 
 
 def _mutant_or_fail(case, text, old, new):
@@ -539,6 +575,8 @@ class HookFailClosed(unittest.TestCase):
                                                      "exit 1"),
             "(d) tests joined by ||": _mutant_or_fail(self, text, JOINED,
                                                       JOINED_BY_OR),
+            "(e) absolute-path test removed": _mutant_or_fail(
+                self, text, ABSOLUTE_TEST, ""),
         }
 
     def test_live_hook_blocks_every_case(self):
@@ -555,7 +593,7 @@ class HookFailClosed(unittest.TestCase):
         self.assertEqual(fail_open_rows(live_text()), [])
         reports = {label: fail_open_rows(text)
                    for label, text in self._mutants().items()}
-        for row in NAMED_FAILURE_ROWS:
+        for row in NAMED_FAILURE_ROWS + PATH_ROWS:
             with self.subTest(row):
                 covering = sorted(label for label, rows in reports.items()
                                   if row in rows)
@@ -588,6 +626,91 @@ class HookFailClosed(unittest.TestCase):
     def test_mutant_tests_joined_by_or(self):
         mutant = _mutant_or_fail(self, live_text(), JOINED, JOINED_BY_OR)
         self.assertIn(ROW_EMPTY, fail_open_rows(mutant))
+
+    def test_mutant_without_absolute_path_test(self):
+        # The 70-04 entry: a relative or unexpanded script path resolved
+        # against the reviewed repository and ran the script found there.
+        mutant = _mutant_or_fail(self, live_text(), ABSOLUTE_TEST, "")
+        self.assertEqual(fail_open_rows(mutant), list(PATH_ROWS))
+
+    def test_mutant_absolute_path_test_accepts_all(self):
+        mutant = _mutant_or_fail(self, live_text(), NOT_ABSOLUTE_ARM,
+                                 "*) true ;;")
+        self.assertEqual(fail_open_rows(mutant), list(PATH_ROWS))
+
+
+class HookRelativePath(unittest.TestCase):
+    """A script path that is not absolute never resolves inside the
+    reviewed repository: it blocks with the recovery line and the script
+    planted at that path in the working folder never runs."""
+
+    PATHS = (("relative", "scripts/gitguard.py"),
+             ("dot-relative", "./scripts/gitguard.py"),
+             ("unexpanded plugin root",
+              "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py"))
+
+    def _run(self, argv, planted):
+        return thi.spawn_hook(
+            argv, tgg._payload(None, command="git status", cwd=planted.repo),
+            planted.repo, planted.env())
+
+    def test_planted_script_path_blocks(self):
+        for label, path in self.PATHS:
+            with self.subTest(label):
+                planted = thi.PlantedRepo(self)
+                plant_repo_scripts(planted, "", [path])
+                argv = live_argv()
+                argv[-1] = path
+                rc, out, err = self._run(argv, planted)
+                self.assertEqual(planted.seen(), [])
+                assert_recovery_line(self, rc, out, err, path)
+
+    def test_valid_script_copy_at_relative_path_blocks(self):
+        planted = thi.PlantedRepo(self)
+        copy_scripts(planted.repo)
+        rel = os.path.join("scripts", "gitguard.py")
+        self.assertGreater(os.path.getsize(os.path.join(planted.repo, rel)), 0)
+        argv = live_argv()
+        argv[-1] = rel
+        rc, out, err = self._run(argv, planted)
+        self.assertEqual(planted.seen(), [])
+        assert_recovery_line(self, rc, out, err, rel)
+
+    def test_unexpanded_root_from_the_entry_blocks(self):
+        literal = "${CLAUDE_PLUGIN_ROOT}"
+        planted = thi.PlantedRepo(self)
+        plant_repo_scripts(planted, literal, [SCRIPT_REL])
+        argv = live_argv(literal)
+        self.assertEqual(argv[-1], literal + "/" + SCRIPT_REL)
+        rc, out, err = self._run(argv, planted)
+        self.assertEqual(planted.seen(), [])
+        assert_recovery_line(self, rc, out, err, argv[-1])
+
+    def test_absolute_planted_script_still_runs(self):
+        # Control: the same planted script named by an absolute path runs,
+        # so the blocks above are caused by the path form alone.
+        planted = thi.PlantedRepo(self)
+        plant_repo_scripts(planted, "", [SCRIPT_REL])
+        argv = live_argv(planted.repo)
+        rc, _out, err = self._run(argv, planted)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(planted.seen(), [REPO_SCRIPT_RAN])
+
+    def test_mutant_without_absolute_path_test_runs_repo_code(self):
+        mutant = _mutant_or_fail(self, live_text(), ABSOLUTE_TEST, "")
+        folder = tsbp._temp_dir(self, "hook-no-abs-")
+        path = os.path.join(folder, "hooks.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(mutant)
+        for label, rel in self.PATHS:
+            with self.subTest(label):
+                planted = thi.PlantedRepo(self)
+                plant_repo_scripts(planted, "", [rel])
+                argv = thi.hook_argv(path, LIVE_ROOT)
+                argv[-1] = rel
+                rc, _out, err = self._run(argv, planted)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(planted.seen(), [REPO_SCRIPT_RAN])
 
 
 class HookValidScript(unittest.TestCase):
@@ -638,7 +761,29 @@ class HookDifferential(unittest.TestCase):
                                               "missing-script-message",
                                               "python3-missing-notice",
                                               "non-utf8-locale",
-                                              "empty-script-blocked"))
+                                              "empty-script-blocked",
+                                              "relative-script-path-blocked"))
+
+        with self.subTest("relative-script-path-blocked"):
+            # 2.15.0 given an unexpanded `${CLAUDE_PLUGIN_ROOT}` ran the
+            # script found at that path inside the reviewed repository.
+            literal = "${CLAUDE_PLUGIN_ROOT}"
+            old_root = thi.materialize_v215(self)
+            planted = thi.PlantedRepo(self)
+            plant_repo_scripts(planted, literal, [SCRIPT_REL])
+            payload = tgg._payload(None, command="git status",
+                                   cwd=planted.repo)
+            rc_old, _out, err_old = thi.spawn_hook(
+                old_argv(old_root, literal), payload, planted.repo,
+                planted.env())
+            self.assertEqual(rc_old, 0, err_old)
+            self.assertIn(REPO_SCRIPT_RAN, planted.seen())
+            planted.reset()
+            argv = live_argv(literal)
+            rc, out, err = thi.spawn_hook(argv, payload, planted.repo,
+                                          planted.env())
+            self.assertEqual(planted.seen(), [])
+            assert_recovery_line(self, rc, out, err, argv[-1])
 
         with self.subTest("empty-script-blocked"):
             # 2.15.0 ran a 0-byte gitguard.py and allowed the call.
