@@ -5,8 +5,10 @@ Three locks, each with one mutant per rule:
 - check-log: the suite's summary line must show exactly 5 deselected and no
   failure or error, so a left-out id that matches no real test is caught.
 - check-skips: the tests that skipped themselves (read from pytest's junit
-  result file) must equal the recorded (test id, reason) set, and an
-  unrecorded list never passes.
+  result file) must equal the (test id, reason) set recorded for the Python
+  version the guard runs on, an unrecorded list never passes, and a version
+  with no entry stops instead of borrowing another version's set. The
+  recorded versions must equal the workflow's matrix versions.
 
 Every mutant starts from a passing input, asserts it passes, applies one
 change, asserts the input really changed, then asserts the failure.
@@ -32,11 +34,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GUARD_PY = os.path.join(HERE, "left_out_guard.py")
 REPO_ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 LIST_FILE = os.path.join(REPO_ROOT, ".github", "ci-left-out-tests.txt")
+WORKFLOW_FILE = os.path.join(REPO_ROOT, ".github", "workflows", "offline-suite.yml")
 
 LIST_STOP = "LEFT-OUT LIST DIFFERS FROM THE RECORDED FIVE — STOPPING"
 DESELECT_STOP = "DESELECT COUNT IS NOT 5 — STOPPING"
 FAILURE_STOP = "SUITE LOG SHOWS A FAILURE — STOPPING"
-NOT_RECORDED_STOP = "SKIP LIST NOT YET RECORDED — THIS IS A RECORDING RUN, NOT A GREEN RUN — STOPPING"
+NOT_RECORDED_STOP_FOR = ("SKIP LIST NOT YET RECORDED FOR PYTHON %s"
+                         " — THIS IS A RECORDING RUN, NOT A GREEN RUN — STOPPING")
+NOT_RECORDED_STOP = NOT_RECORDED_STOP_FOR % "3.14"
+NO_ENTRY_STOP_FOR = "NO RECORDED SKIP LIST FOR PYTHON %s — STOPPING"
 SKIP_STOP = "SKIPPED SET DIFFERS FROM THE RECORDED LIST — STOPPING"
 COUNT_STOP = "SKIP COUNT IN THE LOG AND THE RESULT FILE DISAGREE — STOPPING"
 
@@ -277,15 +283,34 @@ class TestCheckLog(TmpCase):
 # check-skips (D-20)
 # --------------------------------------------------------------------------
 
+# The version the synthetic check-skips runs below pretend to run on, unless a
+# test names another one.
+RUN_VERSION = "3.14"
+
+
+def guard_patches(mapping, version):
+    """Patch the guard's recorded mapping (unless mapping is None) and the
+    version it believes it is running on."""
+    stack = contextlib.ExitStack()
+    if mapping is not None:
+        stack.enter_context(mock.patch.object(log_guard, "RECORDED_SKIPS", mapping))
+    stack.enter_context(mock.patch.object(log_guard, "running_python", lambda: version))
+    return stack
+
+
 class SkipCase(TmpCase):
     def files(self, cases=None, summary=GOOD_SUMMARY):
         cases = GOOD_CASES if cases is None else cases
         return (self.write("r.xml", junit_text(cases)), self.write("s.log", log_text(summary)))
 
-    def skips(self, recorded, cases=None, summary=GOOD_SUMMARY):
-        xml, logp = self.files(cases, summary)
-        with mock.patch.object(log_guard, "RECORDED_SKIPS", recorded):
+    def check(self, xml, logp, mapping, version=RUN_VERSION):
+        with guard_patches(mapping, version):
             return run_main(["check-skips", xml, logp])
+
+    def skips(self, recorded, cases=None, summary=GOOD_SUMMARY, version=RUN_VERSION):
+        """check-skips with `recorded` as the entry for `version` (the only key)."""
+        xml, logp = self.files(cases, summary)
+        return self.check(xml, logp, {version: recorded}, version)
 
     def assert_good_passes(self):
         code, out, _err = self.skips(GOOD_PAIRS)
@@ -327,20 +352,26 @@ def _cases_skipping(pairs):
     return rows
 
 
+def pinned_314():
+    return log_guard.RECORDED_SKIPS["3.14"]
+
+
 class TestPinnedSkipList(SkipCase):
     def pinned_files(self):
-        pinned = log_guard.RECORDED_SKIPS
+        pinned = pinned_314()
         summary = ("4319 passed, %d skipped, 5 deselected, 5298 subtests passed in 209.65s"
                    % len(pinned))
         return self.files(_cases_skipping(pinned), summary)
 
     def run_pinned(self, recorded):
+        """check-skips on Python 3.14 with the live mapping, its 3.14 entry replaced."""
         xml, logp = self.pinned_files()
-        with mock.patch.object(log_guard, "RECORDED_SKIPS", recorded):
-            return run_main(["check-skips", xml, logp])
+        mapping = dict(log_guard.RECORDED_SKIPS)
+        mapping["3.14"] = recorded
+        return self.check(xml, logp, mapping, "3.14")
 
     def test_skip_list_is_recorded(self):
-        pinned = log_guard.RECORDED_SKIPS
+        pinned = pinned_314()
         self.assertIsNotNone(pinned)
         self.assertEqual(len(pinned), RECORDED_SKIP_COUNT_AT_PIN)
         self.assertEqual(log_guard.skip_list_problems(pinned), [])
@@ -354,8 +385,9 @@ class TestPinnedSkipList(SkipCase):
                 self.assertIn(func, funcs)
 
     def test_pinned_set_passes_unpatched(self):
+        # The live mapping, unpatched; only the running version is forced.
         xml, logp = self.pinned_files()
-        code, out, _err = run_main(["check-skips", xml, logp])
+        code, out, _err = self.check(xml, logp, None, "3.14")
         self.assertEqual(code, 0)
         self.assertIn("skipped set matches the recorded %d" % RECORDED_SKIP_COUNT_AT_PIN, out)
 
@@ -365,7 +397,7 @@ class TestPinnedSkipList(SkipCase):
         self.assertIn(NOT_RECORDED_STOP, err)
 
     def test_break_one_pair_removed_reports_unexpected(self):
-        pinned = log_guard.RECORDED_SKIPS
+        pinned = pinned_314()
         removed = pinned[1:]
         self.assertEqual(len(removed), len(pinned) - 1)
         code, _out, err = self.run_pinned(removed)
@@ -374,7 +406,7 @@ class TestPinnedSkipList(SkipCase):
         self.assertIn("unexpected %s — %s" % pinned[0], err)
 
     def test_break_one_pair_added_reports_missing(self):
-        pinned = log_guard.RECORDED_SKIPS
+        pinned = pinned_314()
         self.assertNotIn(EXTRA_SKIP_PAIR, pinned)
         added = tuple(sorted(pinned + (EXTRA_SKIP_PAIR,)))
         self.assertEqual(len(added), len(pinned) + 1)
@@ -384,7 +416,7 @@ class TestPinnedSkipList(SkipCase):
         self.assertIn("missing %s — %s" % EXTRA_SKIP_PAIR, err)
 
     def test_break_one_reason_changed_reports_unexpected_and_missing(self):
-        pinned = log_guard.RECORDED_SKIPS
+        pinned = pinned_314()
         test_id, reason = pinned[0]
         changed_reason = reason[:-1] + ("X" if reason[-1] != "X" else "Y")
         changed = ((test_id, changed_reason),) + pinned[1:]
@@ -505,8 +537,7 @@ class TestCheckSkipsCount(SkipCase):
 class TestCheckSkipsUnusable(SkipCase):
     def run_with(self, xml_path, logp=None):
         logp = logp or self.write("s.log", log_text(GOOD_SUMMARY))
-        with mock.patch.object(log_guard, "RECORDED_SKIPS", GOOD_PAIRS):
-            return run_main(["check-skips", xml_path, logp])
+        return self.check(xml_path, logp, {RUN_VERSION: GOOD_PAIRS})
 
     def test_missing_result_file(self):
         self.assertEqual(self.run_with(os.path.join(self.tmp, "nope.xml"))[0], 2)
@@ -551,6 +582,161 @@ class TestRecordedListRuleAtRuntime(SkipCase):
                                      GOOD_SUMMARY.replace("2 skipped", "3 skipped"))
         self.assertEqual(code, 1)
         self.assertIn(bad_id, err)
+
+
+# --------------------------------------------------------------------------
+# One recorded skip set per Python version (D-20, extended per D-13)
+# --------------------------------------------------------------------------
+
+# The 3.14 set as pinned on 2026-11-14, written out here so a change to the
+# guard's copy is caught character for character.
+PINNED_314 = (
+    ("plugins/vibe-check/scripts/test_lanearchive.py::TestSandboxTempRoot::"
+     "test_real_sandbox_root_tmp_and_private_tmp_forms",
+     "no sandbox temp root on this machine"),
+    ("plugins/vibe-check/scripts/test_replay.py::TestReconstruction::"
+     "test_transcript_recovery_covers_survivor_agents",
+     "Phase-40 transcripts are local-only (gitignored); "
+     "a linked worktree has none to recover from"),
+)
+
+MATRIX_LINE = "python: ['3.11', '3.14']"
+
+
+def workflow_matrix_versions(workflow_text):
+    """The values of the workflow's one-line `python: [...]` matrix list, or None."""
+    for line in workflow_text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("python:"):
+            value = stripped[len("python:"):].strip()
+            if value.startswith("[") and value.endswith("]"):
+                return [v.strip().strip("'\"") for v in value[1:-1].split(",") if v.strip()]
+    return None
+
+
+def version_key_problems(recorded, workflow_text):
+    """Named differences between the recorded versions and the workflow matrix."""
+    versions = workflow_matrix_versions(workflow_text)
+    if versions is None:
+        return ["the workflow has no python matrix list"]
+    if not isinstance(recorded, dict):
+        return ["recorded skips are not keyed by Python version: %r" % (type(recorded).__name__,)]
+    problems = ["matrix version %s has no recorded skip entry" % v
+                for v in versions if v not in recorded]
+    problems += ["recorded skip entry %s is not in the workflow matrix" % k
+                 for k in sorted(recorded) if k not in versions]
+    return problems
+
+
+def _workflow_text():
+    with open(WORKFLOW_FILE, encoding="utf-8") as fh:
+        return fh.read()
+
+
+class TestPerVersionSkipList(SkipCase):
+    def pinned_files(self):
+        summary = ("4319 passed, 2 skipped, 5 deselected, 5298 subtests passed in 209.65s")
+        return self.files(_cases_skipping(PINNED_314), summary)
+
+    # ---- keys versus the workflow matrix
+
+    def test_keys_equal_the_workflow_matrix(self):
+        self.assertIsInstance(log_guard.RECORDED_SKIPS, dict)
+        self.assertEqual(version_key_problems(log_guard.RECORDED_SKIPS, _workflow_text()), [])
+        self.assertEqual(sorted(log_guard.RECORDED_SKIPS),
+                         sorted(workflow_matrix_versions(_workflow_text())))
+
+    def assert_keys_trip(self, recorded, workflow_text, named):
+        live_map, live_text = log_guard.RECORDED_SKIPS, _workflow_text()
+        self.assertEqual(version_key_problems(live_map, live_text), [])
+        self.assertTrue(recorded != live_map or workflow_text != live_text)
+        problems = version_key_problems(recorded, workflow_text)
+        self.assertIn(named, problems)
+
+    def test_mutant_312_added_to_the_matrix(self):
+        live = _workflow_text()
+        self.assertIn(MATRIX_LINE, live)
+        mutant = live.replace(MATRIX_LINE, "python: ['3.11', '3.12', '3.14']", 1)
+        self.assertNotEqual(mutant, live)
+        self.assert_keys_trip(log_guard.RECORDED_SKIPS, mutant,
+                              "matrix version 3.12 has no recorded skip entry")
+
+    def test_mutant_extra_313_key(self):
+        mutant = dict(log_guard.RECORDED_SKIPS)
+        self.assertNotIn("3.13", mutant)
+        mutant["3.13"] = None
+        self.assertNotEqual(mutant, log_guard.RECORDED_SKIPS)
+        self.assert_keys_trip(mutant, _workflow_text(),
+                              "recorded skip entry 3.13 is not in the workflow matrix")
+
+    def test_mutant_311_key_removed(self):
+        self.assertIn("3.11", log_guard.RECORDED_SKIPS)
+        mutant = {k: v for k, v in log_guard.RECORDED_SKIPS.items() if k != "3.11"}
+        self.assertNotEqual(mutant, log_guard.RECORDED_SKIPS)
+        self.assert_keys_trip(mutant, _workflow_text(),
+                              "matrix version 3.11 has no recorded skip entry")
+
+    # ---- the entries themselves
+
+    def test_314_entry_is_the_pinned_set_character_for_character(self):
+        self.assertEqual(log_guard.RECORDED_SKIPS["3.14"], PINNED_314)
+
+    def test_311_entry_is_not_yet_recorded(self):
+        self.assertIsNone(log_guard.RECORDED_SKIPS["3.11"])
+
+    def test_every_recorded_entry_passes_the_class_rule(self):
+        entries = {k: v for k, v in log_guard.RECORDED_SKIPS.items() if v is not None}
+        self.assertTrue(entries)
+        for version, recorded in entries.items():
+            with self.subTest(version=version):
+                self.assertEqual(log_guard.skip_list_problems(recorded), [])
+
+    # ---- the running version picks the set
+
+    def test_running_python_is_the_interpreter_version(self):
+        self.assertEqual(log_guard.running_python(), "%d.%d" % sys.version_info[:2])
+
+    def test_314_pinned_set_passes_and_names_the_version(self):
+        xml, logp = self.pinned_files()
+        code, out, err = self.check(xml, logp, None, "3.14")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.splitlines()[0], "PYTHON 3.14")
+        self.assertIn("skipped set matches the recorded 2 for Python 3.14", out)
+
+    def test_311_unrecorded_is_a_recording_run(self):
+        xml, logp = self.pinned_files()
+        mapping = dict(log_guard.RECORDED_SKIPS)
+        self.assertIsNone(mapping["3.11"])
+        code, out, err = self.check(xml, logp, mapping, "3.11")
+        self.assertEqual(code, 1)
+        self.assertIn(NOT_RECORDED_STOP_FOR % "3.11", err)
+        self.assertEqual(out.splitlines()[0], "PYTHON 3.11")
+        lines = [l for l in out.splitlines() if l.startswith("OBSERVED-SKIP\t")]
+        self.assertEqual(lines, ["OBSERVED-SKIP\t%s\t%s" % p for p in sorted(PINNED_314)])
+        self.assertIn("OBSERVED-SKIP-COUNT 2", out)
+        self.assertNotIn("skipped set matches", out)
+
+    def test_311_is_never_judged_against_the_314_set(self):
+        xml, logp = self.pinned_files()
+        # The result file matches the 3.14 set: it passes when run as 3.14.
+        mapping = {"3.11": PINNED_314[1:], "3.14": PINNED_314}
+        self.assertNotEqual(mapping["3.11"], mapping["3.14"])
+        self.assertEqual(self.check(xml, logp, mapping, "3.14")[0], 0)
+        # Run as 3.11, the same file is held to the 3.11 set and differs.
+        code, out, err = self.check(xml, logp, mapping, "3.11")
+        self.assertEqual(code, 1)
+        self.assertIn(SKIP_STOP, err)
+        self.assertIn("unexpected %s — %s" % PINNED_314[0], err)
+        self.assertNotIn("skipped set matches", out)
+
+    def test_unknown_version_stops_without_fallback(self):
+        xml, logp = self.pinned_files()
+        self.assertNotIn("3.12", log_guard.RECORDED_SKIPS)
+        code, out, err = self.check(xml, logp, None, "3.12")
+        self.assertEqual(code, 1)
+        self.assertIn(NO_ENTRY_STOP_FOR % "3.12", err)
+        self.assertIn("OBSERVED-SKIP-COUNT 2", out)
+        self.assertNotIn("skipped set matches", out)
 
 
 # --------------------------------------------------------------------------
@@ -619,6 +805,19 @@ class TestRecordedIdsExist(unittest.TestCase):
         self.assertEqual(len(log_guard.RECORDED_FIVE), 5)
         self.assertEqual(len(set(log_guard.RECORDED_FIVE)), 5)
         for test_id in log_guard.RECORDED_FIVE:
+            with self.subTest(test_id=test_id):
+                path, cls, func = test_id.split("::")
+                self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, path)), path)
+                classes = [n for n in _parse(path).body
+                           if isinstance(n, ast.ClassDef) and n.name == cls]
+                self.assertEqual(len(classes), 1, cls)
+                funcs = {n.name for n in classes[0].body if isinstance(n, ast.FunctionDef)}
+                self.assertIn(func, funcs)
+
+    def test_every_recorded_skip_id_names_a_real_class_and_function(self):
+        entries = [p for v in log_guard.RECORDED_SKIPS.values() if v is not None for p in v]
+        self.assertTrue(entries)
+        for test_id, _reason in entries:
             with self.subTest(test_id=test_id):
                 path, cls, func = test_id.split("::")
                 self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, path)), path)
