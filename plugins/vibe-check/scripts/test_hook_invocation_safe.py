@@ -5,9 +5,13 @@ script blocks with recovery steps, and every decision is the 2.15.0 decision
 HOW THE HOOK IS RUN HERE. Exactly as Claude Code runs an exec-form hook: the
 PreToolUse entry of a hooks.json is turned into an argv list by
 `thi.hook_argv` (`${CLAUDE_PLUGIN_ROOT}` replaced per argument, as plain
-text) and spawned with no shell by `thi.spawn_hook`. Exit 2 blocks and its
-stderr is the block message; any other exit, or a command that cannot start,
-is a non-blocking error.
+text) and spawned with no shell by `thi.spawn_hook`. The block rule is one
+function, `entry_blocks` (with `call_blocked` over every entry): exit 2 from
+any entry blocks and its stderr is the block message; an entry carrying
+`"onFailure": "block"` also blocks when it cannot start, exits with another
+non-zero code or times out. Without that field any other exit, or a command
+that cannot start, is a non-blocking error. This is a model of Claude Code's
+documented behaviour, observed live in Phase 71 sessions H and P.
 
 OLD SIDE. The literal 2.15.0 hooks.json and scripts, written byte for byte
 from d5acc19 by `thi.materialize_v215`.
@@ -40,6 +44,9 @@ CANDIDATE SIDE. The live hooks/hooks.json with the live plugin root.
                       the only ones
     HookPathSafety    a plugin root holding a space, quotes, a backtick or
                       `$(...)` is data, never shell code
+    HookHarness       the block rule (exit 2; onFailure block on a failure),
+                      the timeout outcome, an always-allow control and a
+                      mutant that ignores the field
     HookResidual      `python3` missing: `sh` exits 127, a non-blocking error
                       (fails open, as 2.15.0's hook did)
 """
@@ -89,6 +96,7 @@ NON_UTF8_LOCALE = "ja_JP.eucJP"
 NON_ASCII_COMMAND = "git stash pop # \u00e9\u2026"
 
 CANNOT_START = "cannot-start"
+TIMED_OUT = "timed-out"
 REVIEW_AGENT = "vibe-check:bugs"
 REPO_TOKEN = "<REPO>"
 ROOT_TOKEN = "<PLUGIN_ROOT>"
@@ -104,14 +112,52 @@ def old_argv(old_root, root=None):
                          old_root if root is None else root)
 
 
-def start_outcome(argv, payload, cwd, env):
-    """The hook's exit code, or CANNOT_START when its command cannot be
-    found on the PATH of `env` (the spawn raises FileNotFoundError)."""
+def start_outcome(argv, payload, cwd, env, timeout=None):
+    """The hook's exit code, CANNOT_START when its command cannot be found
+    on the PATH of `env` (the spawn raises FileNotFoundError), or TIMED_OUT
+    when it runs longer than `timeout` seconds (then it is killed and
+    reaped). Without `timeout` the spawn is `thi.spawn_hook`'s."""
+    if timeout is None:
+        try:
+            rc, _out, _err = thi.spawn_hook(argv, payload, cwd, env)
+        except FileNotFoundError:
+            return CANNOT_START
+        return rc
+    if not isinstance(payload, str):
+        payload = json.dumps(payload)
     try:
-        rc, _out, _err = thi.spawn_hook(argv, payload, cwd, env)
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE,
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, cwd=cwd, env=env)
     except FileNotFoundError:
         return CANNOT_START
-    return rc
+    try:
+        proc.communicate(payload.encode(), timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return TIMED_OUT
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+    return proc.returncode
+
+
+def entry_blocks(outcome, entry):
+    """True when one hook entry's `outcome` blocks the call: exit 2 always;
+    for an entry carrying `"onFailure": "block"` also a failure (cannot
+    start, timed out, or an exit code other than 0 and 2)."""
+    if outcome == 2:
+        return True
+    if entry.get("onFailure") != "block":
+        return False
+    if outcome in (CANNOT_START, TIMED_OUT):
+        return True
+    return isinstance(outcome, int) and outcome != 0
+
+
+def call_blocked(pairs):
+    """True when any (outcome, entry) pair blocks the call."""
+    return any(entry_blocks(outcome, entry) for outcome, entry in pairs)
 
 
 def clean_hook_env():
@@ -348,8 +394,9 @@ _FAIL_OPEN_CACHE = {}
 
 def fail_open_rows(hooks_json_text):
     """The names of matrix rows 2 to 8 in which the hook entries of
-    `hooks_json_text` do not block a main-session `git status` (no entry
-    exits 2) or in which a planted startup marker ran."""
+    `hooks_json_text` do not block a main-session `git status` (no
+    (outcome, entry) pair blocks under `call_blocked`) or in which a planted
+    startup marker ran."""
     if hooks_json_text in _FAIL_OPEN_CACHE:
         return list(_FAIL_OPEN_CACHE[hooks_json_text])
     cleanups = _Cleanups()
@@ -360,9 +407,12 @@ def fail_open_rows(hooks_json_text):
             root = build_row_root(cleanups, kind, rels, planted)
             payload = tgg._payload(None, command="git status",
                                    cwd=planted.repo)
-            rcs = [start_outcome(argv, payload, planted.repo, planted.env())
-                   for argv in entry_argvs(hooks_json_text, root)]
-            if 2 not in rcs or planted.seen():
+            pairs = [(start_outcome(argv, payload, planted.repo,
+                                    planted.env()), entry)
+                     for argv, entry in zip(
+                         entry_argvs(hooks_json_text, root),
+                         hook_entries(hooks_json_text))]
+            if not call_blocked(pairs) or planted.seen():
                 reported.append(name)
     finally:
         cleanups.run()
@@ -419,10 +469,11 @@ def live_text():
         return fh.read()
 
 
-def json_edit(text, edit):
-    """`text` parsed, the first hook entry passed to `edit`, dumped."""
+def json_edit(text, edit, index=0):
+    """`text` parsed, hook entry `index` (default the first) passed to
+    `edit`, dumped."""
     data = json.loads(text)
-    edit(data["hooks"]["PreToolUse"][0]["hooks"][0])
+    edit(data["hooks"]["PreToolUse"][0]["hooks"][index])
     return json.dumps(data, indent=2)
 
 
