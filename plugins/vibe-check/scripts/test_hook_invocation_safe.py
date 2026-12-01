@@ -21,8 +21,15 @@ CANDIDATE SIDE. The live hooks/hooks.json with the live plugin root.
                       PYTHONUTF8, and a stdin decode error allowed the call)
     HookPlanted       a repo's sitecustomize/usercustomize/__main__ and a
                       user-site usercustomize never run through the hook
-    HookMissing       an empty, missing, stale or directory script path blocks
-                      with one recovery line and runs no Python
+    HookMissing       an empty, missing, stale or directory script path, or a
+                      0-byte script, blocks with one recovery line and runs no
+                      Python
+    HookFailClosed    every named failure case (script missing, script 0
+                      bytes, script path is a directory, plugin root empty,
+                      plugin root absent, plugin folder empty) blocks, and
+                      each case has a hook-entry mutant that lets it through
+    HookValidScript   with an intact script every decision equals 2.15.0, and
+                      a mutant that refuses a valid script is reported
     HookDifferential  every present-script decision equals 2.15.0 (rc, stdout,
                       stderr, block records), and the listed differences are
                       the only ones
@@ -54,6 +61,7 @@ RECOVERY_PIECES = (
     "vibe-check",
     "git-safety hook",
     "missing",
+    "empty",
     "claude plugin uninstall vibe-check@thejuran",
     "claude plugin install vibe-check@thejuran",
     "separate terminal",
@@ -66,6 +74,7 @@ LISTED_DIFFERENCES = (
     "missing-script-message",
     "python3-missing-notice",
     "non-utf8-locale",
+    "empty-script-blocked",
 )
 
 # A non-UTF-8 locale whose codec rejects the UTF-8 bytes of NON_ASCII_COMMAND
@@ -182,6 +191,207 @@ def assert_recovery_line(case, rc, out, err, path):
     case.assertNotIn(thi.OLD_HOOK_MISSING, err)
 
 
+class _Cleanups(object):
+    """The addCleanup half of a TestCase, for checkers that build temp
+    folders outside a test; `run()` removes them in reverse order."""
+
+    def __init__(self):
+        self._calls = []
+
+    def addCleanup(self, fn, *args, **kwargs):
+        self._calls.append((fn, args, kwargs))
+
+    def run(self):
+        while self._calls:
+            fn, args, kwargs = self._calls.pop()
+            fn(*args, **kwargs)
+
+
+ROOT_PREFIX = "${CLAUDE_PLUGIN_ROOT}/"
+DIRECTORY_FILLER = "placeholder.txt"
+
+ROW_MISSING = "script missing"
+ROW_EMPTY = "script 0 bytes"
+ROW_DIRECTORY = "script path is a directory"
+ROW_ROOT_EMPTY = "plugin root empty"
+ROW_ROOT_ABSENT = "plugin root absent"
+ROW_FOLDER_EMPTY = "plugin folder empty"
+ROW_ALL_MISSING = "all scripts missing"
+ROW_ALL_EMPTY = "all scripts 0 bytes"
+ROW_ALL_DIRECTORIES = "all scripts are directories"
+
+# The four failure cases D-14b names; "plugin root absent" and "plugin folder
+# empty" are the D-14a forms of the missing-script case.
+NAMED_FAILURE_ROWS = (ROW_MISSING, ROW_DIRECTORY, ROW_ROOT_EMPTY, ROW_EMPTY)
+SINGLE_ROWS = (ROW_ROOT_EMPTY, ROW_ROOT_ABSENT, ROW_FOLDER_EMPTY,
+               ROW_MISSING, ROW_EMPTY, ROW_DIRECTORY)
+
+
+def hook_entries(hooks_json_text):
+    """Every hook entry of every PreToolUse matcher in the text."""
+    return [hook for matcher in json.loads(hooks_json_text)["hooks"]
+            ["PreToolUse"] for hook in matcher["hooks"]]
+
+
+def entry_argvs(hooks_json_text, root):
+    """One no-shell argv per hook entry, `${CLAUDE_PLUGIN_ROOT}` replaced
+    by `root` in each argument as plain text."""
+    return [[hook["command"]] + [a.replace("${CLAUDE_PLUGIN_ROOT}", root)
+                                 for a in hook.get("args", [])]
+            for hook in hook_entries(hooks_json_text)]
+
+
+def named_paths(hooks_json_text):
+    """The plugin-relative paths the entries name, in order, once each."""
+    found = []
+    for hook in hook_entries(hooks_json_text):
+        for arg in [hook["command"]] + list(hook.get("args", [])):
+            if arg.startswith(ROOT_PREFIX):
+                rel = arg[len(ROOT_PREFIX):]
+                if rel not in found:
+                    found.append(rel)
+    return found
+
+
+def _break_path(root, rel, kind):
+    """Put plugin-relative `rel` under `root` into state `kind`."""
+    path = os.path.join(root, rel)
+    if os.path.lexists(path):
+        os.remove(path)
+    if kind == ROW_EMPTY:
+        open(path, "wb").close()
+    elif kind == ROW_DIRECTORY:
+        # One non-empty file that is not __main__.py: the shell's size test
+        # is then true for the folder on every filesystem, and Python still
+        # finds no program in it.
+        os.makedirs(path)
+        with open(os.path.join(path, DIRECTORY_FILLER), "w",
+                  encoding="utf-8") as fh:
+            fh.write("placeholder\n")
+
+
+def build_row_root(cleanups, row, rels):
+    """A plugin root in the state of matrix `row` -> the root text (the
+    empty text for "plugin root empty"). `rels` are the named paths the row
+    breaks (all of them for the "all scripts" rows)."""
+    if row == ROW_ROOT_EMPTY:
+        return ""
+    base = tsbp._temp_dir(cleanups, "hook-row-")
+    if row == ROW_ROOT_ABSENT:
+        return os.path.join(base, "gone")
+    root = os.path.join(base, "plugin")
+    os.makedirs(root)
+    if row == ROW_FOLDER_EMPTY:
+        return root
+    copy_scripts(root)
+    kind = {ROW_ALL_MISSING: ROW_MISSING, ROW_ALL_EMPTY: ROW_EMPTY,
+            ROW_ALL_DIRECTORIES: ROW_DIRECTORY}.get(row, row)
+    for rel in rels:
+        _break_path(root, rel, kind)
+    return root
+
+
+def matrix_rows(hooks_json_text):
+    """(row name, row kind, paths broken) for rows 2 to 8."""
+    rels = named_paths(hooks_json_text)
+    rows = []
+    for kind in SINGLE_ROWS:
+        if kind in (ROW_MISSING, ROW_EMPTY, ROW_DIRECTORY):
+            for rel in rels:
+                name = kind if len(rels) == 1 else "%s (%s)" % (
+                    kind, os.path.basename(rel))
+                rows.append((name, kind, [rel]))
+        else:
+            rows.append((kind, kind, []))
+    if len(rels) > 1:
+        rows += [(row, row, rels) for row in (ROW_ALL_MISSING, ROW_ALL_EMPTY,
+                                              ROW_ALL_DIRECTORIES)]
+    return rows
+
+
+_FAIL_OPEN_CACHE = {}
+
+
+def fail_open_rows(hooks_json_text):
+    """The names of matrix rows 2 to 8 in which the hook entries of
+    `hooks_json_text` do not block a main-session `git status` (no entry
+    exits 2) or in which a planted startup marker ran."""
+    if hooks_json_text in _FAIL_OPEN_CACHE:
+        return list(_FAIL_OPEN_CACHE[hooks_json_text])
+    cleanups = _Cleanups()
+    reported = []
+    try:
+        for name, kind, rels in matrix_rows(hooks_json_text):
+            root = build_row_root(cleanups, kind, rels)
+            planted = thi.PlantedRepo(cleanups)
+            payload = tgg._payload(None, command="git status",
+                                   cwd=planted.repo)
+            rcs = [start_outcome(argv, payload, planted.repo, planted.env())
+                   for argv in entry_argvs(hooks_json_text, root)]
+            if 2 not in rcs or planted.seen():
+                reported.append(name)
+    finally:
+        cleanups.run()
+    _FAIL_OPEN_CACHE[hooks_json_text] = tuple(reported)
+    return reported
+
+
+_OLD_DECISIONS = {}
+
+
+def _decision(cleanups, hooks_json_text, root, agent, tool, command):
+    repo = tgg._make_repo(cleanups)
+    payload = tgg._payload(agent, tool=tool, command=command, cwd=repo)
+    results = []
+    for argv in entry_argvs(hooks_json_text, root):
+        rc, out, err = thi.spawn_hook(argv, payload, repo, clean_hook_env())
+        results.append((rc, normalized(out, repo, root),
+                        normalized(err, repo, root)))
+    return results[0] if len(results) == 1 else tuple(results)
+
+
+def valid_script_problems(hooks_json_text):
+    """With an intact copy of the scripts, one problem per HOOK_CASES case
+    and guarded tool whose exit code, stdout or stderr differs from the
+    literal 2.15.0 hook."""
+    cleanups = _Cleanups()
+    problems = []
+    try:
+        old_root = thi.materialize_v215(cleanups)
+        with open(os.path.join(old_root, thi.HOOK_REL),
+                  encoding="utf-8") as fh:
+            old_text = fh.read()
+        base = tsbp._temp_dir(cleanups, "hook-valid-")
+        root = os.path.join(base, "plugin")
+        os.makedirs(root)
+        copy_scripts(root)
+        for label, agent, tool, command, _expected in differential_cases():
+            if label not in _OLD_DECISIONS:
+                _OLD_DECISIONS[label] = _decision(cleanups, old_text,
+                                                  old_root, agent, tool,
+                                                  command)
+            new = _decision(cleanups, hooks_json_text, root, agent, tool,
+                            command)
+            if new != _OLD_DECISIONS[label]:
+                problems.append("valid script: %s differs from 2.15.0"
+                                % label)
+    finally:
+        cleanups.run()
+    return problems
+
+
+def live_text():
+    with open(LIVE_HOOKS_JSON, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def json_edit(text, edit):
+    """`text` parsed, the first hook entry passed to `edit`, dumped."""
+    data = json.loads(text)
+    edit(data["hooks"]["PreToolUse"][0]["hooks"][0])
+    return json.dumps(data, indent=2)
+
+
 def differential_cases():
     """(label, agent, tool, command, expected rc) for HOOK_CASES and each
     non-Bash guarded tool for a review agent and the main session."""
@@ -268,10 +478,15 @@ class HookMissing(unittest.TestCase):
         os.makedirs(os.path.join(stale, SCRIPT_REL))
         empty_arg = live_argv()
         empty_arg[-1] = ""
+        zero = os.path.join(tsbp._temp_dir(self, "hook-zero-"), "plugin")
+        os.makedirs(zero)
+        copy_scripts(zero)
+        open(os.path.join(zero, SCRIPT_REL), "wb").close()
         return (("empty plugin root", live_argv("")),
                 ("missing plugin root", live_argv(absent)),
                 ("script is a directory", live_argv(stale)),
-                ("empty script argument", empty_arg))
+                ("empty script argument", empty_arg),
+                ("script is a 0-byte file", live_argv(zero)))
 
     def test_missing_script_blocks_with_recovery(self):
         for label, argv in self._cases():
@@ -284,6 +499,111 @@ class HookMissing(unittest.TestCase):
                     planted.repo, planted.env())
                 self.assertEqual(planted.seen(), [])
                 assert_recovery_line(self, rc, out, err, argv[-1])
+
+
+# Hook-entry mutants built from the live text. Each covers one or more of the
+# named failure cases (the shell text holds `\"$1\"` as JSON escapes).
+SIZE_TEST = ' && [ -s \\"$1\\" ]'
+FILE_TEST = '[ -f \\"$1\\" ] && '
+JOINED = '[ -f \\"$1\\" ] && [ -s'
+JOINED_BY_OR = '[ -f \\"$1\\" ] || [ -s'
+
+
+def _mutant_or_fail(case, text, old, new):
+    mutated = text.replace(old, new, 1)
+    case.assertNotEqual(mutated, text)
+    return mutated
+
+
+def always_allow_text(text):
+    """The live entry with its shell program replaced by `exit 0`."""
+    def edit(hook):
+        hook["args"][1] = "exit 0"
+    return json_edit(text, edit)
+
+
+class HookFailClosed(unittest.TestCase):
+    """The four failure cases (script missing, script path is a directory,
+    plugin root empty, script 0 bytes), plus plugin root absent and plugin
+    folder empty, each block on the live entry when `python3` is available,
+    and each is reported for a hook entry known to let it through."""
+
+    def _mutants(self):
+        text = live_text()
+        return {
+            "(a) size test removed": _mutant_or_fail(self, text, SIZE_TEST,
+                                                     ""),
+            "(b) regular-file test removed": _mutant_or_fail(
+                self, text, FILE_TEST, ""),
+            "(c) exit 1 on refusal": _mutant_or_fail(self, text, "exit 2",
+                                                     "exit 1"),
+            "(d) tests joined by ||": _mutant_or_fail(self, text, JOINED,
+                                                      JOINED_BY_OR),
+        }
+
+    def test_live_hook_blocks_every_case(self):
+        self.assertEqual(fail_open_rows(live_text()), [])
+
+    def test_always_allow_mutant(self):
+        text = live_text()
+        mutant = always_allow_text(text)
+        self.assertNotEqual(mutant, text)
+        self.assertEqual(fail_open_rows(mutant),
+                         [name for name, _k, _r in matrix_rows(mutant)])
+
+    def test_every_named_case_can_trip(self):
+        self.assertEqual(fail_open_rows(live_text()), [])
+        reports = {label: fail_open_rows(text)
+                   for label, text in self._mutants().items()}
+        for row in NAMED_FAILURE_ROWS:
+            with self.subTest(row):
+                covering = sorted(label for label, rows in reports.items()
+                                  if row in rows)
+                self.assertTrue(covering, "no mutant is reported on " + row)
+
+    def test_mutant_without_size_test(self):
+        # The start-commit entry: a 0-byte script passed `[ -f "$1" ]` and
+        # Python exited 0 on it.
+        mutant = _mutant_or_fail(self, live_text(), SIZE_TEST, "")
+        self.assertEqual(fail_open_rows(mutant), [ROW_EMPTY])
+
+    def test_mutant_without_regular_file_test(self):
+        cleanups = _Cleanups()
+        try:
+            root = build_row_root(cleanups, ROW_DIRECTORY, [SCRIPT_REL])
+            filler = os.path.join(root, SCRIPT_REL, DIRECTORY_FILLER)
+            self.assertTrue(os.path.isfile(filler))
+            self.assertGreater(os.path.getsize(filler), 0)
+        finally:
+            cleanups.run()
+        mutant = _mutant_or_fail(self, live_text(), FILE_TEST, "")
+        rows = fail_open_rows(mutant)
+        self.assertIn(ROW_DIRECTORY, rows)
+        self.assertNotIn(ROW_EMPTY, rows)
+
+    def test_mutant_exit_1_on_refusal(self):
+        mutant = _mutant_or_fail(self, live_text(), "exit 2", "exit 1")
+        self.assertEqual(sorted(fail_open_rows(mutant)), sorted(SINGLE_ROWS))
+
+    def test_mutant_tests_joined_by_or(self):
+        mutant = _mutant_or_fail(self, live_text(), JOINED, JOINED_BY_OR)
+        self.assertIn(ROW_EMPTY, fail_open_rows(mutant))
+
+
+class HookValidScript(unittest.TestCase):
+    def test_live_hook_runs_a_valid_script(self):
+        self.assertEqual(valid_script_problems(live_text()), [])
+
+    def test_refusing_mutant_is_reported(self):
+        text = live_text()
+        mutant = text.replace('[ -s \\"$1\\" ]', '[ ! -s \\"$1\\" ]', 1)
+        self.assertNotEqual(mutant, text)
+        problems = valid_script_problems(mutant)
+        for index, (_agent, _cmd, rc) in enumerate(tgg.HOOK_CASES):
+            if rc == 0:
+                with self.subTest(index):
+                    self.assertIn("valid script: case %d differs from 2.15.0"
+                                  % index, problems)
 
 
 class HookDifferential(unittest.TestCase):
@@ -317,7 +637,26 @@ class HookDifferential(unittest.TestCase):
         self.assertEqual(LISTED_DIFFERENCES, ("startup-code",
                                               "missing-script-message",
                                               "python3-missing-notice",
-                                              "non-utf8-locale"))
+                                              "non-utf8-locale",
+                                              "empty-script-blocked"))
+
+        with self.subTest("empty-script-blocked"):
+            # 2.15.0 ran a 0-byte gitguard.py and allowed the call.
+            repo = tgg._make_repo(self)
+            payload = tgg._payload(None, command="git status", cwd=repo)
+            old_root = thi.materialize_v215(self)
+            open(os.path.join(old_root, SCRIPT_REL), "wb").close()
+            rc_old, _out, err_old = thi.spawn_hook(
+                old_argv(old_root), payload, repo, clean_hook_env())
+            self.assertEqual(rc_old, 0, err_old)
+            zero = os.path.join(tsbp._temp_dir(self, "hook-zero-"), "plugin")
+            os.makedirs(zero)
+            copy_scripts(zero)
+            open(os.path.join(zero, SCRIPT_REL), "wb").close()
+            argv = live_argv(zero)
+            rc, out, err = thi.spawn_hook(argv, payload, repo,
+                                          clean_hook_env())
+            assert_recovery_line(self, rc, out, err, argv[-1])
 
         with self.subTest("startup-code"):
             planted = thi.PlantedRepo(self)
@@ -417,6 +756,10 @@ class HookPathSafety(unittest.TestCase):
 
 class HookResidual(unittest.TestCase):
     def test_python3_missing_is_non_blocking(self):
+        """Accepted known limit (D-14c): if `python3` is unavailable on PATH,
+        the safety hook cannot run and tool calls are not blocked. The live
+        `sh` entry exits 127 and the 2.15.0 entry cannot start; Claude Code
+        treats both as non-blocking errors."""
         old_root = thi.materialize_v215(self)
         repo = tgg._make_repo(self)
         payload = tgg._payload(None, command="git status", cwd=repo)
