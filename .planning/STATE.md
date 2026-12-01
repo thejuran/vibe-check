@@ -2,16 +2,15 @@
 gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
-status: "Phase 71 planned — ready to execute (12 plans)"
-last_updated: "2026-12-01T19:22:44Z"
-last_activity: "2026-12-01 -- Phase 71 planned: 12 plans, plan-checker 3 iterations, 0 blockers; owner rulings D-19..D-21 (hook onFailure block, SA-02 loss accepted, all five Phase 69 live checks required)"
+status: executing
+last_updated: "2026-12-01T19:43:11.640Z"
+last_activity: 2026-12-01 -- Phase 71 execution started
 progress:
   total_phases: 6
   completed_phases: 5
   total_plans: 57
-  completed_plans: 46
-  percent: 81
-stopped_at: "Phase 71 planned; next /bm:execute-phase 71 --interactive"
+  completed_plans: 47
+  percent: 82
 ---
 
 # Project State
@@ -21,14 +20,14 @@ stopped_at: "Phase 71 planned; next /bm:execute-phase 71 --interactive"
 See: .planning/PROJECT.md (updated 2026-11-16)
 
 **Core value:** Catch real defects in a developer's changes before they ship — with high coverage and low noise — so a reviewer who can't manually audit the code can trust the agent's output as their safety net.
-**Current focus:** Phase 71 — release gate — publication readiness
+**Current focus:** Phase 71: release-gate-publication-readiness
 
 ## Current Position
 
-Phase: 71
-Plan: 0 of 12 complete
-Status: Phase 71 planned — ready to execute (12 plans)
-Last activity: 2026-12-01 -- Phase 71 planned (12 plans; owner rulings D-19..D-22 in 71-CONTEXT.md)
+Phase: 71 (release-gate-publication-readiness) — EXECUTING
+Plan: 2 of 12
+Status: Executing Phase 71
+Last activity: 2026-12-01 -- Phase 71 execution started
 
 ## Operator Next Steps
 
