@@ -52,7 +52,16 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 - vibe-check prevents reviewed repositories from injecting Python startup code into its helpers and refuses helper calls with empty or missing paths. It trusts your Python interpreter and virtual environment, along with your Git and Node installations and configuration; it does not sandbox those prerequisites.
 - vibe-check's helper scripts and its git-safety hook always ignore Python startup settings: `PYTHONPATH`, `PYTHONSTARTUP`, the other `PYTHON*` variables and your per-user site-packages folder. There is no switch to turn this off. `VIBE_CHECK_PLUGIN_ROOT` still works as before.
 - If a review cannot find its own config reader, it now says so in one line and runs with default settings.
-- If the git-safety hook's script is missing, Bash, file-edit and agent calls are blocked in every session until the plugin is reinstalled. In a separate terminal run `claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran`, then relaunch Claude Code.
+- When Python is available, the git-safety hook blocks Bash, file-edit and agent calls in every session in four tested cases: its script is missing, its script is an empty (0-byte) file, its script path is a directory, or the plugin folder path is empty. The calls stay blocked until the plugin is reinstalled. In a separate terminal run `claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran`, then relaunch Claude Code. This covers those four cases only; it is not a check of the script's contents.
+
+**Also after 2.15.0 (not yet released) — packaging and wording.**
+- A Codex pass that was started but did not finish is now reported as `✗ Codex failed` with what happened, never as skipped.
+- The Codex lane is labelled "Codex (configured default)": vibe-check runs whatever model your Codex is configured to use and names no fixed model.
+- The `--all` estimate no longer shows a dollar range; the dispatch counts and the time band stay.
+- Codex's inline steps now work on Python 3.11. Before, a finished Codex review could be reported as unreadable below 3.14.
+- The tested Python versions are 3.11 and 3.14, the versions CI runs on every pull request. See Setup below.
+- When Python is available, an empty (0-byte) git-safety hook script now blocks calls the same way a missing one does; before, it let them through.
+- None of this was measured; it changes no reviewer, score or finding.
 
 **v2.15.0 (this release) — Close out works out its inputs in one tested helper. Not measured.** 2.15 is a lean-orchestration release. Close out (`--finalize`) used to have Claude run each of its fingerprint, counting and decision commands itself; one helper script now does that work and returns one result, and Claude acts on that result. It does not change what the reviewers look for, the scoring formula or any score (an archived replay of 170 past runs re-scores with no differences). It was not B3- or holdout-measured, so there are **no v2.15 false-alarm or catch numbers**; the last measured result is still v2.11's, below. It is covered by regression tests (4,126 passing at release).
 
@@ -140,10 +149,20 @@ Then use the commands:
 /vibe-check:deep-review
 ```
 
-### Requirements
+### Setup — required and optional
 
-- [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed and configured
-- A git repository with changes to review
+**Required**
+- Claude Code, installed and signed in.
+- A git repository with changes to review.
+- A Python 3 interpreter on your PATH. vibe-check's helper scripts and its git-safety hook run on it; nothing else needs installing (standard library only). If the Python 3 command is unavailable on your PATH, the safety hook cannot run and tool calls are not blocked. Tested on Python 3.11 and 3.14 — the versions the project's CI runs on every pull request. Versions below 3.11 are not supported: there the `.vibe-check.toml` settings file is ignored, defaults apply, and each review shows a one-line notice.
+
+**Optional**
+- Codex second opinion (`/deep-review` only). Needs the `codex@openai-codex` Claude Code plugin, the Codex CLI installed and signed in (run `/codex:setup`, then `codex login` if it asks), Node.js 18.18 or later, and `timeout` or `gtimeout` from GNU coreutils for the 300-second watchdog (on macOS: `brew install coreutils`). When it runs, your diff is sent to OpenAI through your own Codex account, using whatever model your Codex is configured to use; vibe-check passes no model and reads no Codex settings. Codex usage is not included in anything vibe-check says about cost and is subject to your plan or billing arrangement. If any piece is missing, `/deep-review` continues without Codex and prints one line saying it was skipped or failed, and why.
+- GitHub CLI (`gh`), signed in — only for reviewing a pull request by number or URL; it fetches the PR's diff.
+
+#### Checking your Python version
+
+To see which version your Python 3 command runs, use `python3 --version` in a terminal. If `python3` is unavailable on PATH, the safety hook cannot run and tool calls are not blocked.
 
 ---
 
@@ -170,7 +189,7 @@ The plugin works out of the box with no configuration. One optional knob control
 
 ### `.vibe-check.toml` (repo-level config)
 
-Drop a `.vibe-check.toml` at your repo root to tune reviews per project. **Every key is optional** — a repo with **no** `.vibe-check.toml` runs exactly as before, with no warning and no behavior change. Any invalid key falls back to its default and surfaces a one-line note on the report's **config-health line** (near the top of the review), so a misconfiguration is never silently applied and never breaks the review.
+Drop a `.vibe-check.toml` at your repo root to tune reviews per project. **Every key is optional** — a repo with **no** `.vibe-check.toml` runs exactly as before on a supported Python (see Setup), with no warning and no behavior change. Any invalid key falls back to its default and surfaces a one-line note on the report's **config-health line** (near the top of the review), so a misconfiguration is never silently applied and never breaks the review.
 
 ```toml
 # .vibe-check.toml  (repo root — all keys optional)
@@ -185,7 +204,7 @@ top_model = "opus"     # opus | fable  (default: opus)
 [noise]
 idiom_floor = "medium"   # cap the `idiom` category at this max band (default: "medium")
                          #   band name (critical|warning|medium|low) to cap, or off|none to disable
-codex = "auto"           # gate the /deep-review Codex adversarial pass (default: "auto")
+codex = "auto"           # gate the /deep-review Codex (configured default) adversarial pass (default: "auto")
                          #   off | auto | on   (overridable per run with --codex)
 # min_confidence = 30    # optional: drop NEW findings whose agent confidence is below this (int 0–49; unset = no filter)
                          #   values ≥ 50 are refused (they would also hide real criticals); per run: --min-confidence N

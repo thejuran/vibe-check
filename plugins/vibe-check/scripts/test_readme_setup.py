@@ -340,7 +340,7 @@ def python_missing_problems(block):
 def tested_version_problems(block, workflow_text):
     problems = []
     collapsed = _collapse(block)
-    if re.search(r"\d+\.\d+\s*(\+|or later|and later)", collapsed) \
+    if re.search(r"\b3\.\d+\s*(\+|or later|and later)", collapsed) \
             or "versions before" in collapsed:
         problems.append("claims a range")
     m = TESTED_SENTENCE.search(collapsed)
