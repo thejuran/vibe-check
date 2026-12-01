@@ -52,7 +52,16 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 - vibe-check prevents reviewed repositories from injecting Python startup code into its helpers and refuses helper calls with empty or missing paths. It trusts your Python interpreter and virtual environment, along with your Git and Node installations and configuration; it does not sandbox those prerequisites.
 - vibe-check's helper scripts and its git-safety hook always ignore Python startup settings: `PYTHONPATH`, `PYTHONSTARTUP`, the other `PYTHON*` variables and your per-user site-packages folder. There is no switch to turn this off. `VIBE_CHECK_PLUGIN_ROOT` still works as before.
 - If a review cannot find its own config reader, it now says so in one line and runs with default settings.
-- If the git-safety hook's script is missing, Bash, file-edit and agent calls are blocked in every session until the plugin is reinstalled. In a separate terminal run `claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran`, then relaunch Claude Code.
+- When Python is available, the git-safety hook blocks Bash, file-edit and agent calls in every session in four tested cases: its script is missing, its script is an empty (0-byte) file, its script path is a directory, or the plugin folder path is empty. The calls stay blocked until the plugin is reinstalled. In a separate terminal run `claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran`, then relaunch Claude Code. This covers those four cases only; it is not a check of the script's contents.
+
+**Also after 2.15.0 (not yet released) — packaging and wording.**
+- A Codex pass that was started but did not finish is now reported as `✗ Codex failed` with what happened, never as skipped.
+- The Codex lane is labelled "Codex (configured default)": vibe-check runs whatever model your Codex is configured to use and names no fixed model.
+- The `--all` estimate no longer shows a dollar range; the dispatch counts and the time band stay.
+- Codex's inline steps now work on Python 3.11. Before, below 3.14 the Codex pass was skipped before it started, with a misleading reason.
+- The tested Python versions are 3.11 and 3.14, the versions CI runs on every pull request. See Setup below.
+- When Python is available, an empty (0-byte) git-safety hook script now blocks calls the same way a missing one does; before, it let them through.
+- None of this was measured; it changes no reviewer, score or finding.
 
 **v2.15.0 (this release) — Close out works out its inputs in one tested helper. Not measured.** 2.15 is a lean-orchestration release. Close out (`--finalize`) used to have Claude run each of its fingerprint, counting and decision commands itself; one helper script now does that work and returns one result, and Claude acts on that result. It does not change what the reviewers look for, the scoring formula or any score (an archived replay of 170 past runs re-scores with no differences). It was not B3- or holdout-measured, so there are **no v2.15 false-alarm or catch numbers**; the last measured result is still v2.11's, below. It is covered by regression tests (4,126 passing at release).
 
@@ -65,7 +74,7 @@ Same behaviour as 2.14.1 except:
 - When Close out runs from a subfolder, a file with unsaved or staged edits is no longer fingerprinted, so a "fix obsolete" verdict no longer closes a finding on code that has changed.
 - Inline Python commands in the review steps run in isolated mode, so a file such as `json.py` at the root of the reviewed repo no longer runs during a review (a security hole present in 2.14.1).
 
-**What changed in size** (bytes of instruction files Claude loads, and counted steps Claude runs): Close out goes from 136,114 to 131,381 bytes and from 92 to 85 steps. Each review path grew by +0.5% to +0.9% in bytes and by +2 counted steps, from the safety and saved-progress-path fixes above: plain review +1,705 bytes (+0.89%), deep review +1,717 (+0.64%), plain review `--all` +1,954 (+0.69%), deep review `--all` +1,966 (+0.54%), fix loop +1,869 (+0.73%).
+**What changed in size** (bytes of instruction files Claude loads, and counted steps Claude runs): Close out goes from 136,114 to 131,381 bytes and from 92 to 85 steps. Each review path grew by +0.5% to +0.9% in bytes and by +2 counted steps, from the safety and saved-progress-path fixes above: plain review +1,705 bytes (+0.89%), deep review +1,717 (+0.64%), plain review `--all` +1,954 (+0.69%), deep review `--all` +1,966 (+0.54%), fix loop +1,869 (+0.73%). These figures measure instruction-text size and step counts, not actual token usage or billing. Smaller numbers do not guarantee lower costs.
 
 **v2.14.1 (previous release) — unchanged decisions are no longer asked again. Not measured.** 2.14.1 is a patch release. It fixes the first 2.14.0 known limitation and the same problem on PR and range reviews; it does not change what the reviewers look for, the scoring formula or any score (an archived replay of 170 runs scores identically). Each change was first reproduced as a failing test on 2.14.0 and is covered by regression tests (3,886 passing at release).
 - **A finding you deferred or dismissed is not asked again when nothing near it changed.** In 2.14.0 the default review re-asked every decision in code you had not committed yet on every pass, with the false reason "code next to it changed". PR and range reviews did the same for every decision inside the PR or range. Each pass now records exactly what it reviewed, and the next pass re-asks a decision only when code within five lines of it changed since then. A real nearby edit, a new commit on the PR, or a moved range end still re-asks.
@@ -100,7 +109,7 @@ Same behaviour as 2.14.1 except:
 
 Known limitations of this release are listed under [Limitations](#%EF%B8%8F-limitations).
 
-**v2.11 (previous release — last measured).** 2.11 was re-measured on the same 12 sealed organic diffs × 3 (36 assistant-driven `/deep-review` runs on build `e6eafbd`) against the unchanged pre-registered bar: **false alarms ≤ 3/18 and catches 15/15**. **Result: false alarms 5/18 (sealed literal 8/21, never deciding), catches 15/15 — a MISS.** Every real defect was still caught; the miss is on the false-alarm side: one known weak spot (a setting that is declared but not read yet, flagged 3/3, predicted before any run) plus two one-off alarms on two other diffs. The one allowed retune was diagnosed but not applied. The owner chose to ship despite the miss; the reason is recorded in RESULTS-v2.11, which quotes the committed decision line (`ship-decision: ship-as-measured (owner, 2026-10-07T12:41:11-0400, verdict of record MISS 5/18 15/15)`). Decision cards on the declined fix-loop path stayed at 2.00 per fix-loop firing, the same as v2.10. Same small-N and three-own-repos caveats as v2.10. Full method: [`docs/efficacy/RESULTS-v2.11.md`](plugins/vibe-check/docs/efficacy/RESULTS-v2.11.md).
+**v2.11 (previous release — last measured).** v2.11 caught 15/15 issues (12/15 under a stricter reading of one diff's titles), but received a MISS verdict due to false alarms. 2.11 was re-measured on the same 12 sealed organic diffs × 3 (36 assistant-driven `/deep-review` runs on build `e6eafbd`) against the unchanged pre-registered bar: **false alarms ≤ 3/18 and catches 15/15**. **Result: false alarms 5/18 (sealed literal 8/21, never deciding), catches 15/15 (12/15 under a stricter reading of one diff's titles) — a MISS.** Every real defect was still caught; the miss is on the false-alarm side: one known weak spot (a setting that is declared but not read yet, flagged 3/3, predicted before any run) plus two one-off alarms on two other diffs. The one allowed retune was diagnosed but not applied. The owner chose to ship despite the miss; the reason is recorded in RESULTS-v2.11, which quotes the committed decision line (`ship-decision: ship-as-measured (owner, 2026-10-07T12:41:11-0400, verdict of record MISS 5/18 15/15)`). Decision cards on the declined fix-loop path stayed at 2.00 per fix-loop firing, the same as v2.10. Same small-N and three-own-repos caveats as v2.10. Full method: [`docs/efficacy/RESULTS-v2.11.md`](plugins/vibe-check/docs/efficacy/RESULTS-v2.11.md).
 
 **Release not B3-measured.** The B3 result above was measured on build `e6eafbd`. 2.11.0 also contains `11c8afc` (the fix agent's commit helper no longer lets an error while silencing its output, such as a missing stdout, turn an already-published commit into a `refused` exit), made after that measurement and not re-measured, so the release itself is not B3-measured. The owner chose to ship it under a recorded release waiver.
 
@@ -133,44 +142,54 @@ Open Claude Code and run:
 Then use the commands:
 
 ```bash
-# Quick review — fast, pre-commit check (Sonnet 5 agents, Haiku 4.5 triage)
+# Quick review — fast, pre-commit check (Sonnet agents, Haiku triage)
 /vibe-check:review
 
-# Deep review — thorough pre-PR analysis (adds architecture, impact, test-sufficiency, and a Codex adversarial pass when installed)
+# Deep review — thorough pre-PR analysis (adds architecture, impact, test-sufficiency, and a Codex (configured default) adversarial pass when installed)
 /vibe-check:deep-review
 ```
 
-### Requirements
+### Setup — required and optional
 
-- [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed and configured
-- A git repository with changes to review
+**Required**
+- Claude Code, installed and signed in.
+- A git repository with changes to review.
+- A Python 3 interpreter on your PATH. vibe-check's helper scripts and its git-safety hook run on it; nothing else needs installing (standard library only). If the Python 3 command is unavailable on your PATH, the safety hook cannot run and tool calls are not blocked. Tested on Python 3.11 and 3.14 — the versions the project's CI runs on every pull request. Versions below 3.11 are not supported: there the `.vibe-check.toml` settings file is ignored, defaults apply, and each review shows a one-line notice.
+
+**Optional**
+- Codex second opinion (`/deep-review` only). Needs the `codex@openai-codex` Claude Code plugin, the Codex CLI installed and signed in (run `/codex:setup`, then `codex login` if it asks), Node.js 18.18 or later, and `timeout` or `gtimeout` from GNU coreutils for the 300-second watchdog (on macOS: `brew install coreutils`). When it runs, your diff is sent to OpenAI through your own Codex account, using whatever model your Codex is configured to use; vibe-check passes no model and reads no Codex settings. Codex usage is not included in anything vibe-check says about cost and is subject to your plan or billing arrangement. If any piece is missing, `/deep-review` continues without Codex and prints one line saying it was skipped or failed, and why.
+- GitHub CLI (`gh`), signed in — only for reviewing a pull request by number or URL; it fetches the PR's diff.
+
+#### Checking your Python version
+
+To see which version your Python 3 command runs, use `python3 --version` in a terminal. If `python3` is unavailable on PATH, the safety hook cannot run and tool calls are not blocked.
 
 ---
 
 ## ⚙️ Configuration
 
-The plugin works out of the box with no configuration. One optional knob controls the **top model tier** used by the two judgment-gating agents (`bugs` and `architecture`) during `/deep-review`. The default is Opus (the `opus` alias — Opus 5 as of the 2026-09-08 price check); Fable 5.1 is opt-in:
+The plugin works out of the box with no configuration. One optional knob controls the **top model tier** used by the two judgment-gating agents (`bugs` and `architecture`) during `/deep-review`. The default is Opus (the `opus` alias); Fable is opt-in:
 
 | Env var | Default | Values | Effect |
 |---|---|---|---|
 | `VIBE_CHECK_TOP_MODEL` | `opus` | `opus`, `fable` | Model used for the `bugs` + `architecture` agents in `/deep-review`. Only `opus` and `fable` are accepted; anything else falls back to `opus` with a one-line warning. |
 
-- **Default (`opus`)** — Opus 5 (as of 2026-09-08); works on every paid Claude tier with no delay. Leave it unset and you're fine.
-- **`fable`** — opt up to Fable 5.1 *only if your subscription includes Fable*. Set it in your shell or Claude Code env:
+- **Default (`opus`)** — Opus; works on every paid Claude tier with no delay. Leave it unset and you're fine.
+- **`fable`** — opt up to Fable *only if your subscription includes Fable*. Set it in your shell or Claude Code env:
 
   ```bash
   export VIBE_CHECK_TOP_MODEL=fable
   ```
 
-`/review` never uses the top tier: every reviewer agent runs on Sonnet 5 with Haiku 4.5 triage, regardless of this setting — it's tuned for cheap iteration. On very large diffs (>2000 changed lines) the language and framework agents are downgraded to Haiku 4.5 in both commands; the core agents keep their model.
+`/review` never uses the top tier: every reviewer agent runs on Sonnet with Haiku triage, regardless of this setting — it's tuned for cheap iteration. On very large diffs (>2000 changed lines) the language and framework agents are downgraded to Haiku in both commands; the core agents keep their model.
 
-**What runs where.** `/review`: Sonnet 5 for every reviewer agent, Haiku 4.5 for triage. `/deep-review`: the top tier (Opus 5 by default, Fable 5.1 opt-in) for `bugs` + `architecture`; `impact` and `test-sufficiency` always on Opus; Sonnet 5 for `security`, `compliance` and the language/framework agents; Haiku 4.5 triage; plus the Codex (GPT-5-codex) adversarial pass when Codex is installed. The interactive fix agent runs on Opus.
+**What runs where.** `/review`: Sonnet for every reviewer agent, Haiku for triage. `/deep-review`: the top tier (Opus by default, Fable opt-in) for `bugs` + `architecture`; `impact` and `test-sufficiency` always on Opus; Sonnet for `security`, `compliance` and the language/framework agents; Haiku triage; plus the Codex (configured default) adversarial pass when Codex is installed, signed in and the diff can be represented. The interactive fix agent runs on Opus.
 
-**Rough cost (estimates, not measurements).** A typical `/deep-review` pass is ~$2–5 on the default Opus 5 top tier, toward the high end or above with `VIBE_CHECK_TOP_MODEL=fable` (Fable 5.1 costs 2× Opus 5 per token, partly offset by cheaper cache reads). `/review` runs on Sonnet 5 with Haiku 4.5 triage at roughly ~$0.25–$0.60 a pass. `--all` prints its own estimate and asks before dispatching. Actual cost depends on diff size and cache hits.
+**What drives usage (not measured).** `/deep-review` uses more agents and stronger models than `/review`. The top-tier model on `bugs` and `architecture` is the main driver, and choosing Fable as the top tier (`VIBE_CHECK_TOP_MODEL=fable`) uses a more expensive model. `--all` shows exact dispatch counts and a time band and asks before dispatching. Actual cost depends on your plan or API pricing and provider, diff size and cache hits. Codex usage is excluded and subject to the user's plan or billing arrangement. No dollar figures are published because none could be recalculated from current models and pricing.
 
 ### `.vibe-check.toml` (repo-level config)
 
-Drop a `.vibe-check.toml` at your repo root to tune reviews per project. **Every key is optional** — a repo with **no** `.vibe-check.toml` runs exactly as before, with no warning and no behavior change. Any invalid key falls back to its default and surfaces a one-line note on the report's **config-health line** (near the top of the review), so a misconfiguration is never silently applied and never breaks the review.
+Drop a `.vibe-check.toml` at your repo root to tune reviews per project. **Every key is optional** — a repo with **no** `.vibe-check.toml` runs exactly as before on a supported Python (see Setup), with no warning and no behavior change. Any invalid key falls back to its default and surfaces a one-line note on the report's **config-health line** (near the top of the review), so a misconfiguration is never silently applied and never breaks the review.
 
 ```toml
 # .vibe-check.toml  (repo root — all keys optional)
@@ -185,7 +204,7 @@ top_model = "opus"     # opus | fable  (default: opus)
 [noise]
 idiom_floor = "medium"   # cap the `idiom` category at this max band (default: "medium")
                          #   band name (critical|warning|medium|low) to cap, or off|none to disable
-codex = "auto"           # gate the /deep-review Codex adversarial pass (default: "auto")
+codex = "auto"           # gate the /deep-review Codex (configured default) adversarial pass (default: "auto")
                          #   off | auto | on   (overridable per run with --codex)
 # min_confidence = 30    # optional: drop NEW findings whose agent confidence is below this (int 0–49; unset = no filter)
                          #   values ≥ 50 are refused (they would also hide real criticals); per run: --min-confidence N
@@ -198,7 +217,7 @@ codex = "auto"           # gate the /deep-review Codex adversarial pass (default
 | `[agents].disabled` | `[]` | list of agent names | Agents to skip dispatching. Disabling a **core** agent (`bugs`/`security`) is honored but **announced** on the config-health line (coverage reduced, never silent). |
 | `[agents].top_model` | `opus` | `opus`, `fable` | Top-tier model for the two judgment-gating agents (`bugs` + `architecture`) in `/deep-review` — the toml equivalent of `VIBE_CHECK_TOP_MODEL`. |
 | `[noise].idiom_floor` | `"medium"` | a band name (`critical` / `warning` / `medium` / `low`) or `off` / `none` to disable | Caps the **`idiom`** category's band at this max, so idioms never block finalize — **active by default at `medium`** (this is the one knob whose default is an active cap). `off` / `none` disables the cap (idioms may then reach any band). `"low"` caps idioms at the `low` band — a **supported** value, NOT a disable: a low-capped idiom still renders, in the report's **Low / Informational** listing. Applies ONLY to `category == "idiom"` and only ever LOWERS a band (never raises one). |
-| `[noise].codex` | `"auto"` | `off`, `auto`, `on` (also settable per run via `--codex off\|auto\|on`) | Gates the **Codex (GPT-5-codex) adversarial pass** in `/deep-review`. `off` never attempts Codex (short-circuits all Codex plumbing). `auto` (default) runs it when Codex is installed, authenticated, and the diff is representable — behavior unchanged from prior versions. `on` uses the same dispatch decision as `auto` but surfaces any skip reason prominently. `/review` never runs Codex, so this knob only affects `/deep-review`, which prints one Codex outcome line per run (joined / skipped: reason / off via config). Orchestrator-only — never enters the score envelope. |
+| `[noise].codex` | `"auto"` | `off`, `auto`, `on` (also settable per run via `--codex off\|auto\|on`) | Gates the **Codex (configured default) adversarial pass** in `/deep-review`. `off` never attempts Codex (short-circuits all Codex plumbing). `auto` (default) runs it when Codex is installed, authenticated, and the diff is representable — behavior unchanged from prior versions. `on` uses the same dispatch decision as `auto` but surfaces any skip or failure reason prominently. `/review` never runs Codex, so this knob only affects `/deep-review`, which prints one Codex outcome line per run (joined / skipped: reason / failed: reason / off via config). Orchestrator-only — never enters the score envelope. |
 | `[noise].min_confidence` | unset (no filter) | int `0`–`49` (also per run via `--min-confidence N`) | Drops findings whose agent confidence is below N **before** scoring; dropped findings stay visible in the Filtered section (reason "below min_confidence"). Values ≥ 50 are refused — they would silently hide real criticals — and fall back to no filter with a config-health note. From 2.11 this applies to new findings only: a finding raised on an earlier pass that is still unresolved is never dropped by `min_confidence` or a raised threshold. It stays listed as a kept-open row and still blocks finalize until it is verified fixed or you decide on it. |
 
 **Precedence (per knob):** `CLI flag` > `.vibe-check.toml` > built-in default. For `top_model` this reads concretely as **`VIBE_CHECK_TOP_MODEL` (env) > `top_model` (toml) > `opus`** — a shell override still wins over the repo config, coherent with the env-var table above.
@@ -222,8 +241,8 @@ To suppress a specific finding inline, add a **`// vibe-ignore: <reason>`** comm
 | **Command** | `/vibe-check:review` | `/vibe-check:deep-review` |
 | **Speed** | ⚡ Fast | 🔍 Thorough |
 | **Best for** | Pre-commit checks | Before PRs |
-| **Top-tier agents** | — | `bugs` + `architecture` (Opus 5 default, Fable 5.1 opt-in); `impact` + `test-sufficiency` (Opus, always on) |
-| **Models** | Sonnet 5 agents, Haiku 4.5 triage | Top tier above; Sonnet 5 for the rest; Haiku 4.5 triage; Codex adversarial pass when installed |
+| **Top-tier agents** | — | `bugs` + `architecture` (Opus default, Fable opt-in); `impact` + `test-sufficiency` (Opus, always on) |
+| **Models** | Sonnet agents, Haiku triage | Top tier above; Sonnet for the rest; Haiku triage; Codex (configured default) adversarial pass when installed |
 | **Architecture analysis** | — | ✅ |
 | **Impact / blast-radius analysis** | — | ✅ |
 | **Intent-doc alignment (GSD)** | — | ✅ |
@@ -354,14 +373,14 @@ plugins/vibe-check/
 │   └── deep-review.md
 ├── phases/                 # Orchestration steps shared by both commands (review/, deep-review/, shared/)
 ├── agents/                 # Specialized parallel reviewers
-│   ├── triage.md           # Haiku 4.5 — fast diff classification
-│   ├── bugs.md             # Sonnet 5; top tier in /deep-review
+│   ├── triage.md           # Haiku — fast diff classification
+│   ├── bugs.md             # Sonnet; top tier in /deep-review
 │   ├── security.md
 │   ├── compliance.md
 │   ├── architecture.md     # deep only — top tier
 │   ├── impact.md           # deep only — Opus
 │   ├── test-sufficiency.md # deep only — Opus
-│   ├── codex-adversarial.md # deep only — contract for the Codex (GPT-5-codex) pass
+│   ├── codex-adversarial.md # deep only — contract for the Codex (configured default) pass
 │   ├── fix.md              # applies accepted fixes (Opus)
 │   └── language-*.md / framework-*.md
 ├── scripts/                # stdlib-Python scoring, config, guard and state helpers (pytest-covered)

@@ -1,5 +1,5 @@
 {
-  "description": "vibe-check: review agents may only run read-only git and may not spawn agents, write files or switch worktrees (FIX-03, 999.20). Never fires for the main session, the fix agent, or other plugins' agents. WebFetch and MCP are outside the git-state guard's scope by decision (D-02): the guard protects the reviewed repo's git state only; those tools cannot change it, and their output is treated as untrusted review input like any file content.",
+  "description": "vibe-check: review agents may only run read-only git and may not spawn agents, write files or switch worktrees (FIX-03, 999.20). When the plugin is installed correctly, the guard leaves calls from the main session, the fix agent and other plugins' agents unaffected. When Python is available and the guard's script is missing, Bash, file-edit and agent calls in every session are blocked until the plugin is reinstalled. WebFetch and MCP are outside the git-state guard's scope by decision (D-02): the guard protects the reviewed repo's git state only; those tools cannot change it, and their output is treated as untrusted review input like any file content.",
   "hooks": {
     "PreToolUse": [
       {
@@ -8,7 +8,7 @@
           {
             "type": "command",
             "command": "sh",
-            "args": ["-c", "[ -f \"$1\" ] || { printf '%s\\n' \"vibe-check: the git-safety hook script is missing ($1), so Bash, file-edit and agent calls are blocked. In a separate terminal run: claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran, then relaunch Claude Code.\" >&2; exit 2; }; exec python3 -E -s -X utf8 \"$1\" hook", "vibe-check-gitguard", "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py"],
+            "args": ["-c", "case \"$1\" in /*) ;; *) false ;; esac && [ -f \"$1\" ] && [ -s \"$1\" ] || { printf '%s\\n' \"vibe-check: the git-safety hook script is missing or empty ($1), so Bash, file-edit and agent calls are blocked. In a separate terminal run: claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran, then relaunch Claude Code.\" >&2; exit 2; }; exec python3 -E -s -X utf8 \"$1\" hook", "vibe-check-gitguard", "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py"],
             "timeout": 10
           }
         ]

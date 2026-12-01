@@ -40,7 +40,7 @@ Audit tech_debt, 17/17 requirements, integration 7/7, flows 2/2 ([audit](milesto
 - [x] **Phase 67: Trusted incremental scope** - A crafted commit id in repository state cannot hide a committed change from an incremental review; the effective range is shown (999.27) — completed 2026-11-29 (7/7 plans + review fixes CR-01/WR-01/IN-03 at 5b875d22; verified 12/12 offline, owner-approved; 3 live checks owned by Phase 71)
 - [x] **Phase 68: Unambiguous phase and scope binding** - Ambiguous phase names and container names are refused before state is touched; narrowed `--all`, colliding branch keys and PR/range identities get explicit outcomes (999.39 SA-01/WR-01, 999.45) — completed 2026-11-30 (10/10 plans + review fixes WR-01..04/IN-03/IN-07 at 9ee54fc8; verified 15/15 offline, owner-approved; 8 live checks owned by Phase 71; carries in 999.50)
 - [x] **Phase 69: Safe helper invocation** - Repository Python startup code cannot run through helper or hook calls; empty or missing helper paths refuse (999.43) — completed 2026-11-30 (6/6 plans + review fixes CR-01/WR-01/IN-01/IN-02 at 1fa057e5, CI locale step 25c3d7de; verified 14/14 offline, Linux CI green; 5 live checks owned by Phase 71; carries in 999.51)
-- [ ] **Phase 70: Submission packaging and truthful claims** - Plugin-folder README, Python and companion setup docs, configured-default Codex labels, 12/15 beside 15/15, cost-estimate clarity, candidate check record (999.41)
+- [x] **Phase 70: Submission packaging and truthful claims** - Plugin-folder README, Python and companion setup docs, configured-default Codex labels, 12/15 beside 15/15, cost-estimate clarity, candidate check record (999.41) — completed 2026-12-01 (10/10 plans + review fix WR-01 at 6413f3a9 + owner rulings SA-01/SA-02 as 70-11 at e9f0007b; verified 5/5 offline; CI green on Python 3.11 and 3.14 (run 46672710147); hook FALLBACK portal-rule conflict carried as known risk; portal and live checks owned by Phase 71)
 - [ ] **Phase 71: Release gate — publication readiness** - Reproduction/regression evidence per repair, offline suite and replay against 2.15.0 on the exact candidate, offline and live evidence recorded separately, ship via the existing close-and-publish workflow; no portal submission (GATE-07..09)
 
 **Milestone goal:** Make Close out and review scope trustworthy before Claude developer-portal submission, with the smallest correctness and packaging changes. Owner requested the underlying roadmap update on 2026-11-16 after a read-only assessment of 2.15.0 at `c1461c5e`; activated as v2.16 the same day via `/bm:new-milestone` (baseline plugin 2.15.0, `d5acc19`). Each phase begins by reproducing its failure on 2.15.0 current code; a lead that does not reproduce is recorded with evidence and dropped, never replaced with invented work.
@@ -237,7 +237,37 @@ Plans:
   4. Public claims put the stricter v2.11 12/15 catch reading beside 15/15, keep the MISS verdict and the no-current-release-measurement disclosure, and say what estimated costs include; byte/step reductions are never presented as billing savings.
   5. A record for the exact candidate lists installation and portal checks as performed or still pending, and the affected offline compatibility checks pass.
 
-**Plans**: TBD
+**Plans:** 10 plans
+
+Plans:
+**Wave 1**
+
+- [x] 70-01-PLAN.md — Split the two test files over 256 KiB; proof by test id and outcome that no test was lost; size lock for the plugin folder
+- [x] 70-02-PLAN.md — Fix the three indented inline Python programs in the Codex fences (fail below Python 3.14); two-sided reproduction
+- [x] 70-05-PLAN.md — CI matrix Python 3.11 + 3.14 on every push and PR; per-version skip set (3.11 left unrecorded); workflow-shape clauses
+- [x] 70-06-PLAN.md — Remove dollar ranges from the `--all` estimate output and the plugin's cost notes; cost-claim lock
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 70-03-PLAN.md — "Codex (configured default)" label; `✗ Codex failed` for passes that started but did not finish; fixtures on the real fences
+- [x] 70-04-PLAN.md — Git-safety hook start-up, decided by measurement: COMPLIANT (start-up without an inline program, per the portal hook rule) or FALLBACK (the Phase 69 guard hardened so an empty script is blocked too, portal-rule conflict handed on as a known risk); either way it blocks in the four tested cases and decisions are identical to 2.15.0
+- [x] 70-07-PLAN.md — Root README claims: 12/15 beside 15/15 with the MISS, size disclaimer, usage paragraph without dollars, Codex label, model families
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 70-08-PLAN.md — Standalone plugin-folder README; one identical setup section in both READMEs; tested Python versions tied to the CI matrix
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [x] 70-09-PLAN.md — Push the phase branch; record the Python 3.11 skip set from the real CI run; both jobs green
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [x] 70-10-PLAN.md — Gate on the exact candidate (suite, stdlib, replay vs 2.15.0, intended differences) and the candidate check record (performed vs pending)
+
+**Post-verification follow-up** *(owner rulings on code review, 2026-12-01)*
+
+- [x] 70-11 — SA-01: the Codex failed line prints without the `(code: timeout)` suffix (saved reason unchanged); SA-02: the git-safety hook blocks a script path that is not absolute (relative or unexpanded `${CLAUDE_PLUGIN_ROOT}`); candidate re-recorded at e9f0007b
 
 ### Phase 71: Release gate — publication readiness
 

@@ -9,7 +9,10 @@ scan text. This module runs the REAL fenced blocks instead:
   * the Phase 3 step-2 collect block (the fence holding the REMAIN line) from
     `phases/deep-review/30-codex-collect.md`.
 
-Both are extracted from the files, never retyped. Rendering only substitutes
+  * the Phase 3 step-3 translate block (the fence holding the CODEX_OUT line)
+    from the same file, for the unreadable-output case.
+
+All are extracted from the files, never retyped. Rendering only substitutes
 the `VAR="<placeholder>"` values, replaces `<codex_args>` with `--base main`,
 shortens the watchdog `-k 10 300` to `-k 1 2` and the wait bound
 `LAUNCHED_AT + 315` to `LAUNCHED_AT + 3`. Everything runs under a
@@ -17,6 +20,11 @@ TemporaryDirectory with a stub `codex-companion.mjs` whose behavior is chosen
 by the STUB_MODE env var, and with CLAUDE_PLUGIN_ROOT / VIBE_CHECK_PLUGIN_ROOT
 removed from the environment. The launch runs in the background (Popen) while
 the collect block runs in the foreground, as in a real review.
+
+The collect block prints two values: CODEX_COLLECT (join / timeout /
+focus-unreadable) and CODEX_FAIL, the kind of a launched pass that did not
+finish usably (cap / exit / no-result, `none` otherwise). Each outcome test
+asserts both.
 """
 
 import json
@@ -38,6 +46,10 @@ COLLECT = os.path.join(PLUGIN_ROOT, "phases", "deep-review", "30-codex-collect.m
 ARGS_LINE = 'ARGS=(adversarial-review --json <codex_args> "$CODEX_FOCUS")'
 REMAIN_LINE = "REMAIN=$(( LAUNCHED_AT + 315 - $(date +%s) ))"
 KICKOFF_TIMED_REMAIN = "REMAIN=$(( STARTED_AT + 315 - $(date +%s) ))"
+TRANSLATE_LINE = 'CODEX_OUT="$CODEX_DIR/payload.json"'
+RANGE_ARGS = "<the Phase-0 range arguments>"
+UNTRANSLATABLE = "__CODEX_UNTRANSLATABLE__"
+HOSTILE_RC = ("$(touch PWNED)", "0; touch PWNED")
 RC_ATOMIC_LINE = ('''printf '%s\\n' "$rc" > "$CODEX_DIR/rc.tmp" && '''
                   '''mv "$CODEX_DIR/rc.tmp" "$CODEX_DIR/rc"''')
 
@@ -59,6 +71,10 @@ if (mode === "ok") {
     process.stdout.write(JSON.stringify({result: {findings: []}}) + "\\n");
     process.exit(0);
   }, 1500);
+} else if (mode === "garbage") {
+  // Exits 0 but writes output that is not JSON.
+  process.stdout.write("this is not json\\n");
+  process.exit(0);
 } else if (mode === "hang") {
   setTimeout(() => process.exit(0), 30000);
 } else {
@@ -66,6 +82,17 @@ if (mode === "ok") {
   process.exit(3);
 }
 """
+
+
+def collect_values(out):
+    """(CODEX_COLLECT, CODEX_FAIL) as printed by the collect block; None for a
+    value that was not printed."""
+    found = {}
+    for ln in out.splitlines():
+        for name in ("CODEX_COLLECT", "CODEX_FAIL"):
+            if ln.startswith(name + "="):
+                found[name] = ln[len(name) + 1:]
+    return found.get("CODEX_COLLECT"), found.get("CODEX_FAIL")
 
 
 def skip_reason():
@@ -158,6 +185,8 @@ class TestCodexCollectExecutable(unittest.TestCase):
         self.codex_dir = tempfile.mkdtemp(dir=base)
         self.launch_block = fenced_block_with(KICKOFF, ARGS_LINE)
         self.collect_block = fenced_block_with(COLLECT, REMAIN_LINE)
+        self.work = os.path.join(base, "work")
+        os.makedirs(self.work)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -196,13 +225,13 @@ class TestCodexCollectExecutable(unittest.TestCase):
             "TIMEOUT_BIN": TIMEOUT_BIN,
         }, [bound])
 
-    def _collect_run(self, started_at, mode, kickoff_timed=False):
+    def _collect_run(self, started_at, mode, kickoff_timed=False, cwd=None):
         """Run the rendered collect block in the foreground. If it outlives its
         30 s guard, create rc so an orphaned `until [ -e rc ]` loop exits too."""
         try:
             return subprocess.run(["bash", "-c", self._collect(started_at, kickoff_timed)],
                                   env=self._env(mode), capture_output=True, text=True,
-                                  timeout=30)
+                                  timeout=30, cwd=cwd)
         except subprocess.TimeoutExpired:
             with open(os.path.join(self.codex_dir, "rc"), "w", encoding="utf-8") as fh:
                 fh.write("unblock\n")
@@ -251,9 +280,23 @@ class TestCodexCollectExecutable(unittest.TestCase):
                          ["CODEX_ACTION", "CODEX_PLUGIN_ROOT", "VC_ROOT", "CODEX_DIR", "ARGS",
                           '"$TIMEOUT_BIN"'], changed)
 
+    def _translate_run(self):
+        """Run the real step-3 translate block against the payload the launch
+        wrote, inside a fresh git repository; return its stdout."""
+        subprocess.run(["git", "init", "-q", self.work], capture_output=True, timeout=30,
+                       check=True)
+        block = render(fenced_block_with(COLLECT, TRANSLATE_LINE),
+                       {"CODEX_DIR": self.codex_dir}, [(RANGE_ARGS, "--cached")])
+        env = self._env("ok")
+        env["VC_ROOT"] = PLUGIN_ROOT
+        res = subprocess.run(["bash", "-c", block], env=env, cwd=self.work,
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return res.stdout
+
     def test_joined(self):
         out, rc, _ = self._run("ok")
-        self.assertIn("CODEX_COLLECT=join", out)
+        self.assertEqual(collect_values(out), ("join", "none"))
         self.assertEqual(rc, "0")
         with open(os.path.join(self.codex_dir, "payload.json"), encoding="utf-8") as fh:
             self.assertEqual(json.load(fh), {"result": {"findings": []}})
@@ -263,7 +306,7 @@ class TestCodexCollectExecutable(unittest.TestCase):
         # inside the cap: the wait is timed from launched_at, so it joins.
         out, rc, _ = self._run("slow", launch_delay=LATE_LAUNCH)
         self.assertEqual(rc, "0")
-        self.assertIn("CODEX_COLLECT=join", out)
+        self.assertEqual(collect_values(out), ("join", "none"))
 
     def test_kickoff_timed_wait_would_drop_the_late_launch(self):
         # Control: the same run with the wait timed from STARTED_AT gives up
@@ -274,13 +317,13 @@ class TestCodexCollectExecutable(unittest.TestCase):
     def test_hang_hits_the_cap_without_hanging_collect(self):
         out, rc, elapsed = self._run("hang")
         self.assertEqual(rc, "124")
-        self.assertIn("CODEX_COLLECT=timeout", out)
+        self.assertEqual(collect_values(out), ("timeout", "cap"))
         self.assertLess(elapsed, WAIT_BOUND + MARGIN)
 
-    def test_abnormal_exit_is_a_timeout_skip(self):
+    def test_abnormal_exit_is_a_failed_pass(self):
         out, rc, _ = self._run("fail")
         self.assertEqual(rc, "3")
-        self.assertIn("CODEX_COLLECT=timeout", out)
+        self.assertEqual(collect_values(out), ("timeout", "exit"))
         with open(os.path.join(self.codex_dir, "stderr"), encoding="utf-8") as fh:
             self.assertIn("stub failure", fh.read())
 
@@ -289,7 +332,7 @@ class TestCodexCollectExecutable(unittest.TestCase):
             pass  # an empty calibration file: the guard trips
         out, rc, _ = self._run("ok")
         self.assertEqual(rc, "focus-missing")
-        self.assertIn("CODEX_COLLECT=focus-unreadable", out)
+        self.assertEqual(collect_values(out), ("focus-unreadable", "none"))
         self.assertFalse(os.path.exists(os.path.join(self.codex_dir, "payload.json")))
 
     def test_wait_is_bounded_when_rc_never_appears(self):
@@ -298,7 +341,7 @@ class TestCodexCollectExecutable(unittest.TestCase):
         res = self._collect_run(int(time.time()), "ok")
         elapsed = time.monotonic() - t0
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("CODEX_COLLECT=timeout", res.stdout)
+        self.assertEqual(collect_values(res.stdout), ("timeout", "no-result"))
         self.assertGreaterEqual(elapsed, WAIT_BOUND - 1.5)
         self.assertLess(elapsed, WAIT_BOUND + MARGIN)
 
@@ -306,8 +349,37 @@ class TestCodexCollectExecutable(unittest.TestCase):
         # Without the rename, a successful run never signals completion.
         out, rc, elapsed = self._run("ok", drop_mv=True)
         self.assertIsNone(rc)
-        self.assertIn("CODEX_COLLECT=timeout", out)
+        self.assertEqual(collect_values(out), ("timeout", "no-result"))
         self.assertLess(elapsed, WAIT_BOUND + MARGIN)
+
+    def test_unreadable_output_joins_then_fails_to_translate(self):
+        # The companion exits 0, so collection joins; the payload is not JSON,
+        # so the real step-3 block reports it untranslatable.
+        out, rc, _ = self._run("garbage")
+        self.assertEqual(rc, "0")
+        self.assertEqual(collect_values(out), ("join", "none"))
+        with open(os.path.join(self.codex_dir, "payload.json"), encoding="utf-8") as fh:
+            self.assertNotEqual(fh.read().strip(), "")
+        self.assertEqual(self._translate_run().strip(), UNTRANSLATABLE)
+
+    def test_translate_control_joins_a_clean_payload(self):
+        # Control: the same step-3 block translates a well-formed payload.
+        out, _rc, _ = self._run("ok")
+        self.assertEqual(collect_values(out), ("join", "none"))
+        printed = self._translate_run().strip()
+        self.assertNotEqual(printed, UNTRANSLATABLE)
+        self.assertEqual(json.loads(printed)["agent"], "codex-adversarial")
+
+    def test_hostile_rc_is_matched_as_data(self):
+        for text in HOSTILE_RC:
+            with self.subTest(rc=text):
+                with open(os.path.join(self.codex_dir, "rc"), "w", encoding="utf-8") as fh:
+                    fh.write(text + "\n")
+                res = self._collect_run(int(time.time()), "ok", cwd=self.work)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(collect_values(res.stdout), ("timeout", "exit"))
+                for folder in (self.work, self.codex_dir):
+                    self.assertFalse(os.path.exists(os.path.join(folder, "PWNED")), folder)
 
 
 class TestModuleHygiene(unittest.TestCase):

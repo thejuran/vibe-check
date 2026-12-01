@@ -34,20 +34,20 @@ In order:
    # .auth.loggedIn == false; available=true only on exit 0 AND parseable JSON AND .ready == true.
    if [ "$INSTALLED" = true ]; then
      if PROBE=$(node "$CODEX_PLUGIN_ROOT/scripts/codex-companion.mjs" setup --json 2>/dev/null); then PROBE_RC=0; else PROBE_RC=$?; fi
-     PROBE_FACTS=$(printf '%s' "$PROBE" | python3 -I -c '
-   import json, sys
-   rc = int(sys.argv[1])
-   try:
-       p = json.load(sys.stdin)
-   except ValueError:
-       p = None
-   if not isinstance(p, dict):
-       print("true true false"); sys.exit(0)
-   codex = p.get("codex") if isinstance(p.get("codex"), dict) else {}
-   auth = p.get("auth") if isinstance(p.get("auth"), dict) else {}
-   print("false" if codex.get("available") is False else "true",
-         "false" if auth.get("loggedIn") is False else "true",
-         "true" if rc == 0 and p.get("ready") is True else "false")' "$PROBE_RC")
+     PROBE_FACTS=$(printf '%s' "$PROBE" | python3 -I -c 'if 1:
+       import json, sys
+       rc = int(sys.argv[1])
+       try:
+           p = json.load(sys.stdin)
+       except ValueError:
+           p = None
+       if not isinstance(p, dict):
+           print("true true false"); sys.exit(0)
+       codex = p.get("codex") if isinstance(p.get("codex"), dict) else {}
+       auth = p.get("auth") if isinstance(p.get("auth"), dict) else {}
+       print("false" if codex.get("available") is False else "true",
+             "false" if auth.get("loggedIn") is False else "true",
+             "true" if rc == 0 and p.get("ready") is True else "false")' "$PROBE_RC")
      read -r INSTALLED AUTHENTICATED AVAILABLE <<< "$PROBE_FACTS"
    fi
 
@@ -77,11 +77,11 @@ In order:
 
    # Envelope built with a JSON encoder from argv, never string-spliced. A value other than
    # true/false passes through as a string, and the gate refuses it (fail closed).
-   if CODEX_DECISION=$(python3 -I -c '
-   import json, sys
-   a = sys.argv[1:]
-   b = {"true": True, "false": False}
-   print(json.dumps({"mode": a[0], "facts": {k: b.get(v, v) for k, v in zip(a[1::2], a[2::2])}}))' \
+   if CODEX_DECISION=$(python3 -I -c 'if 1:
+       import json, sys
+       a = sys.argv[1:]
+       b = {"true": True, "false": False}
+       print(json.dumps({"mode": a[0], "facts": {k: b.get(v, v) for k, v in zip(a[1::2], a[2::2])}}))' \
        "$CODEX_MODE" installed "$INSTALLED" authenticated "$AUTHENTICATED" available "$AVAILABLE" \
        timeout_binary "$TIMEOUT_OK" focus_readable "$FOCUS_OK" dirty "$DIRTY" phase_start_is_ancestor "$PHASE_START_OK" \
        head_is_upper "$HEAD_IS_UPPER" a_is_ancestor_of_b "$A_ANC_B" head_is_pr_head "$HEAD_IS_PR" \
@@ -100,7 +100,7 @@ In order:
    Every skip degrades to a native-only review. A Codex limitation never blocks the native review and never runs a partial or different diff (SAFE-01).
 
 2. **Disclosure line (CODEX-04) — print ONCE at kickoff, as text (not a tool call, not per poll):**
-   `▶ Running Codex adversarial review in parallel (GPT-5-codex, ~1–3 min, deep-review only)…`
+   `▶ Running Codex (configured default) adversarial review in parallel (~1–3 min, deep-review only)…`
 
 3. **Private collection directory — run branch only, its OWN foreground Bash turn (SAFE-02).** Runs ONLY on the `run` branch, after the disclosure line and BEFORE the launch in step 4. The collection mechanism depends on no harness tool: the plugin owns a private directory, the step-4 launch writes Codex's payload and then its exit status into it, and Phase 3 reads those files with plain Bash. Writing a sentinel into the directory and reading it back is the real-execution check, so a Codex job is never launched whose output could not be collected.
    ```bash
@@ -117,7 +117,7 @@ In order:
 
    A skip decided in step 1 never reaches this step, so a skip leaves no temp directory behind. The directory is not removed when the review ends (a measurement run copies the payload afterwards); `mktemp -d` creates it under `$TMPDIR` (the explicit template matters: macOS `mktemp` without one ignores `$TMPDIR`, which a sandbox leaves as the only writable temp dir) with a unique name and owner-only permissions.
 
-4. **Background launch with a SELF-CONTAINED 300s watchdog (RESEARCH CORRECTION 2).** Only reached on the `run` branch after step 3 printed `CODEX_DIR` and `STARTED_AT`. Make ONE `Bash(run_in_background: true)` call whose COMMAND wraps the codex invocation so the cap is enforced by the launched shell ITSELF, independent of when Phase 3 starts waiting. The single named constant is **`CODEX_TIMEOUT_SECONDS = 300`** (one named value, not scattered magic numbers). The cap is enforced with `timeout`/`gtimeout` (NOT a bare `sleep 300; kill <pid>`, which kills only the `node` wrapper and ORPHANS the spawned `codex`/GPT-5-codex child, so a hang INSIDE the child could outlive the cap). `timeout` propagates the kill to the spawned child tree and signals the cap with **exit code 124**, which the launch records as the rc value `124` — not a separately-echoed line, so there is no "payload printed then sentinel echoed" race. The payload goes to `$CODEX_DIR/payload.json` (`$CODEX_OUT`), Codex's stderr to `$CODEX_DIR/stderr` (never echoed into the session), the launch time (epoch seconds, temp file + rename) to `$CODEX_DIR/launched_at` just before the watchdog starts, and the exit status LAST, to `$CODEX_DIR/rc` by temp file + rename, so `rc` existing means the payload is complete. No background-task handle is captured and the orchestrator never reads the background shell's output: Phase 3 reads `rc`, then hands `payload.json` to `codex_translate.py`, so Codex's bytes are never re-typed.
+4. **Background launch with a SELF-CONTAINED 300s watchdog (RESEARCH CORRECTION 2).** Only reached on the `run` branch after step 3 printed `CODEX_DIR` and `STARTED_AT`. Make ONE `Bash(run_in_background: true)` call whose COMMAND wraps the codex invocation so the cap is enforced by the launched shell ITSELF, independent of when Phase 3 starts waiting. The single named constant is **`CODEX_TIMEOUT_SECONDS = 300`** (one named value, not scattered magic numbers). The cap is enforced with `timeout`/`gtimeout` (NOT a bare `sleep 300; kill <pid>`, which kills only the `node` wrapper and ORPHANS the spawned `codex` child, so a hang INSIDE the child could outlive the cap). `timeout` propagates the kill to the spawned child tree and signals the cap with **exit code 124**, which the launch records as the rc value `124` — not a separately-echoed line, so there is no "payload printed then sentinel echoed" race. The payload goes to `$CODEX_DIR/payload.json` (`$CODEX_OUT`), Codex's stderr to `$CODEX_DIR/stderr` (never echoed into the session), the launch time (epoch seconds, temp file + rename) to `$CODEX_DIR/launched_at` just before the watchdog starts, and the exit status LAST, to `$CODEX_DIR/rc` by temp file + rename, so `rc` existing means the payload is complete. No background-task handle is captured and the orchestrator never reads the background shell's output: Phase 3 reads `rc`, then hands `payload.json` to `codex_translate.py`, so Codex's bytes are never re-typed.
    ```bash
    # ONE run_in_background:true call. CODEX_TIMEOUT_SECONDS=300 (single named value).
    # Substitute CODEX_PLUGIN_ROOT and TIMEOUT_BIN as step 1 printed them, and the gate's codex_args

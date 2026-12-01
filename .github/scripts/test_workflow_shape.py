@@ -350,6 +350,62 @@ def skip_guard_holds(text):
     return problems
 
 
+MATRIX_VERSIONS = ("3.11", "3.14")
+MATRIX_EXPR = "${{ matrix.python }}"
+
+
+def _list_items(value):
+    """The items of a one-line YAML flow list `[a, 'b', "c"]`, quotes removed, or None."""
+    m = re.fullmatch(r"\[(.*)\]", value.strip())
+    if not m:
+        return None
+    return [item.strip().strip("'\"") for item in m.group(1).split(",") if item.strip()]
+
+
+def _run_block_lines(lines):
+    """Every line that belongs to a run: value, the run: line itself included."""
+    out = []
+    key_indent = None
+    for line in lines:
+        if key_indent is not None and _indent(line) > key_indent:
+            out.append(line)
+            continue
+        key_indent = None
+        m = re.match(r"^(\s*(?:-\s+)?)run:", line)
+        if m:
+            key_indent = len(m.group(1))
+            out.append(line)
+    return out
+
+
+def matrix_holds(text):
+    lines = _lines(text)
+    jobs = _children(lines, "jobs", 0) or []
+    offline = _children(jobs, "offline", 2) or []
+    strategy = _children(offline, "strategy", 4)
+    matrix = _children(strategy or [], "matrix", 6) or []
+    problems = []
+    python_lists = [ln for ln in lines if re.match(r"^\s*python:", ln)]
+    in_matrix = [ln for ln in matrix if _indent(ln) == 8 and re.match(r"^\s*python:", ln)]
+    values = _list_items(python_lists[0].split(":", 1)[1]) if python_lists else None
+    if len(python_lists) != 1 or in_matrix != python_lists or values != list(MATRIX_VERSIONS):
+        problems.append(
+            f"matrix-versions: python matrix lines are {python_lists!r}, "
+            f"expected one under strategy.matrix listing {list(MATRIX_VERSIONS)!r}"
+        )
+    fail_fast = [ln.strip() for ln in lines if re.match(r"^\s*fail-fast\s*:", ln)]
+    in_strategy = [ln.strip() for ln in strategy or [] if _indent(ln) == 6 and ln.strip().startswith("fail-fast")]
+    if fail_fast != ["fail-fast: false"] or in_strategy != ["fail-fast: false"]:
+        problems.append(f"fail-fast-false: fail-fast lines are {fail_fast!r}, expected one 'fail-fast: false' under strategy")
+    setup = [ln.split(":", 1)[1].strip() for ln in lines if re.match(r"^\s*python-version\s*:", ln)]
+    if setup != [MATRIX_EXPR]:
+        problems.append(f"setup-reads-matrix: python-version values are {setup!r}, expected [{MATRIX_EXPR!r}]")
+    expanded = [ln.strip() for ln in _run_block_lines(lines) if "${{" in ln]
+    if expanded:
+        problems.append(f"no-expansion-in-run: run lines expand a workflow expression: {expanded!r}")
+    return problems
+
+
 def no_config_file_holds(repo_root):
     problems = []
     for name in CONFIG_FILES:
@@ -458,6 +514,7 @@ CLAUSES = {
         "only-cacheprovider-disabled",
     ),
     "skip_guard_holds": ("check-skips-present", "junitxml-present", "skip-step-named"),
+    "matrix_holds": ("matrix-versions", "fail-fast-false", "setup-reads-matrix", "no-expansion-in-run"),
     "no_config_file_holds": ("no-root-config", "no-conftest"),
     "step_order_holds": (
         "stdlib-before-suite",
@@ -568,6 +625,18 @@ MUTANTS = [
      "replace", " " + JUNITXML, ""),
     ("skip_guard_holds", "skip-step-named", "skip step renamed",
      "replace", "name: Skip guard\n", "name: Skips\n"),
+    ("matrix_holds", "matrix-versions", "matrix narrowed to 3.14 only",
+     "replace", "python: ['3.11', '3.14']\n", "python: ['3.14']\n"),
+    ("matrix_holds", "matrix-versions", "3.12 added to the matrix",
+     "replace", "python: ['3.11', '3.14']\n", "python: ['3.11', '3.12', '3.14']\n"),
+    ("matrix_holds", "fail-fast-false", "fail-fast: true",
+     "replace", "fail-fast: false\n", "fail-fast: true\n"),
+    ("matrix_holds", "fail-fast-false", "the fail-fast line removed",
+     "replace", "      fail-fast: false\n", ""),
+    ("matrix_holds", "setup-reads-matrix", "python-version set back to '3.14'",
+     "replace", "python-version: " + MATRIX_EXPR + "\n", "python-version: '3.14'\n"),
+    ("matrix_holds", "no-expansion-in-run", "the matrix value spliced into the Skip guard run line",
+     "replace", SKIP_GUARD + "\n", SKIP_GUARD + " " + MATRIX_EXPR + "\n"),
 ] + [
     ("no_config_file_holds", "no-root-config", f"{name} planted at the root", "tree", name, _PLANT_CONFIG)
     for name in CONFIG_FILES
@@ -723,6 +792,9 @@ class TestWorkflowText(LockCase):
 
     def test_skip_guard(self):
         self._run("skip_guard_holds")
+
+    def test_matrix(self):
+        self._run("matrix_holds")
 
     def test_step_order(self):
         self._run("step_order_holds")

@@ -39,7 +39,7 @@ Before composing the dispatch block: announce `✓ Phase 2 — Dispatching N age
 
 ### Model tiering for `/review`
 
-All agents in `/review` use the model from their frontmatter (`model: sonnet`). No top-tier model. Cheap iteration — typical pass roughly ~$0.25–$0.60, a range, not a measurement: Sonnet 5 input is $2/MTok, a third lower than the price the old ~$0.50 anchor was set on, so a pass skews to the low end.
+All agents in `/review` use the model from their frontmatter (`model: sonnet`). No top-tier model. Cheap iteration compared with `/deep-review`; no cost is measured here.
 
 For the top-tier model on `architecture`/`bugs` (default Opus, or Fable via `$VIBE_CHECK_TOP_MODEL`) and Opus on `impact`, use `/deep-review`.
 

@@ -31,11 +31,11 @@ Requirements for this milestone. Each maps to one roadmap phase. Baseline: plugi
 
 ### Submission packaging (PKG) — 999.41
 
-- [ ] **PKG-01**: The submitted `plugins/vibe-check` folder contains a standalone README of at least 40 prose words with valid links, and meets the portal's documented README/license requirements.
-- [ ] **PKG-02**: Documentation covers Python prerequisites, supported-version expectations (including the TOML fallback below 3.11), and optional Codex companion dependencies and setup (Node, authentication, watchdog).
-- [ ] **PKG-03**: Labels accurately say "Codex (configured default)" or show the resolved model, and joined/skipped/failed reporting stays accurate.
-- [ ] **PKG-04**: Public claims put the stricter v2.11 12/15 catch reading beside 15/15, preserve the MISS verdict and the current-release measurement limitation, and explain what estimated costs include; byte/step reductions are not presented as billing savings.
-- [ ] **PKG-05**: The exact candidate's installation and portal checks are recorded as performed or still pending; affected offline compatibility checks pass.
+- [x] **PKG-01**: The submitted `plugins/vibe-check` folder contains a standalone README of at least 40 prose words with valid links, and meets the portal's documented README/license requirements.
+- [x] **PKG-02**: Documentation covers Python prerequisites, supported-version expectations (including the TOML fallback below 3.11), and optional Codex companion dependencies and setup (Node, authentication, watchdog).
+- [x] **PKG-03**: Labels accurately say "Codex (configured default)" or show the resolved model, and joined/skipped/failed reporting stays accurate.
+- [x] **PKG-04**: Public claims put the stricter v2.11 12/15 catch reading beside 15/15, preserve the MISS verdict and the current-release measurement limitation, and explain what estimated costs include; byte/step reductions are not presented as billing savings.
+- [x] **PKG-05**: The exact candidate's installation and portal checks are recorded as performed or still pending; affected offline compatibility checks pass.
 
 ### Release gate (GATE) — continues from v2.15 GATE-06
 
@@ -87,11 +87,11 @@ Which phases cover which requirements. Updated during roadmap creation (2026-11-
 | BIND-03 | Phase 68 | Complete |
 | HELP-01 | Phase 69 | Complete |
 | HELP-02 | Phase 69 | Complete |
-| PKG-01 | Phase 70 | Pending |
-| PKG-02 | Phase 70 | Pending |
-| PKG-03 | Phase 70 | Pending |
-| PKG-04 | Phase 70 | Pending |
-| PKG-05 | Phase 70 | Pending |
+| PKG-01 | Phase 70 | Complete |
+| PKG-02 | Phase 70 | Complete |
+| PKG-03 | Phase 70 | Complete |
+| PKG-04 | Phase 70 | Complete |
+| PKG-05 | Phase 70 | Complete |
 | GATE-07 | Phase 71 | Pending |
 | GATE-08 | Phase 71 | Pending |
 | GATE-09 | Phase 71 | Pending |

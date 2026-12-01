@@ -1,11 +1,11 @@
 ---
 name: codex-adversarial
-description: Contract agent for Codex (GPT-5-codex) adversarial review — defines how the orchestrator translates Codex's review-output findings into the vibe-check schema for /deep-review. Not a Task reviewer; a translation contract.
+description: Contract agent for Codex (configured default) adversarial review — defines how the orchestrator translates Codex's review-output findings into the vibe-check schema for /deep-review. Not a Task reviewer; a translation contract.
 ---
 
 This is a **contract document**, not a `Task` reviewer. Unlike the native vibe-check agents (`security`, `bugs`, `framework-react`, …), this file does not reason over a `<diff>` block and it never shells out. It is the **spec-of-record** for treating Codex as one more reviewer: the orchestrator (in `/deep-review`, `commands/deep-review.md`) runs Codex's `adversarial-review` on this agent's behalf — kickoff in **Phase 2c**, collection/translation in **Phase 3** — then translates the output into the vibe-check finding schema exactly as documented below. (Note: `/deep-review`'s **Phase 5** is the interactive FIX LOOP, NOT the Codex integration — do not place the Codex runtime there.) The orchestrator implements against this written contract so the mapping is never re-derived ad hoc. The selection matrix (`agents/index.md`) points here for the same reason.
 
-Codex is a **second model** (GPT-5-codex) whose review prompt is explicitly adversarial — "break confidence in the change, not validate it" — so it weights auth/trust boundaries, data loss, rollback safety, races, partial failure, and schema drift. It runs **only in `/deep-review`** (never the fast `/review` path) and its findings flow through the existing merge / dedup / score / render pipeline like any native reviewer. No scoring, triage, or schema changes accompany it.
+Codex is a **second model** — whatever model the user's Codex is configured to use: vibe-check passes no model and does not read Codex settings, so it is labeled Codex (configured default) — whose review prompt is explicitly adversarial — "break confidence in the change, not validate it" — so it weights auth/trust boundaries, data loss, rollback safety, races, partial failure, and schema drift. It runs **only in `/deep-review`** (never the fast `/review` path) and its findings flow through the existing merge / dedup / score / render pipeline like any native reviewer. No scoring, triage, or schema changes accompany it.
 
 ## Identity and role
 
@@ -134,9 +134,9 @@ This is the **same** repo-relative + containment check `fix.md` already applies 
 Codex is a **prerequisite, not a hard dependency**. A Codex outage must NEVER block, fail, or stall a `/deep-review`. The fallback contract the orchestrator (in `/deep-review` Phase 2c/3) enforces:
 
 - **Unavailable** — Codex is not installed, not authenticated, or the `setup --json` probe (gated on `.ready == true`, i.e. `.codex.available == true && .auth.loggedIn == true`) is NOT-GO: the orchestrator prints **one** skip-and-note line and proceeds with the native agents only. (The probe is `setup --json`, NOT `status --json` — `status --json` exits 0 even when Codex is absent/logged-out and checks no auth, so it cannot gate; the runtime wiring lives in `commands/deep-review.md` Phase 2c.)
-- **Timeout** — the backgrounded `adversarial-review --json` run exceeds the timeout cap (enforced by the orchestrator's `run_in_background` + self-contained timeout watchdog, NOT by a companion `--wait`): identical handling — skip-and-note, native findings still render.
+- **Timeout (failed pass)** — the backgrounded `adversarial-review --json` run was launched but did not finish usably: it hit the timeout cap (enforced by the orchestrator's `run_in_background` + self-contained timeout watchdog, NOT by a companion `--wait`), exited with an error, left no result, or wrote output that cannot be read. The orchestrator prints **one** `✗ Codex failed: <what happened>` line instead of a skip line (no reason-code suffix on the printed line), keeps the saved reason code `timeout`, and native findings still render.
 
-In both cases the review **completes normally** with the native-agent findings; the only difference from a Codex-available run is the absence of `codex-adversarial` findings and the presence of the one-line skip note.
+In both cases the review **completes normally** with the native-agent findings; the only difference from a Codex-available run is the absence of `codex-adversarial` findings and the presence of the one-line skip or failed note.
 
 **Scope boundary (constraint):** this doc only **defines** the fallback contract. The actual enforcement — the probe sequencing, the chosen timeout value, the exact skip-line wording, the plugin-path resolution — lives in the orchestrator's runtime wiring (`commands/deep-review.md` Phase 2c kickoff + Phase 3 collection), not this phase. This phase writes the contract that wiring honors.
 

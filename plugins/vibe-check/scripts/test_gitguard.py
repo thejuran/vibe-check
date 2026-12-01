@@ -1476,11 +1476,18 @@ def _read_blocks(repo):
         return [json.loads(line) for line in fh.read().splitlines()]
 
 
-# The pieces the hook's `sh -c` text must hold: the script-path check, the
-# blocking exit, the flagged exec of the unchanged script, and the recovery
-# steps that work from outside the blocked session.
+# The pieces the hook's `sh -c` text must hold: the script-path check (an
+# absolute path, so an unexpanded `${CLAUDE_PLUGIN_ROOT}` or a relative path
+# never resolves inside the reviewed repository; then a regular file joined to
+# a non-empty test; `-s` alone is true for a directory), the blocking exit,
+# the flagged exec of the unchanged script, and the recovery steps that work
+# from outside the blocked session.
+ABSOLUTE_PATH_TEST = 'case "$1" in /*) ;; *) false ;; esac && [ -f "$1" ]'
 HOOK_SHELL_PIECES = (
+    ABSOLUTE_PATH_TEST,
     '[ -f "$1" ]',
+    '[ -s "$1" ]',
+    '[ -f "$1" ] && [ -s "$1" ] || {',
     "exit 2",
     'exec python3 -E -s -X utf8 "$1" hook',
     "vibe-check@thejuran",
@@ -1489,6 +1496,37 @@ HOOK_SHELL_PIECES = (
     "separate terminal",
     "relaunch",
 )
+
+
+# The hooks.json description's scope sentences (D-14d). The hook runs before
+# every matched tool call in every session; what differs between sessions is
+# whether it blocks.
+DESCRIPTION_NORMAL = (
+    "When the plugin is installed correctly, the guard leaves calls from the "
+    "main session, the fix agent and other plugins' agents unaffected.")
+DESCRIPTION_MISSING_SCRIPT = (
+    "When Python is available and the guard's script is missing, Bash, "
+    "file-edit and agent calls in every session are blocked until the plugin "
+    "is reinstalled.")
+OLD_NEVER_FIRES = ("Never fires for the main session, the fix agent, or other "
+                   "plugins' agents.")
+PROBLEM_NEVER_FIRES = "unqualified claim that the hook never fires"
+PROBLEM_NO_NORMAL = "description lacks the qualified main-session sentence"
+PROBLEM_NO_MISSING = "description lacks the missing-script consequence"
+
+
+def hook_description_problems(desc):
+    """The hooks.json description's scope contract -> list of problems."""
+    problems = ["description lacks " + phrase
+                for phrase in ("FIX-03", "999.20", "main session", "fix agent")
+                if phrase not in desc]
+    if "never fires" in desc.lower():
+        problems.append(PROBLEM_NEVER_FIRES)
+    if DESCRIPTION_NORMAL not in desc:
+        problems.append(PROBLEM_NO_NORMAL)
+    if DESCRIPTION_MISSING_SCRIPT not in desc:
+        problems.append(PROBLEM_NO_MISSING)
+    return problems
 
 
 def _hooks_json_problems(text):
@@ -1840,13 +1878,33 @@ class TestHooksJson(unittest.TestCase):
     def test_static_contract(self):
         self.assertEqual(_hooks_json_problems(self._text()), [])
 
+    def _description(self):
+        return json.loads(self._text()).get("description", "")
+
     def test_description_scopes_the_hook(self):
-        data = json.loads(self._text())
-        desc = data.get("description", "")
-        self.assertIn("FIX-03", desc)
-        self.assertIn("999.20", desc)
-        self.assertIn("main session", desc)
-        self.assertIn("fix agent", desc)
+        self.assertEqual(hook_description_problems(self._description()), [])
+
+    def test_description_mutants_trip(self):
+        desc = self._description()
+        both = DESCRIPTION_NORMAL + " " + DESCRIPTION_MISSING_SCRIPT
+        mutants = (
+            ("old never-fires sentence put back", both, OLD_NEVER_FIRES,
+             (PROBLEM_NEVER_FIRES, PROBLEM_NO_NORMAL, PROBLEM_NO_MISSING)),
+            ("installed-correctly qualifier removed",
+             "When the plugin is installed correctly, ", "",
+             (PROBLEM_NO_NORMAL,)),
+            ("Python-available qualifier removed",
+             "When Python is available and ", "", (PROBLEM_NO_MISSING,)),
+            ("missing-script sentence removed",
+             " " + DESCRIPTION_MISSING_SCRIPT, "", (PROBLEM_NO_MISSING,)),
+        )
+        for label, old, new, expected in mutants:
+            with self.subTest(label):
+                mutated = desc.replace(old, new, 1)
+                self.assertNotEqual(mutated, desc)
+                problems = hook_description_problems(mutated)
+                for problem in expected:
+                    self.assertIn(problem, problems)
 
     def test_static_mutant_matcher_without_agent(self):
         text = self._text()
@@ -1880,6 +1938,22 @@ class TestHooksJson(unittest.TestCase):
     def test_static_mutant_non_empty_check(self):
         self._mutant('[ -f \\"$1\\" ]', '[ -n \\"$1\\" ]',
                      'shell text lacks [ -f "$1" ]')
+
+    def test_static_mutant_without_size_test(self):
+        self._mutant(' && [ -s \\"$1\\" ]', "",
+                     'shell text lacks [ -s "$1" ]')
+
+    def test_static_mutant_without_absolute_path_test(self):
+        self._mutant('case \\"$1\\" in /*) ;; *) false ;; esac && ', "",
+                     "shell text lacks " + ABSOLUTE_PATH_TEST)
+
+    def test_static_mutant_absolute_path_test_accepts_all(self):
+        self._mutant("*) false ;;", "*) true ;;",
+                     "shell text lacks " + ABSOLUTE_PATH_TEST)
+
+    def test_static_mutant_tests_joined_by_or(self):
+        self._mutant('[ -f \\"$1\\" ] && [ -s', '[ -f \\"$1\\" ] || [ -s',
+                     'shell text lacks [ -f "$1" ] && [ -s "$1" ] || {')
 
     def test_static_mutant_without_exec(self):
         self._mutant("exec python3", "python3",

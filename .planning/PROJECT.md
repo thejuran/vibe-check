@@ -116,6 +116,8 @@ v2.16 activated via `/bm:new-milestone` from the agreed Publication readiness sc
 
 **Phase 69 Safe helper invocation complete (2026-11-30, 6/6 plans + review fixes, verified 14/14 offline, Linux CI green).** All 91 instruction-file helper calls and the git-safety hook start Python as `-E -s`, so a reviewed repo's `PYTHONPATH`/`sitecustomize.py`/`usercustomize.py` cannot run code through them (HELP-01). Guard, config and scorer paths are checked `[ -f ]` in the same call (guard refuses, config uses defaults with one notice, scorer halts); a missing hook script blocks with reinstall steps (HELP-02). Review fix CR-01: the hook also runs `-X utf8`, closing a fail-open under non-UTF-8 locales. Replay vs 2.15.0: 170 runs, 0 differing. Owner rulings: WR-02 known limit; SA-01 to Phase 71 live list; carried: 999.51. 5 live checks: Phase 71. Next: Phase 70.
 
+**Phase 70 Submission packaging and truthful claims complete (2026-12-01, 10/10 plans + review fix WR-01 + owner rulings SA-01/SA-02, verified 5/5 offline, CI green on Python 3.11 and 3.14).** The plugin folder has a standalone README; both READMEs share one setup section (Python 3.11+ tested on 3.11 and 3.14 in CI, Codex optional with Node 18.18+). Test files over 256 KiB were split with identity proof. Codex is labelled "Codex (configured default)"; a started-but-unusable Codex pass prints `✗ Codex failed: <what happened>`. Dollar ranges are gone from shipped text and the `--all` estimate; the README puts 12/15 beside 15/15 with the MISS verdict. The git-safety hook (FALLBACK) now also blocks a 0-byte script and a non-absolute script path; its conflict with the portal's documented hook rule is a known risk, and `python3` missing from PATH is an accepted limit. Fixed an inherited Phase 69 CI break (unreachable test baseline). Replay vs 2.15.0: 170 runs, 0 differing. Portal checks, icon, version bump and live checks: Phase 71. Next: Phase 71.
+
 ### Earlier: v2.15 shipped (2026-11-16)
 
 **v2.15 Lean orchestration shipped as plugin 2.15.0 (PR #12 squash `d5acc19`, tag `v2.15` on origin/main, GitHub release v2.15 (Latest)).** Close out now runs its fingerprint, counting and decision commands through one checked stdlib helper; reviewers, the scoring formula and scores are unchanged. The offline suite runs in CI on every push and PR to `main`. Publication readiness is the agreed next scope, not activated: stale Close out (999.40), trusted incremental scope (999.27), unambiguous GSD/scope binding (999.39 SA-01/WR-01, bounded checks 999.45), submission packaging/setup/claims (999.41), and safe helper invocation (999.43). Legacy wrong-keep checks (999.44) belong within Close out freshness. The full known-backlog disposition ledger distinguishes publication gates from deferred maintenance and historical fixes. See [ROADMAP.md](ROADMAP.md). Decision identity design (999.31) remains deferred and Reviewer efficiency stays conditional afterward. The last measured efficacy is still v2.11 (5/18 · 15/15; stricter catch reading 12/15); no current-release accuracy or billed-savings claim.
@@ -391,7 +393,7 @@ crash-proofed and built the test-sufficiency agent on top of.
 - [ ] Incremental review base cannot be silently narrowed by repository state (999.27)
 - [ ] Ambiguous phase/scope inputs refuse instead of targeting the wrong phase or state (999.39, 999.45)
 - [x] Helper invocations ignore repository Python startup code and refuse empty paths (999.43) — Validated in Phase 69: Safe helper invocation (2026-11-30, offline evidence + Linux CI; live checks owned by Phase 71)
-- [ ] Plugin folder meets portal README/license requirements; setup and claims are truthful (999.41)
+- [x] Plugin folder meets portal README/license requirements; setup and claims are truthful (999.41) — Validated in Phase 70: Submission packaging and truthful claims (2026-12-01, offline evidence + CI on Python 3.11 and 3.14; portal and live checks owned by Phase 71)
 
 (v2.15, v2.14 and v2.13 Active items shipped — see Validated; v2.12 items shipped or were deferred as recorded in MILESTONES.md; measurement remains UNMET/deferred.)
 
@@ -517,4 +519,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-30 after Phase 69 (Safe helper invocation) completed.*
+*Last updated: 2026-12-01 after Phase 70 (Submission packaging and truthful claims) completed.*

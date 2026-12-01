@@ -31,8 +31,9 @@ check-log   the last pytest summary line must show exactly 5 deselected and
             caught.
 check-skips reads pytest's --junitxml result file, prints every observed skip
             as `OBSERVED-SKIP<TAB>id<TAB>reason`, and requires the set of
-            (test id, reason) pairs to equal RECORDED_SKIPS and the log's
-            skipped count to equal the result file's.
+            (test id, reason) pairs to equal the RECORDED_SKIPS entry for
+            the Python version running this script, and the log's skipped
+            count to equal the result file's. A version with no entry stops.
 
 I/O: stdlib only, imports exactly {re, sys, xml}. Messages go to stderr in
 caps ending `— STOPPING`; the exit code carries the verdict.
@@ -50,24 +51,40 @@ RECORDED_FIVE = (
     "plugins/vibe-check/scripts/test_footprint.py::TestWordCountLocaleDrift::test_utf8_locale_wc_is_the_plans_figure_and_differs_by_two",
 )
 
-# The tests that skip themselves on the runner, as (test id, reason) pairs.
-# None means not yet recorded: check-skips then always exits 1 after printing
-# what it saw, so the runner's first run is a recording run, never a green
-# run. The printed set is copied here (only if every entry passes
-# skip_list_problems), and only a later run on that pinned commit can be
-# called green. An empty tuple means "recorded: no skips expected".
+# The tests that skip themselves on the runner, as (test id, reason) pairs,
+# one set per Python version the workflow runs, keyed "<major>.<minor>".
+# check-skips uses the entry for the interpreter it runs on; a version with no
+# entry is a stop, never a fallback to another version's set.
 #
-# Recorded from the runner's first complete run (ubuntu-24.04, Python 3.14.10),
-# https://github.com/thejuran/vibe-check/actions/runs/43566043041 on commit
-# 385cbab119064c4c610dcd41c318046c0fe3080c, 2026-11-14. Copied character for
-# character from its OBSERVED-SKIP lines, sorted by id. Pinned once: a later
-# difference is a stop, never an edit to this list.
-RECORDED_SKIPS = (
+# None means not yet recorded: check-skips then always exits 1 after printing
+# what it saw, so that version's first run is a recording run, never a green
+# run. The printed set is copied here (only if every entry passes
+# skip_list_problems), with the run URL and commit, and only a later run on
+# that pinned commit can be called green. An empty tuple means "recorded: no
+# skips expected". Each version is recorded once from the runner's first
+# complete run on it: a later difference is a stop, never an edit.
+RECORDED_SKIPS = {
+    # Recorded from the runner's first complete run (ubuntu-24.04, Python 3.11.18),
+    # https://github.com/thejuran/vibe-check/actions/runs/46578455989 on commit
+    # a9044a3e9ae3de117d84f67bf4d6c9a73b6b3a98, 2026-12-01. Copied character for
+    # character from its OBSERVED-SKIP lines, sorted by id.
+    "3.11": (
     ("plugins/vibe-check/scripts/test_lanearchive.py::TestSandboxTempRoot::test_real_sandbox_root_tmp_and_private_tmp_forms",
      "no sandbox temp root on this machine"),
     ("plugins/vibe-check/scripts/test_replay.py::TestReconstruction::test_transcript_recovery_covers_survivor_agents",
      "Phase-40 transcripts are local-only (gitignored); a linked worktree has none to recover from"),
-)
+    ),
+    # Recorded from the runner's first complete run (ubuntu-24.04, Python 3.14.10),
+    # https://github.com/thejuran/vibe-check/actions/runs/43566043041 on commit
+    # 385cbab119064c4c610dcd41c318046c0fe3080c, 2026-11-14. Copied character for
+    # character from its OBSERVED-SKIP lines, sorted by id.
+    "3.14": (
+    ("plugins/vibe-check/scripts/test_lanearchive.py::TestSandboxTempRoot::test_real_sandbox_root_tmp_and_private_tmp_forms",
+     "no sandbox temp root on this machine"),
+    ("plugins/vibe-check/scripts/test_replay.py::TestReconstruction::test_transcript_recovery_covers_survivor_agents",
+     "Phase-40 transcripts are local-only (gitignored); a linked worktree has none to recover from"),
+    ),
+}
 
 # The only skip reasons a recorded entry may carry, one per approved file.
 # Each is the exact string its test file passes to skipIf / skipTest.
@@ -91,6 +108,11 @@ _SKIPPED_RE = re.compile(r"(?<![\w-])(\d+) skipped\b")
 
 class UnusableInput(Exception):
     pass
+
+
+def running_python():
+    """The running interpreter's version as "<major>.<minor>"."""
+    return "%d.%d" % sys.version_info[:2]
 
 
 def _stop(message, details=()):
@@ -277,14 +299,20 @@ def log_skip_count(text, path):
 
 
 def cmd_check_skips(xml_path, log_path):
+    version = running_python()
+    sys.stdout.write("PYTHON %s\n" % version)
     observed = observed_skips(xml_path)
     logged = log_skip_count(_read_text(log_path, "SUITE LOG"), log_path)
     for test_id, reason in observed:
         sys.stdout.write("OBSERVED-SKIP\t%s\t%s\n" % (test_id, reason))
     sys.stdout.write("OBSERVED-SKIP-COUNT %d\n" % len(observed))
-    recorded = RECORDED_SKIPS
+    if version not in RECORDED_SKIPS:
+        _stop("NO RECORDED SKIP LIST FOR PYTHON %s" % version)
+        return 1
+    recorded = RECORDED_SKIPS[version]
     if recorded is None:
-        _stop("SKIP LIST NOT YET RECORDED — THIS IS A RECORDING RUN, NOT A GREEN RUN")
+        _stop("SKIP LIST NOT YET RECORDED FOR PYTHON %s"
+              " — THIS IS A RECORDING RUN, NOT A GREEN RUN" % version)
         return 1
     rule = skip_list_problems(recorded)
     if rule:
@@ -300,7 +328,8 @@ def cmd_check_skips(xml_path, log_path):
                    + ["missing %s — %s" % p for p in missing])
         _stop("SKIPPED SET DIFFERS FROM THE RECORDED LIST", details)
         return 1
-    sys.stdout.write("skipped set matches the recorded %d\n" % len(recorded))
+    sys.stdout.write("skipped set matches the recorded %d for Python %s\n"
+                     % (len(recorded), version))
     return 0
 
 

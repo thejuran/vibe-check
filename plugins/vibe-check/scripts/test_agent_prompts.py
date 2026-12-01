@@ -35,6 +35,11 @@ keeps existing) is a test that reads the prose. This module holds those locks:
   writes its marker the same way); Phase 3 waits for rc under $TIMEOUT_BIN with
   the Bash tool timeout stated, maps rc through a strict case with no eval,
   reads the payload from the directory, and nothing removes the directory.
+* Codex outcome and label. The strict case prints a failure kind (cap / exit /
+  no-result) beside the collect decision, never through eval; step 5 offers
+  exactly the joined, skipped (never launched), failed (launched, not usable)
+  and off lines; the disclosure line and the contract say "Codex (configured
+  default)" and name no fixed model; nothing passes --model.
 * Retired +10 prose. No file in agents/ or phases/deep-review/ describes a
   Claude-to-Claude, category-domain or multi-agent bonus; the places that name
   the +10 also name the joined condition.
@@ -543,8 +548,12 @@ WAIT_LINE = ('''if [ "$REMAIN" -gt 0 ]; then "$TIMEOUT_BIN" "$REMAIN" sh -c '''
              '''\'until [ -e "$1" ]; do sleep 2; done\' _ "$CODEX_DIR/rc"; fi''')
 RC_READ_LINE = 'RC=$(cat "$CODEX_DIR/rc" 2>/dev/null || true)'
 BASH_TIMEOUT = "timeout: 330000"
-CASE_ARMS = ("0) CODEX_COLLECT=join ;;", "124) CODEX_COLLECT=timeout ;;",
-             "focus-missing) CODEX_COLLECT=focus-unreadable ;;", "*) CODEX_COLLECT=timeout ;;")
+CASE_ARMS = ("0) CODEX_COLLECT=join; CODEX_FAIL=none ;;",
+             "124) CODEX_COLLECT=timeout; CODEX_FAIL=cap ;;",
+             "focus-missing) CODEX_COLLECT=focus-unreadable; CODEX_FAIL=none ;;",
+             "'') CODEX_COLLECT=timeout; CODEX_FAIL=no-result ;;",
+             "*) CODEX_COLLECT=timeout; CODEX_FAIL=exit ;;")
+COLLECT_ECHOES = ('echo "CODEX_COLLECT=$CODEX_COLLECT"', 'echo "CODEX_FAIL=$CODEX_FAIL"')
 PAYLOAD_LINE = 'CODEX_OUT="$CODEX_DIR/payload.json"'
 CLEANUP_TOKEN = 'rm -rf "$CODEX_DIR"'
 
@@ -570,8 +579,9 @@ def fenced_block_with(text, needle):
 def collect_wait_is_bounded(collect_text):
     """Phase 3 waits for rc under $TIMEOUT_BIN within LAUNCHED_AT + 315 (the
     launch time read from $CODEX_DIR/launched_at, digits-only, else STARTED_AT),
-    states the Bash tool timeout, maps rc through a strict case with all four
-    arms and no eval anywhere in the wait block."""
+    states the Bash tool timeout, maps rc through a strict case with all five
+    arms, prints both values right after it, and has no eval anywhere in the
+    wait block."""
     if BASH_TIMEOUT not in collect_text:
         return False
     block = fenced_block_with(collect_text, REMAIN_LINE)
@@ -591,6 +601,9 @@ def collect_wait_is_bounded(collect_text):
     esac = next((i for i in range(case_at, len(block)) if block[i] == "esac"), None)
     if esac is None:
         return False
+    if list(block[case_at + 1:esac + 1 + len(COLLECT_ECHOES)][-len(COLLECT_ECHOES):]) != \
+            list(COLLECT_ECHOES):
+        return False
     return list(block[case_at + 1:esac]) == list(CASE_ARMS)
 
 
@@ -603,6 +616,150 @@ def collect_out_is_payload_in_dir(kickoff_text, collect_text):
 def no_collection_cleanup(*texts):
     """Nothing removes the collection directory (the runbook copies it later)."""
     return all(CLEANUP_TOKEN not in text for text in texts)
+
+
+CONTRACT = "agents/codex-adversarial.md"
+CODEX_GATE = "scripts/codex_gate.py"
+DISCLOSURE_LINE = ("▶ Running Codex (configured default) adversarial review in parallel "
+                   "(~1–3 min, deep-review only)…")
+CONFIGURED_LABEL = "Codex (configured default)"
+NO_MODEL_PHRASE = "passes no model"
+FIXED_MODEL = re.compile(r"GPT-\d")
+# The printed failed lines carry no `(code: …)` suffix: the saved reason code
+# stays `timeout`, which would misdescribe a crash or unreadable output.
+FAILED_LINES = ("✗ Codex failed: hit the 300 s limit",
+                "✗ Codex failed: exited with an error",
+                "✗ Codex failed: no result arrived",
+                "✗ Codex failed: output unreadable")
+CODE_SUFFIX = "(code:"
+OUTCOME_HEAD = "5. **ONE unconditional Codex outcome line"
+ONE_LINE_RULE = "EXACTLY ONE Codex-status line — never zero, never two"
+NO_NEW_SLUGS = "Do NOT invent new slugs"
+NEVER_CLEAN = "A skipped or failed pass is never described as a clean Codex review"
+SKIP_NO_TIMEOUT = "the `timeout` code is never printed on a skipped line"
+FAIL_SOURCE = "never by anything read from the payload or stderr"
+SAVED_ENTRY = "status `skipped`, reason `timeout`"
+PROMINENCE_HEAD = "**Prominence (D-12):**"
+
+
+def _bullet(lines, head):
+    """The first stripped line starting with `head`, or None."""
+    return next((ln for ln in lines if ln.startswith(head)), None)
+
+
+def codex_outcome_problems(collect_text):
+    """Named problems with step 5's outcome rule; [] when the joined, skipped,
+    failed and off forms, the one-line rule and the honesty sentences hold."""
+    at = collect_text.find(OUTCOME_HEAD)
+    if at < 0:
+        return ["no step 5 outcome block"]
+    step5 = collect_text[at:]
+    lines = [ln.strip() for ln in step5.splitlines()]
+    problems = []
+    if ONE_LINE_RULE not in step5:
+        problems.append("no exactly-one-line rule")
+    joined = _bullet(lines, "- **joined**")
+    if joined is None or "✓ Codex joined" not in joined:
+        problems.append("no joined bullet")
+    skipped = _bullet(lines, "- **skipped**")
+    if skipped is None or "⊘ Codex skipped:" not in skipped:
+        problems.append("no skipped bullet")
+    elif SKIP_NO_TIMEOUT not in skipped or "step 2's collection" in skipped:
+        problems.append("skipped bullet offers the timeout code")
+    failed = _bullet(lines, "- **failed**")
+    if failed is None or "✗ Codex failed:" not in failed:
+        problems.append("no failed bullet")
+    else:
+        for text in FAILED_LINES:
+            if "`%s`" % text not in failed:
+                problems.append("failed bullet lacks %r" % text)
+        if "`CODEX_FAIL`" not in failed or FAIL_SOURCE not in failed:
+            problems.append("failed text not chosen by CODEX_FAIL alone")
+    off = _bullet(lines, "- **off-via-config**")
+    if off is None or "⊘ Codex off via [noise] codex=off" not in off:
+        problems.append("no off bullet")
+    if NO_NEW_SLUGS not in step5:
+        problems.append("no ban on new slugs")
+    if SAVED_ENTRY not in step5:
+        problems.append("saved pass entry not stated unchanged")
+    if NEVER_CLEAN not in step5:
+        problems.append("no never-a-clean-review sentence")
+    prominence = _bullet(lines, PROMINENCE_HEAD)
+    if prominence is None or "✗ Codex failed" not in prominence:
+        problems.append("prominence does not name the failed form")
+    return problems
+
+
+def failed_line_suffix_problems(texts):
+    """One problem per {rel: text} line that names the `✗ Codex failed` line
+    and still prints a `(code: …)` suffix on it."""
+    problems = []
+    for rel in sorted(texts):
+        for number, line in enumerate(texts[rel].splitlines(), 1):
+            if "✗ Codex failed" in line and CODE_SUFFIX in line:
+                problems.append("%s:%d: failed line prints a code suffix"
+                                % (rel, number))
+    return problems
+
+
+def collect_failure_prose_problems(collect_text):
+    """Named problems when step 2's timeout branch or step 3's untranslatable
+    exit is still described as a skip."""
+    lines = [ln.strip() for ln in collect_text.splitlines()]
+    problems = []
+    timeout = _bullet(lines, "- **`timeout`**")
+    if timeout is None:
+        problems.append("no timeout branch")
+    elif "skip-and-note" in timeout or "`CODEX_FAIL`" not in timeout:
+        problems.append("timeout branch still a skip")
+    untranslatable = next((ln for ln in lines
+                           if ln.startswith("A non-zero exit (`__CODEX_UNTRANSLATABLE__`)")), None)
+    if untranslatable is None:
+        problems.append("no untranslatable paragraph")
+    elif "is a skip" in untranslatable or "output unreadable" not in untranslatable:
+        problems.append("untranslatable output still a skip")
+    return problems
+
+
+def _front_matter_description(text):
+    """The `description:` value of the YAML front matter, or None."""
+    lines = text.splitlines()
+    if not lines or lines[0] != "---":
+        return None
+    for ln in lines[1:]:
+        if ln == "---":
+            return None
+        if ln.startswith("description:"):
+            return ln[len("description:"):].strip()
+    return None
+
+
+def codex_label_problems(texts):
+    """Named problems with the Codex model label over {relpath: text} holding
+    the kickoff and the contract."""
+    problems = []
+    kickoff, contract = texts[KICKOFF], texts[CONTRACT]
+    if DISCLOSURE_LINE not in kickoff:
+        problems.append("kickoff lacks the configured-default disclosure line")
+    description = _front_matter_description(contract)
+    if description is None or CONFIGURED_LABEL not in description:
+        problems.append("contract description lacks the configured-default label")
+    if NO_MODEL_PHRASE not in contract:
+        problems.append("contract does not say vibe-check passes no model")
+    for rel in (KICKOFF, CONTRACT):
+        if FIXED_MODEL.search(texts[rel]):
+            problems.append("%s names a fixed Codex model" % rel)
+    return problems
+
+
+def no_model_override_problems(kickoff_text, gate_source):
+    """Named problems when the launch or the gate passes a model override."""
+    problems = []
+    if "--model" in kickoff_text:
+        problems.append("kickoff passes --model")
+    if "--model" in gate_source:
+        problems.append("codex_gate.py passes --model")
+    return problems
 
 
 def args_line_ok(kickoff_text):
@@ -1960,6 +2117,137 @@ class TestCodexCollectionFileOwned(unittest.TestCase):
         self.assertIs(no_collection_cleanup(_kickoff(), read(COLLECT)), True)
 
 
+
+class TestCodexOutcomeAndLabel(unittest.TestCase):
+    """Step 5 outcome forms, the configured-default label and no model override."""
+
+    def _texts(self):
+        return {KICKOFF: _kickoff(), CONTRACT: read(CONTRACT)}
+
+    def test_outcome_forms_hold(self):
+        self.assertEqual(codex_outcome_problems(read(COLLECT)), [])
+
+    def test_collect_failure_prose_is_not_a_skip(self):
+        self.assertEqual(collect_failure_prose_problems(read(COLLECT)), [])
+
+    def test_label_is_configured_default(self):
+        self.assertEqual(codex_label_problems(self._texts()), [])
+
+    def test_no_model_override(self):
+        # A guard: the launch passes no model today; this keeps it that way.
+        self.assertEqual(no_model_override_problems(_kickoff(), read(CODEX_GATE)), [])
+
+    def _outcome_mutant(self, old, new, problem):
+        c = read(COLLECT)
+        mutated = c.replace(old, new)
+        self.assertNotEqual(mutated, c, old)
+        self.assertIn(problem, codex_outcome_problems(mutated))
+
+    def test_outcome_regressions_trip(self):
+        self._outcome_mutant(ONE_LINE_RULE, "one Codex-status line", "no exactly-one-line rule")
+        self._outcome_mutant("✓ Codex joined", "Codex joined", "no joined bullet")
+        self._outcome_mutant("⊘ Codex skipped:", "Codex skipped:", "no skipped bullet")
+        self._outcome_mutant(SKIP_NO_TIMEOUT, "the slug is printed",
+                             "skipped bullet offers the timeout code")
+        self._outcome_mutant("- **failed**", "- **dropped**", "no failed bullet")
+        for text in FAILED_LINES:
+            with self.subTest(text=text):
+                self._outcome_mutant("`%s`" % text, "`%s (code: timeout)`" % text,
+                                     "failed bullet lacks %r" % text)
+                self._outcome_mutant("`%s`" % text, "`✗ Codex failed: timeout`",
+                                     "failed bullet lacks %r" % text)
+        self._outcome_mutant(FAIL_SOURCE, "or from stderr",
+                             "failed text not chosen by CODEX_FAIL alone")
+        self._outcome_mutant("⊘ Codex off via [noise] codex=off", "⊘ Codex off",
+                             "no off bullet")
+        self._outcome_mutant(NO_NEW_SLUGS, "Prefer existing slugs", "no ban on new slugs")
+        self._outcome_mutant(SAVED_ENTRY, "a new status",
+                             "saved pass entry not stated unchanged")
+        self._outcome_mutant(NEVER_CLEAN, "A failed pass may read as clean",
+                             "no never-a-clean-review sentence")
+        c = read(COLLECT)
+        prominence = _bullet([ln.strip() for ln in c.splitlines()], PROMINENCE_HEAD)
+        self.assertIsNotNone(prominence)
+        self._outcome_mutant(prominence, prominence.replace("✗ Codex failed", "failed"),
+                             "prominence does not name the failed form")
+
+    def test_failed_line_has_no_code_suffix(self):
+        texts = {COLLECT: read(COLLECT), CONTRACT: read(CONTRACT)}
+        self.assertEqual(failed_line_suffix_problems(texts), [])
+
+    def test_failed_line_code_suffix_trips(self):
+        for rel in (COLLECT, CONTRACT):
+            texts = {COLLECT: read(COLLECT), CONTRACT: read(CONTRACT)}
+            old = next(ln for ln in texts[rel].splitlines() if "✗ Codex failed" in ln)
+            with self.subTest(rel=rel):
+                texts[rel] = texts[rel].replace(old, old + " (code: timeout)", 1)
+                problems = failed_line_suffix_problems(texts)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("%s:" % rel, problems[0])
+
+    def test_skipped_bullet_offering_collection_slug_trips(self):
+        c = read(COLLECT)
+        lines = [ln.strip() for ln in c.splitlines()]
+        skipped = _bullet(lines, "- **skipped**")
+        self.assertIsNotNone(skipped)
+        mutated = c.replace(skipped, skipped + " or step 2's collection decided")
+        self.assertNotEqual(mutated, c)
+        self.assertIn("skipped bullet offers the timeout code", codex_outcome_problems(mutated))
+
+    def test_collect_failure_prose_regressions_trip(self):
+        c = read(COLLECT)
+        lines = [ln.strip() for ln in c.splitlines()]
+        timeout = _bullet(lines, "- **`timeout`**")
+        self.assertIsNotNone(timeout)
+        old = timeout + " Print the skip-and-note line with the `timeout` slug."
+        mutated = c.replace(timeout, old)
+        self.assertNotEqual(mutated, c)
+        self.assertIn("timeout branch still a skip", collect_failure_prose_problems(mutated))
+        head = "A non-zero exit (`__CODEX_UNTRANSLATABLE__`)"
+        para = next(ln for ln in lines if ln.startswith(head))
+        mutated = c.replace(para, head + " is a skip: add nothing.")
+        self.assertNotEqual(mutated, c)
+        self.assertIn("untranslatable output still a skip",
+                      collect_failure_prose_problems(mutated))
+
+    def test_label_regressions_trip(self):
+        texts = self._texts()
+        old_line = ("▶ Running Codex adversarial review in parallel (GPT-5-codex, ~1–3 min, "
+                    "deep-review only)…")
+        restored = dict(texts)
+        restored[KICKOFF] = texts[KICKOFF].replace(DISCLOSURE_LINE, old_line)
+        self.assertNotEqual(restored[KICKOFF], texts[KICKOFF])
+        self.assertIn("%s names a fixed Codex model" % KICKOFF, codex_label_problems(restored))
+        self.assertIn("kickoff lacks the configured-default disclosure line",
+                      codex_label_problems(restored))
+        unlabeled = dict(texts)
+        unlabeled[KICKOFF] = texts[KICKOFF].replace(DISCLOSURE_LINE,
+                                                    DISCLOSURE_LINE.replace(" (configured default)", ""))
+        self.assertNotEqual(unlabeled[KICKOFF], texts[KICKOFF])
+        self.assertEqual(codex_label_problems(unlabeled),
+                         ["kickoff lacks the configured-default disclosure line"])
+        contract = dict(texts)
+        contract[CONTRACT] = texts[CONTRACT].replace(
+            "Contract agent for " + CONFIGURED_LABEL, "Contract agent for Codex (GPT-5-codex)", 1)
+        self.assertNotEqual(contract[CONTRACT], texts[CONTRACT])
+        self.assertEqual(codex_label_problems(contract),
+                         ["contract description lacks the configured-default label",
+                          "%s names a fixed Codex model" % CONTRACT])
+        no_phrase = dict(texts)
+        no_phrase[CONTRACT] = texts[CONTRACT].replace(NO_MODEL_PHRASE, "picks a model")
+        self.assertNotEqual(no_phrase[CONTRACT], texts[CONTRACT])
+        self.assertEqual(codex_label_problems(no_phrase),
+                         ["contract does not say vibe-check passes no model"])
+
+    def test_model_override_regressions_trip(self):
+        k = _kickoff()
+        overridden = k.replace(ARGS_LINE_TEXT, ARGS_LINE_TEXT[:-1] + " --model x)")
+        self.assertNotEqual(overridden, k)
+        self.assertEqual(no_model_override_problems(overridden, read(CODEX_GATE)),
+                         ["kickoff passes --model"])
+        gate = read(CODEX_GATE) + '\n_ARGS = ["--model", "x"]\n'
+        self.assertEqual(no_model_override_problems(k, gate), ["codex_gate.py passes --model"])
+
 class TestKickoffMutation(unittest.TestCase):
     def test_planted_interpolation_trips(self):
         self.assertIn("$", focus_forbidden_hits(focus_text("rules $DIFF here\n")))
@@ -2148,9 +2436,25 @@ class TestKickoffMutation(unittest.TestCase):
         self.assertNotEqual(evaled, c)
         self.assertIs(collect_wait_is_bounded(evaled), False)
         # A lenient mapping: every non-zero rc treated as a join.
-        lenient = c.replace(CASE_ARMS[3], "*) CODEX_COLLECT=join ;;")
+        lenient = c.replace(CASE_ARMS[4], "*) CODEX_COLLECT=join; CODEX_FAIL=none ;;")
         self.assertNotEqual(lenient, c)
         self.assertIs(collect_wait_is_bounded(lenient), False)
+        # The no-result arm removed (an empty rc would fall to `exit`).
+        no_empty = c.replace("     " + CASE_ARMS[3] + "\n", "")
+        self.assertNotEqual(no_empty, c)
+        self.assertIs(collect_wait_is_bounded(no_empty), False)
+        # The cap reported as no failure.
+        cap_hidden = c.replace(CASE_ARMS[1], "124) CODEX_COLLECT=timeout; CODEX_FAIL=none ;;")
+        self.assertNotEqual(cap_hidden, c)
+        self.assertIs(collect_wait_is_bounded(cap_hidden), False)
+        # The failure kind taken from the rc text through eval.
+        fail_eval = c.replace(COLLECT_ECHOES[1], 'eval "CODEX_FAIL=$RC"\n   ' + COLLECT_ECHOES[1])
+        self.assertNotEqual(fail_eval, c)
+        self.assertIs(collect_wait_is_bounded(fail_eval), False)
+        # The failure kind never printed.
+        no_fail_echo = c.replace("\n   " + COLLECT_ECHOES[1], "")
+        self.assertNotEqual(no_fail_echo, c)
+        self.assertIs(collect_wait_is_bounded(no_fail_echo), False)
         # The wait timed from the kickoff again instead of the recorded launch.
         from_kickoff = c.replace(REMAIN_LINE, "REMAIN=$(( STARTED_AT + 315 - $(date +%s) ))")
         self.assertNotEqual(from_kickoff, c)
