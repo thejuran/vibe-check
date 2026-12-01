@@ -6,7 +6,9 @@ facts; kickoff: gate input) sit inside Bash fences that are themselves inside
 a numbered Markdown list, so each program line carries the list's indent.
 Python 3.14 dedents a `-c` program on its own; Python 3.11-3.13 do not, and a
 program whose first statement is indented raises IndentationError there. The
-gate then fails closed and a finished Codex review is reported as unreadable.
+kickoff gate then fails closed and Codex is skipped before it starts (with a
+misleading reason); a collect program that crashed would report a finished
+review as unreadable.
 
 The fix shape: the program starts with `if 1:` on the opening line, directly
 after `-c '`, and its body sits four spaces deeper than the fence. As written

@@ -814,7 +814,7 @@ class RootReadme(_Live):
 
     def test_old_defect_wording_is_not_a_range_claim(self):
         text = self.root()
-        self.assertIn("unreadable below 3.14", text)
+        self.assertIn("below 3.14 the Codex pass was skipped before it started", text)
         self.assertEqual([p for p in root_readme_problems(text)
                           if p.startswith("claims a range")], [])
 

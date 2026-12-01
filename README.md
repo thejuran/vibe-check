@@ -58,7 +58,7 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 - A Codex pass that was started but did not finish is now reported as `✗ Codex failed` with what happened, never as skipped.
 - The Codex lane is labelled "Codex (configured default)": vibe-check runs whatever model your Codex is configured to use and names no fixed model.
 - The `--all` estimate no longer shows a dollar range; the dispatch counts and the time band stay.
-- Codex's inline steps now work on Python 3.11. Before, a finished Codex review could be reported as unreadable below 3.14.
+- Codex's inline steps now work on Python 3.11. Before, below 3.14 the Codex pass was skipped before it started, with a misleading reason.
 - The tested Python versions are 3.11 and 3.14, the versions CI runs on every pull request. See Setup below.
 - When Python is available, an empty (0-byte) git-safety hook script now blocks calls the same way a missing one does; before, it let them through.
 - None of this was measured; it changes no reviewer, score or finding.
