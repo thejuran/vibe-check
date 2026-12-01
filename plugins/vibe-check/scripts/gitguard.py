@@ -130,12 +130,17 @@ Residuals (what this deterministic rule cannot see, and the belt for each):
     replaced
   - another plugin's hook overriding this deny
   - python3 missing: the hook's `sh` wrapper then exits 127, which Claude
-    Code treats as a non-blocking error (the hook still fails open)
+    Code treats as a non-blocking error: if `python3` is unavailable on PATH,
+    the safety hook cannot run and tool calls are not blocked (an accepted
+    known limit, D-14c)
   - the wrapper needs `sh` on PATH (macOS and Linux; on Windows outside Git
     Bash the hook cannot start and fails open, as the `python3` command
     could before)
-  - a missing, empty or stale hook script path is not a gap: the wrapper
-    blocks the call with reinstall steps (fails closed, D-07)
+  - when `python3` is available, the wrapper blocks the call with reinstall
+    steps in four tested cases: the script is missing, the script is a 0-byte
+    file, the script path is a directory, or the plugin root is empty (fails
+    closed, D-07, D-14b). This is a check of the script path, not of the
+    script's contents
   - WebFetch and MCP tools (a scope boundary, not a gap):
 WebFetch and MCP are outside the git-state guard's scope by decision (D-02): the guard protects the reviewed repo's git state only; those tools cannot change it, and their output is treated as untrusted review input like any file content.
   The git-metadata effects of these (HEAD, index, stash, branches/tags, HEAD
