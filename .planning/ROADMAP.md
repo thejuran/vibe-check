@@ -283,7 +283,7 @@ Plans:
 
 **Plans:** 12 plans
 
-Plans (one per wave; they run in order, inline, in the main checkout on `feat/v2.16-phase-71`, never in a worktree: `/bm:execute-phase 71 --interactive`):
+Plans (one per wave; they run in order, inline, in the main checkout on `feat/v2.16-phase-71`, never in a worktree: `/bm:execute-phase 71 --interactive`; skip handle_branching; the phase branch is `feat/v2.16-phase-71`):
 
 - [ ] 71-01-PLAN.md — Measure the hook start-up forms on Python 3.11 and 3.14 and record the owner's rulings; teach the offline hook harness the "block on failure" rule
 - [ ] 71-02-PLAN.md — Second hook script and the mutual script check, test-first; both scripts exit only allow or block
