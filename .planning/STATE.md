@@ -2,15 +2,16 @@
 gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
-status: "Phase 70 plans executed (10/10) — verifying, not merged"
-last_updated: "2026-12-01T11:10:00.000Z"
-last_activity: "2026-12-01 -- 70-10 executed: offline gate on candidate 6c62ced5 (plugins tree 0177b934 = CI-green 0352eb53): suite 5565 passed / 3 skipped (baseline set), stdlib 37 files, replay 170 compared 0 differing, CI green 3.11 + 3.14 (run 46581958134); 70-REPLAY.md and 70-CANDIDATE-CHECKS.md (12 performed, 9 pending for Phase 71) written; 70-VALIDATION.md closed; hook FALLBACK portal-rule conflict recorded as KNOWN RISK; next: /bm:verify-work 70"
+status: ready_to_plan
+last_updated: 2026-12-01T16:30:00.000Z
+last_activity: "2026-12-01 -- Phase 70 complete on feat/v2.16-phase-70 (not yet merged): 10/10 plans + WR-01 fix (6413f3a9) + owner rulings SA-01/SA-02 as 70-11 (e9f0007b); verified 5/5 offline; CI green 3.11 + 3.14 on e9f0007b (run 46672710147); candidate record re-recorded at e9f0007b; next: phase PR, then /bm:discuss-phase 71"
 progress:
   total_phases: 6
-  completed_phases: 4
-  total_plans: 45
-  completed_plans: 45
-  percent: 67
+  completed_phases: 5
+  total_plans: 46
+  completed_plans: 46
+  percent: 83
+stopped_at: Phase 70 complete (10 plans + 70-11 follow-up), branch pushed, PR not yet opened — next phase PR, then discuss Phase 71
 ---
 
 # Project State
@@ -20,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-16)
 
 **Core value:** Catch real defects in a developer's changes before they ship — with high coverage and low noise — so a reviewer who can't manually audit the code can trust the agent's output as their safety net.
-**Current focus:** Phase 70: submission-packaging-and-truthful-claims
+**Current focus:** Phase 71 — release gate — publication readiness
 
 ## Current Position
 
-Phase: 70 (submission-packaging-and-truthful-claims) — EXECUTING
-Plan: 10 of 10
-Status: Phase 70 plans executed (10/10) — verifying, not merged
-Last activity: 2026-12-01 -- 70-10 executed: offline gate on candidate 6c62ced5 (plugins tree 0177b934 = CI-green 0352eb53): suite 5565 passed / 3 skipped (baseline set), stdlib 37 files, replay 170 compared 0 differing, CI green 3.11 + 3.14 (run 46581958134); 70-REPLAY.md and 70-CANDIDATE-CHECKS.md (12 performed, 9 pending for Phase 71) written; 70-VALIDATION.md closed; hook FALLBACK portal-rule conflict recorded as KNOWN RISK; next: /bm:verify-work 70
+Phase: 71
+Plan: Not started
+Status: Ready to discuss (Phase 70 complete on feat/v2.16-phase-70; phase PR not yet opened)
+Last activity: 2026-12-01 -- Phase 70 complete: verified 5/5 offline, CI green 3.11 + 3.14 on e9f0007b; owner rulings SA-01 (failed line without code suffix) and SA-02 (hook blocks non-absolute script path) applied as 70-11
 
 ## Operator Next Steps
 
