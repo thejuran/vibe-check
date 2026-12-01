@@ -259,7 +259,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 70-09-PLAN.md — Push the phase branch; record the Python 3.11 skip set from the real CI run; both jobs green
+- [x] 70-09-PLAN.md — Push the phase branch; record the Python 3.11 skip set from the real CI run; both jobs green
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
