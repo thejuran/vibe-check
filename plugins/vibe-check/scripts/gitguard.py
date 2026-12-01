@@ -67,6 +67,12 @@ CLI (python3 gitguard.py <subcommand>):
                             see. exit 0 | 2 usage.
   reset --root R            deletes the record file if present. exit 0 | 2.
 
+Second hook entry (D-15, D-19): when run as `hook`, gitguard.py first checks
+that `gitguard_entry.py` beside it (by this script's path as invoked) is an
+absolute, regular, non-empty file, and otherwise blocks with the one reinstall
+line naming that path; `gitguard_entry.py check` makes the same check of this
+file. Both scripts exit only 0 or 2 on any hook input.
+
 I/O: stdlib only. The module's full import set is {argparse, json, os, re,
 sys}; it never imports subprocess, shutil or socket.
 
@@ -1358,7 +1364,7 @@ def hook_main(stdin_text):
     """
     try:
         data = json.loads(stdin_text)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return 0
     if not isinstance(data, dict):
         return 0
@@ -1510,6 +1516,23 @@ def _build_parser():
     return parser
 
 
+ENTRY_SCRIPT = "gitguard_entry.py"
+MISSING_SCRIPT_LINE = (
+    "vibe-check: the git-safety hook script is missing or empty (%s), so "
+    "Bash, file-edit and agent calls are blocked. In a separate terminal "
+    "run: claude plugin uninstall vibe-check@thejuran && claude plugin "
+    "install vibe-check@thejuran, then relaunch Claude Code.\n")
+
+
+def _entry_script_problem(path):
+    """True when `path` is not an absolute, regular, non-empty file."""
+    try:
+        return (not os.path.isabs(path) or not os.path.isfile(path)
+                or os.path.getsize(path) == 0)
+    except OSError:
+        return True
+
+
 def run(argv):
     parser = _build_parser()
     try:
@@ -1517,6 +1540,10 @@ def run(argv):
     except SystemExit:
         return 2
     if args.cmd == "hook":
+        entry = os.path.join(os.path.dirname(sys.argv[0]), ENTRY_SCRIPT)
+        if _entry_script_problem(entry):
+            sys.stderr.write(MISSING_SCRIPT_LINE % entry)
+            return 2
         try:
             text = sys.stdin.read()
         except (OSError, ValueError):
