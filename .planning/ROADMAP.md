@@ -245,7 +245,7 @@ Plans:
 - [x] 70-01-PLAN.md — Split the two test files over 256 KiB; proof by test id and outcome that no test was lost; size lock for the plugin folder
 - [x] 70-02-PLAN.md — Fix the three indented inline Python programs in the Codex fences (fail below Python 3.14); two-sided reproduction
 - [x] 70-05-PLAN.md — CI matrix Python 3.11 + 3.14 on every push and PR; per-version skip set (3.11 left unrecorded); workflow-shape clauses
-- [ ] 70-06-PLAN.md — Remove dollar ranges from the `--all` estimate output and the plugin's cost notes; cost-claim lock
+- [x] 70-06-PLAN.md — Remove dollar ranges from the `--all` estimate output and the plugin's cost notes; cost-claim lock
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
