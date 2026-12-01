@@ -90,6 +90,12 @@ LISTED_DIFFERENCES = (
     "relative-script-path-blocked",
 )
 
+# Odd hook payloads on which the literal 2.15.0 `gitguard.py hook` exits 1
+# (an uncaught exception, a non-blocking error then). The candidate must exit
+# 0 or 2 on every odd payload, because with `"onFailure": "block"` any other
+# exit blocks the call. `HookExitCodes` fails if the observed set differs.
+ODD_PAYLOAD_DIFFERENCES = ("deep nesting",)
+
 # A non-UTF-8 locale whose codec rejects the UTF-8 bytes of NON_ASCII_COMMAND
 # (69-REVIEW CR-01 reproduction).
 NON_UTF8_LOCALE = "ja_JP.eucJP"
@@ -1065,6 +1071,213 @@ class HookHarness(unittest.TestCase):
         data = json.loads(json_edit(text, edit, 1))
         hooks = data["hooks"]["PreToolUse"][0]["hooks"]
         self.assertEqual([h["timeout"] for h in hooks], [10, 3])
+
+
+ENTRY_REL = os.path.join("scripts", "gitguard_entry.py")
+ENTRY_DEPTH = 10 ** 6
+ODD_PAYLOADS = (
+    ("empty stdin", b""),
+    ("null", b"null"),
+    ("JSON list", b"[]"),
+    ("agent_id is a list", json.dumps({
+        "agent_id": [1], "agent_type": REVIEW_AGENT, "tool_name": "Bash",
+        "tool_input": {"command": "git status"}}).encode()),
+    ("agent_type is a number", json.dumps({
+        "agent_id": "a1", "agent_type": 5, "tool_name": "Bash",
+        "tool_input": {"command": "git status"}}).encode()),
+    ("deep nesting", b"[" * ENTRY_DEPTH + b"]" * ENTRY_DEPTH),
+    ("invalid UTF-8", b'{"agent_id": "\xff\xfe"}'),
+    ("1 MB of spaces", b" " * (1 << 20)),
+)
+PY_FLAGS = ["python3", "-E", "-s", "-X", "utf8"]
+
+
+def scratch_root(case):
+    """A temp plugin root holding a copy of the shipped scripts."""
+    base = tsbp._temp_dir(case, "hook-entry-")
+    root = os.path.join(base, "plugin")
+    os.makedirs(root)
+    copy_scripts(root)
+    return root
+
+
+def spawn_bytes(argv, data, cwd, env):
+    """`argv` with raw bytes `data` on stdin, no shell -> (rc, out, err)."""
+    proc = subprocess.run(argv, input=data, cwd=cwd, env=env,
+                          capture_output=True, timeout=60)
+    return (proc.returncode, proc.stdout.decode("utf-8", "replace"),
+            proc.stderr.decode("utf-8", "replace"))
+
+
+def entry_check(root, cwd, rel=None, args=("check",), data=b""):
+    """`gitguard_entry.py check` from `root` (or by the relative path
+    `rel` from `cwd`) -> (rc, out, err)."""
+    script = rel if rel is not None else os.path.join(root, ENTRY_REL)
+    return spawn_bytes(PY_FLAGS + [script] + list(args), data, cwd,
+                       clean_hook_env())
+
+
+def guard_hook(root, cwd, data):
+    return spawn_bytes(PY_FLAGS + [os.path.join(root, SCRIPT_REL), "hook"],
+                       data, cwd, clean_hook_env())
+
+
+def _source(rel):
+    with open(os.path.join(LIVE_ROOT, rel), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _replace_once(case, text, old, new):
+    case.assertIn(old, text)
+    mutated = text.replace(old, new, 1)
+    case.assertNotEqual(mutated, text)
+    return mutated
+
+
+def _write(root, rel, text):
+    with open(os.path.join(root, rel), "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+# Source-text mutants of gitguard_entry.py: (name, old, new, row it lets
+# through). Each must turn a refusal into something other than exit 2.
+ENTRY_MUTANTS = (
+    ("size test removed",
+     "        if os.path.getsize(path) == 0:\n            return True\n", "",
+     ROW_EMPTY),
+    ("regular-file test removed",
+     "        if not os.path.isfile(path):\n            return True\n", "",
+     ROW_DIRECTORY),
+    ("absolute-path test removed",
+     "        if not os.path.isabs(path):\n            return True\n", "",
+     ROW_RELATIVE),
+    ("refusal exit 1", "REFUSE = 2\n", "REFUSE = 1\n", ROW_MISSING),
+)
+CROSS_CHECK = "        if _entry_script_problem(entry):\n"
+RECURSION_GUARD = "    except (TypeError, ValueError, RecursionError):\n"
+
+
+class HookEntryCheck(unittest.TestCase):
+    """`gitguard_entry.py check` allows only when `gitguard.py` beside it is
+    an absolute, regular, non-empty file, and `gitguard.py hook` makes the
+    same check of `gitguard_entry.py`; every refusal is the one recovery
+    line naming the checked path (D-15, D-19)."""
+
+    def setUp(self):
+        self.repo = tgg._make_repo(self)
+
+    def _row(self, root, row):
+        """Put `gitguard.py` in `root` into `row`'s state and run the entry
+        check -> (rc, out, err, path named)."""
+        target = os.path.join(root, SCRIPT_REL)
+        if row == ROW_RELATIVE:
+            rel = os.path.join("scripts", "gitguard_entry.py")
+            rc, out, err = entry_check(root, root, rel=rel)
+            return rc, out, err, os.path.join("scripts", "gitguard.py")
+        if row != "valid":
+            _break_path(root, SCRIPT_REL, row)
+        rc, out, err = entry_check(root, self.repo)
+        return rc, out, err, target
+
+    def test_valid_sibling_allows_silently(self):
+        rc, out, err, _p = self._row(scratch_root(self), "valid")
+        self.assertEqual((rc, out, err), (0, "", ""))
+
+    def test_refusals_name_the_checked_path(self):
+        for row in (ROW_MISSING, ROW_EMPTY, ROW_DIRECTORY, ROW_RELATIVE):
+            with self.subTest(row):
+                rc, out, err, path = self._row(scratch_root(self), row)
+                assert_recovery_line(self, rc, out, err, path)
+
+    def test_no_or_other_argument_is_a_usage_refusal(self):
+        root = scratch_root(self)
+        for args in ((), ("hook",), ("check", "extra")):
+            with self.subTest(args=args):
+                rc, out, err = entry_check(root, self.repo, args=args)
+                self.assertEqual(rc, 2)
+                self.assertEqual(out, "")
+                self.assertEqual(err.count("\n"), 1, repr(err))
+                self.assertNotIn("Traceback", err)
+
+    def test_hook_refuses_when_entry_script_is_broken(self):
+        for row in (ROW_MISSING, ROW_EMPTY, ROW_DIRECTORY):
+            with self.subTest(row):
+                root = scratch_root(self)
+                _break_path(root, ENTRY_REL, row)
+                payload = json.dumps(tgg._payload(
+                    None, command="git status", cwd=self.repo)).encode()
+                rc, out, err = guard_hook(root, self.repo, payload)
+                assert_recovery_line(self, rc, out, err,
+                                     os.path.join(root, ENTRY_REL))
+
+    def test_hook_allows_main_session_with_entry_script_valid(self):
+        root = scratch_root(self)
+        payload = json.dumps(tgg._payload(
+            None, command="git status", cwd=self.repo)).encode()
+        self.assertEqual(guard_hook(root, self.repo, payload), (0, "", ""))
+
+    def test_entry_mutants_are_caught(self):
+        for name, old, new, row in ENTRY_MUTANTS:
+            with self.subTest(name):
+                root = scratch_root(self)
+                _write(root, ENTRY_REL, _replace_once(
+                    self, _source(ENTRY_REL), old, new))
+                rc, _out, _err, _p = self._row(root, row)
+                self.assertNotEqual(rc, 2, name + " was not caught")
+
+    def test_cross_check_removed_mutant_is_caught(self):
+        root = scratch_root(self)
+        _write(root, SCRIPT_REL, _replace_once(
+            self, _source(SCRIPT_REL), CROSS_CHECK,
+            "        if False:\n"))
+        _break_path(root, ENTRY_REL, ROW_MISSING)
+        payload = json.dumps(tgg._payload(
+            None, command="git status", cwd=self.repo)).encode()
+        self.assertEqual(guard_hook(root, self.repo, payload)[0], 0)
+
+
+class HookExitCodes(unittest.TestCase):
+    """Both hook scripts exit only 0 or 2 on odd payloads, because under
+    `"onFailure": "block"` any other exit blocks the call. Two-sided: the
+    payloads on which the literal 2.15.0 hook exits 1 are exactly
+    ODD_PAYLOAD_DIFFERENCES."""
+
+    def setUp(self):
+        self.repo = tgg._make_repo(self)
+
+    def test_odd_payloads_exit_0_or_2(self):
+        root = scratch_root(self)
+        for name, data in ODD_PAYLOADS:
+            with self.subTest(name):
+                for label, result in (
+                        ("gitguard.py hook",
+                         guard_hook(root, self.repo, data)),
+                        ("gitguard_entry.py check",
+                         entry_check(root, self.repo, data=data))):
+                    rc, _out, err = result
+                    self.assertIn(rc, (0, 2), "%s exit %r: %s"
+                                  % (label, rc, err[-200:]))
+                    self.assertNotIn("Traceback", err)
+
+    def test_old_hook_exit_1_set_is_listed(self):
+        old_root = thi.materialize_v215(self)
+        observed = []
+        for name, data in ODD_PAYLOADS:
+            rc, _out, _err = spawn_bytes(old_argv(old_root), data,
+                                         self.repo, clean_hook_env())
+            if rc == 1:
+                observed.append(name)
+        self.assertEqual(tuple(observed), ODD_PAYLOAD_DIFFERENCES)
+
+    def test_mutant_recursion_guard_removed(self):
+        """Without RecursionError in hook_main's parse guard, a deeply
+        nested payload exits 1 (reproduced on 3.11.14 and 3.14.5)."""
+        root = scratch_root(self)
+        _write(root, SCRIPT_REL, _replace_once(
+            self, _source(SCRIPT_REL), RECURSION_GUARD,
+            "    except (TypeError, ValueError):\n"))
+        data = dict(ODD_PAYLOADS)["deep nesting"]
+        self.assertEqual(guard_hook(root, self.repo, data)[0], 1)
 
 
 if __name__ == "__main__":

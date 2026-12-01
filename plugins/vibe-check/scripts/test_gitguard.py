@@ -1784,6 +1784,17 @@ class TestHookTrustedScripts(unittest.TestCase):
         self.assertTrue(all(n == n.lower() for n in names))
         self.assertTrue(all(n.endswith((".py", ".sh")) for n in names))
 
+    def test_gitguard_entry_is_refused_like_other_plugin_scripts(self):
+        names = gitguard._plugin_script_names()
+        self.assertIn("gitguard_entry.py", names)
+        cmd = "cat /abs/plugin/scripts/gitguard_entry.py"
+        self.assertEqual(gitguard.classify(cmd, names),
+                         (False, gitguard.REASON_TRUSTED_SCRIPT))
+        self.assertEqual(
+            gitguard.classify(cmd, names),
+            gitguard.classify("cat /abs/plugin/scripts/config.py", names))
+        self.assertEqual(self._rc("vibe-check:bugs", cmd)[0], 2)
+
     def test_listing_error_fails_closed(self):
         def boom():
             raise OSError("SENTINEL_listdir")
