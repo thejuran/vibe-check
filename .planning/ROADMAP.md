@@ -250,7 +250,7 @@ Plans:
 **Wave 2** *(blocked on Wave 1 completion)*
 
 - [x] 70-03-PLAN.md — "Codex (configured default)" label; `✗ Codex failed` for passes that started but did not finish; fixtures on the real fences
-- [ ] 70-04-PLAN.md — Git-safety hook start-up, decided by measurement: COMPLIANT (start-up without an inline program, per the portal hook rule) or FALLBACK (the Phase 69 guard hardened so an empty script is blocked too, portal-rule conflict handed on as a known risk); either way it blocks in the four tested cases and decisions are identical to 2.15.0
+- [x] 70-04-PLAN.md — Git-safety hook start-up, decided by measurement: COMPLIANT (start-up without an inline program, per the portal hook rule) or FALLBACK (the Phase 69 guard hardened so an empty script is blocked too, portal-rule conflict handed on as a known risk); either way it blocks in the four tested cases and decisions are identical to 2.15.0
 - [ ] 70-07-PLAN.md — Root README claims: 12/15 beside 15/15 with the MISS, size disclaimer, usage paragraph without dollars, Codex label, model families
 
 **Wave 3** *(blocked on Wave 2 completion)*
