@@ -44,9 +44,10 @@ The tool reads from `.planning/` and the repo but **only writes to `.turingmind/
 | `/review <phase>` | cheap (single Sonnet pass) | Iteration |
 | `/deep-review <phase>` | several times a quick pass (top-tier multi-agent) | Final pass |
 
-A `/review` pass is cheap; a `/deep-review` pass costs several times more. For current dollar
-figures, see the Cost note in `commands/deep-review.md` (the canonical source) — they are not
-re-pinned here to avoid drift. A typical loop is a few quick passes plus one deep pass.
+A `/review` pass is cheap; a `/deep-review` pass costs several times more. No dollar figures are
+published: the earlier ones were estimates that could not be recalculated from current models and
+pricing. See the Cost note in `commands/deep-review.md` for what drives usage. A typical loop is a
+few quick passes plus one deep pass.
 
 ## Design history
 
