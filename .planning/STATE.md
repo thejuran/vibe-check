@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
-status: "Phase 70 executed and verified — PR #17 open, in review (not merged)"
-last_updated: "2026-12-01T15:17:59.189Z"
-last_activity: "2026-12-01 -- Phase 70 PR #17 opened (feat/v2.16-phase-70 -> main); CI green 3.11 + 3.14 on e9f0007b (run 46672710147); next: merge PR #17, add required checks on main, then /bm:discuss-phase 71"
+status: "Phase 70 merged (PR #17) — ready to discuss Phase 71"
+last_updated: "2026-12-01T15:38:16.000Z"
+last_activity: "2026-12-01 -- Phase 70 merged via PR #17 (squash 3400e72c, main CI green 3.11 + 3.14 run 46679596138); main now requires offline (3.11) + offline (3.14); phase branch deleted; next: /bm:discuss-phase 71 on feat/v2.16-phase-71"
 progress:
   total_phases: 6
   completed_phases: 5
   total_plans: 46
   completed_plans: 46
   percent: 83
-stopped_at: "Phase 70 PR #17 open, in review — after merge: require offline (3.11) + offline (3.14) on main, then discuss Phase 71"
+stopped_at: "Phase 70 merged (PR #17); main protected — ready to discuss Phase 71"
 ---
 
 # Project State
@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 
 Phase: 71
 Plan: Not started
-Status: Phase 70 executed and verified — PR #17 open, in review (not merged)
-Last activity: 2026-12-01 -- Phase 70 PR #17 opened: https://github.com/thejuran/vibe-check/pull/17
+Status: Phase 70 merged (PR #17) — ready to discuss Phase 71
+Last activity: 2026-12-01 -- Phase 70 merged via PR #17 (squash 3400e72c); main requires offline (3.11) + offline (3.14)
 
 ## Operator Next Steps
 
