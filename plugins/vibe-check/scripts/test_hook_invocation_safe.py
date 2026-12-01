@@ -914,5 +914,107 @@ class HookResidual(unittest.TestCase):
                          CANNOT_START)
 
 
+ON_FAILURE_BLOCK = {"onFailure": "block"}
+FAILURE_OUTCOMES = (1, 127, -9, CANNOT_START, "timed-out")
+
+
+def two_entry_text(argvs, on_failure):
+    """A hooks.json text with one exec-form entry per argv under the one
+    matcher, each carrying `"onFailure": "block"` when `on_failure`."""
+    hooks = []
+    for argv in argvs:
+        hook = {"type": "command", "command": argv[0],
+                "args": list(argv[1:]), "timeout": 10}
+        if on_failure:
+            hook.update(ON_FAILURE_BLOCK)
+        hooks.append(hook)
+    return json.dumps({"hooks": {"PreToolUse": [
+        {"matcher": "Bash", "hooks": hooks}]}}, indent=2)
+
+
+PLUGIN_PATH_ARGVS = (
+    ("python3", "-E", "-s", "-X", "utf8",
+     ROOT_PREFIX + "scripts/gitguard.py", "hook"),
+    ("python3", "-E", "-s", "-X", "utf8", ROOT_PREFIX + "scripts/guard.py"))
+ALWAYS_ALLOW_ARGVS = (("python3", os.devnull), ("python3", os.devnull))
+
+
+class HookHarness(unittest.TestCase):
+    """The harness's block rule. Exit 2 from any entry blocks; an entry
+    carrying `"onFailure": "block"` also blocks when it cannot start, exits
+    with another non-zero code or times out. A model of Claude Code's
+    documented behaviour, observed live in Phase 71 sessions H and P."""
+
+    def test_exit_two_blocks_and_exit_zero_never_does(self):
+        for entry in ({}, ON_FAILURE_BLOCK):
+            with self.subTest(entry=entry):
+                self.assertTrue(entry_blocks(2, entry))
+                self.assertFalse(entry_blocks(0, entry))
+
+    def test_failures_block_only_with_the_field(self):
+        for outcome in FAILURE_OUTCOMES:
+            with self.subTest(outcome=outcome):
+                self.assertEqual(TIMED_OUT, "timed-out")
+                self.assertTrue(entry_blocks(outcome, ON_FAILURE_BLOCK))
+                self.assertFalse(entry_blocks(outcome, {}))
+
+    def test_call_blocked_when_any_pair_blocks(self):
+        self.assertFalse(call_blocked([]))
+        self.assertFalse(call_blocked([(0, {}), (1, {}),
+                                       (CANNOT_START, {})]))
+        self.assertTrue(call_blocked([(0, {}), (2, {})]))
+        self.assertTrue(call_blocked([(0, ON_FAILURE_BLOCK),
+                                      (1, ON_FAILURE_BLOCK)]))
+        self.assertFalse(call_blocked([(0, ON_FAILURE_BLOCK),
+                                       (0, ON_FAILURE_BLOCK)]))
+
+    def test_start_outcome_reports_a_timeout(self):
+        repo = tgg._make_repo(self)
+        env = clean_hook_env()
+        waits = ["python3", "-c", "import time; time.sleep(30)"]
+        self.assertEqual(start_outcome(waits, {}, repo, env, timeout=1),
+                         TIMED_OUT)
+        quick = ["python3", "-c", "pass"]
+        self.assertEqual(start_outcome(quick, {}, repo, env, timeout=5), 0)
+
+    def test_live_entry_rows_unchanged(self):
+        """The live entry carries no onFailure field, so its fail-open
+        report is the one the exit-2 rule alone gives: no row."""
+        self.assertNotIn("onFailure", live_text())
+        self.assertEqual(fail_open_rows(live_text()), [])
+
+    def test_control_always_allow_stays_fail_open(self):
+        text = two_entry_text(ALWAYS_ALLOW_ARGVS, on_failure=True)
+        self.assertEqual(fail_open_rows(text),
+                         [name for name, _k, _r in matrix_rows(text)])
+
+    def test_control_directories_blocked_only_by_the_field(self):
+        with_field = fail_open_rows(two_entry_text(PLUGIN_PATH_ARGVS, True))
+        without = fail_open_rows(two_entry_text(PLUGIN_PATH_ARGVS, False))
+        self.assertNotIn(ROW_ALL_DIRECTORIES, with_field)
+        self.assertIn(ROW_ALL_DIRECTORIES, without)
+        self.assertIn(ROW_ALL_EMPTY, with_field)
+        self.assertIn(ROW_ALL_EMPTY, without)
+
+    def test_mutant_field_ignored_is_caught(self):
+        """An entry_blocks that treats every non-zero outcome as blocking,
+        whatever the field, would make plain C5 look fail-closed."""
+        def mutant(outcome, _entry):
+            return outcome != 0
+        caught = [o for o in FAILURE_OUTCOMES
+                  if mutant(o, {}) != entry_blocks(o, {})]
+        self.assertEqual(sorted(map(str, caught)),
+                         sorted(map(str, FAILURE_OUTCOMES)))
+
+    def test_json_edit_reaches_entry_b(self):
+        text = two_entry_text(PLUGIN_PATH_ARGVS, False)
+
+        def edit(hook):
+            hook["timeout"] = 3
+        data = json.loads(json_edit(text, edit, 1))
+        hooks = data["hooks"]["PreToolUse"][0]["hooks"]
+        self.assertEqual([h["timeout"] for h in hooks], [10, 3])
+
+
 if __name__ == "__main__":
     unittest.main()
