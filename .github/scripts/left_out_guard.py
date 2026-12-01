@@ -64,8 +64,16 @@ RECORDED_FIVE = (
 # skips expected". Each version is recorded once from the runner's first
 # complete run on it: a later difference is a stop, never an edit.
 RECORDED_SKIPS = {
-    # Not yet recorded: copied from the first complete Python 3.11 run.
-    "3.11": None,
+    # Recorded from the runner's first complete run (ubuntu-24.04, Python 3.11.18),
+    # https://github.com/thejuran/vibe-check/actions/runs/46578455989 on commit
+    # a9044a3e9ae3de117d84f67bf4d6c9a73b6b3a98, 2026-12-01. Copied character for
+    # character from its OBSERVED-SKIP lines, sorted by id.
+    "3.11": (
+    ("plugins/vibe-check/scripts/test_lanearchive.py::TestSandboxTempRoot::test_real_sandbox_root_tmp_and_private_tmp_forms",
+     "no sandbox temp root on this machine"),
+    ("plugins/vibe-check/scripts/test_replay.py::TestReconstruction::test_transcript_recovery_covers_survivor_agents",
+     "Phase-40 transcripts are local-only (gitignored); a linked worktree has none to recover from"),
+    ),
     # Recorded from the runner's first complete run (ubuntu-24.04, Python 3.14.10),
     # https://github.com/thejuran/vibe-check/actions/runs/43566043041 on commit
     # 385cbab119064c4c610dcd41c318046c0fe3080c, 2026-11-14. Copied character for
