@@ -1389,7 +1389,10 @@ class FlagMutants(unittest.TestCase):
 # The two frozen commits a sampled helper must be the same blob at: the
 # 2.15.0 release and the base this phase was researched on. Never the
 # working tree, which other plans of the same phase edit.
-FROZEN_BASE = "7a7bb828"
+# ff91927d is the Phase 68 merge on main: a commit every clone of the public
+# repository can resolve. Its plugins/ tree is identical to the research base
+# (7a7bb828), which lived only on a deleted branch and is absent from a fresh clone.
+FROZEN_BASE = "ff91927d"
 FROZEN_COMMITS = (V215_COMMIT, FROZEN_BASE)
 
 CODEX_PAYLOAD = {"result": {"verdict": "x", "summary": "s", "findings": [
