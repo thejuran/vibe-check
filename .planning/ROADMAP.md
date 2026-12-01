@@ -255,7 +255,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 70-08-PLAN.md — Standalone plugin-folder README; one identical setup section in both READMEs; tested Python versions tied to the CI matrix
+- [x] 70-08-PLAN.md — Standalone plugin-folder README; one identical setup section in both READMEs; tested Python versions tied to the CI matrix
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
