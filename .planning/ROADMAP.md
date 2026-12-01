@@ -287,7 +287,7 @@ Plans (one per wave; they run in order, inline, in the main checkout on `feat/v2
 
 - [x] 71-01-PLAN.md — Measure the hook start-up forms on Python 3.11 and 3.14 and record the owner's rulings; teach the offline hook harness the "block on failure" rule
 - [x] 71-02-PLAN.md — Second hook script and the mutual script check, test-first; both scripts exit only allow or block
-- [ ] 71-03-PLAN.md — Hook locks re-baselined for the chosen two-entry form, each difference from 2.15.0 pinned two-sided (tests only; ends red by design)
+- [x] 71-03-PLAN.md — Hook locks re-baselined for the chosen two-entry form, each difference from 2.15.0 pinned two-sided (tests only; ends red by design)
 - [ ] 71-04-PLAN.md — Switch the live hook to the compliant form; both READMEs list every tested case, the limits and the minimum Claude Code version; full suite, then push so Linux CI runs early
 - [ ] 71-05-PLAN.md — Network hosts in the manifest, listing icon (owner chooses before commit), version 2.16.0; validator before and after
 - [ ] 71-06-PLAN.md — README labelled for release 2.16.0 with known limits; dependency note; exact candidate committed, pushed, CI green on 3.11 and 3.14
