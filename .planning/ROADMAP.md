@@ -281,7 +281,22 @@ Plans:
   3. Offline and live evidence are recorded in separate sections; live checks run only under an owner-approved bounded proposal, otherwise they are listed as pending or explicitly waived, never as passed; a pending required check prevents the publication-readiness claim.
   4. The candidate ships via the existing workflow (release PR, tree-identity check, tag on `origin/main`, GitHub release, plugin update) and the record states that Claude developer-portal submission was not performed and needs separate owner authorization.
 
-**Plans**: TBD
+**Plans:** 12 plans
+
+Plans (one per wave; they run in order in the main checkout):
+
+- [ ] 71-01-PLAN.md — Measure the hook start-up forms on Python 3.11 and 3.14 and record the owner's rulings; teach the offline hook harness the "block on failure" rule
+- [ ] 71-02-PLAN.md — Second hook script and the mutual script check, test-first; both scripts exit only allow or block
+- [ ] 71-03-PLAN.md — Hook locks re-baselined for the chosen two-entry form, each difference from 2.15.0 pinned two-sided (tests only; ends red by design)
+- [ ] 71-04-PLAN.md — Switch the live hook to the compliant form; both READMEs list every tested case, the limits and the minimum Claude Code version
+- [ ] 71-05-PLAN.md — Network hosts in the manifest, listing icon (owner chooses before commit), version 2.16.0; validator before and after
+- [ ] 71-06-PLAN.md — README labelled for release 2.16.0 with known limits; dependency note; exact candidate committed, pushed, CI green on 3.11 and 3.14
+- [ ] 71-07-PLAN.md — Code and security review of the candidate, then the offline gates and replay against 2.15.0; one table of reproduction and regression per repair
+- [ ] 71-08-PLAN.md — Live batch plan, owner rulings before the batch, install of the exact candidate, hook session and Python-off-PATH session
+- [ ] 71-09-PLAN.md — Live sessions: Close out refusal, moved-line re-ask, resume question and scripted stop, config setting
+- [ ] 71-10-PLAN.md — Live sessions: GSD, range, `--all`, pull request, Codex; final verdict table, usage, clean-up
+- [ ] 71-11-PLAN.md — Internal release record (offline, live and portal sections separate; portal not submitted), release notes, close runbook, owner go/no-go
+- [ ] 71-12-PLAN.md — Publish from the main session: release PR, tree identity, tag on `origin/main`, GitHub release, plugin update; STATE and ROADMAP updated
 
 ## Following milestone: Reviewer efficiency (conditional)
 
