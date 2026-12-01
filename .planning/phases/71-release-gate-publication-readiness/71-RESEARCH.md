@@ -419,17 +419,17 @@ At 1024 px with 4× supersampling the loop is slow in pure Python (about 16 M sa
 | A5 | A transparent single-colour icon is acceptable to the owner | Icon | Owner may want a filled tile; show both |
 | A6 | 7–9 reviewer dispatches cover the batch | Run grouping | More runs need owner approval under D-02 |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Hook form: plain C5 or C5 + `onFailure: "block"`?** (owner product decision, before any hook edit)
+1. **Hook form: plain C5 or C5 + `onFailure: "block"`?** (owner product decision, before any hook edit) (RESOLVED: D-19 — C5 + onFailure block)
    - Known: both are portal-compliant. onFailure additionally blocks on "all scripts are directories", timeouts and `python3` missing.
    - Unclear: whether the owner wants "Python missing → every Bash/edit/agent call blocked in every session until fixed" over the current accepted "Python missing → guard silently off".
    - Recommendation: C5 + onFailure (closes two fail-open cases; consistent with D-14a). Plain terms for the owner: "If Python disappears, Claude Code stops running commands until you reinstall Python or turn the plugin off, instead of quietly running them unguarded."
-2. **SA-02 reversal.** Any compliant exec form loses the Phase 70 relative-path refusal; behaviour returns to 2.15.0 on that row. Recommendation: accept, because the placeholder is documented to be substituted and the live H session confirms it. The owner must be told and rule, since it reverses an owner ruling from 2026-12-01.
-3. **Phase 69 deferred live items 1–5 vs D-03's "SA-01 only".** Recommendation: ask once; add items 1 and 5 at no extra runs.
-4. **L68-7 needs a real small PR, plus a fork-clone variant.** The existing vibe-check PRs (#13–#17) are large and costly to review. Options: a throwaway GitHub repo with a tiny PR (creates an external repo, so it needs owner OK), or a small new PR on vibe-check. Fork clone: simulate `origin` pointing at another repo while `gh repo set-default` names the parent, and record the outcome.
-5. **L70-3 "plugin root empty" sub-row** cannot be produced live (Pitfall 6). Recommendation: the owner marks that sub-row offline-only.
-6. **README minimum Claude Code version** for the fail-closed hook (A1). Recommendation: one sentence in the shared setup section if onFailure is adopted.
+2. **SA-02 reversal.** Any compliant exec form loses the Phase 70 relative-path refusal; behaviour returns to 2.15.0 on that row. Recommendation: accept, because the placeholder is documented to be substituted and the live H session confirms it. The owner must be told and rule, since it reverses an owner ruling from 2026-12-01. (RESOLVED: D-20 — accepted, internal record only)
+3. **Phase 69 deferred live items 1–5 vs D-03's "SA-01 only".** Recommendation: ask once; add items 1 and 5 at no extra runs. (RESOLVED: D-21 — all five required)
+4. **L68-7 needs a real small PR, plus a fork-clone variant.** The existing vibe-check PRs (#13–#17) are large and costly to review. Options: a throwaway GitHub repo with a tiny PR (creates an external repo, so it needs owner OK), or a small new PR on vibe-check. Fork clone: simulate `origin` pointing at another repo while `gh repo set-default` names the parent, and record the outcome. (RESOLVED: D-22 — owner checkpoint at execution)
+5. **L70-3 "plugin root empty" sub-row** cannot be produced live (Pitfall 6). Recommendation: the owner marks that sub-row offline-only. (RESOLVED: D-22 — owner checkpoint at execution)
+6. **README minimum Claude Code version** for the fail-closed hook (A1). Recommendation: one sentence in the shared setup section if onFailure is adopted. (RESOLVED: D-19 — README states minimum version)
 
 ## Environment Availability
 
