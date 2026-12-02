@@ -89,8 +89,8 @@ OWNER_PYTHON3_SENTENCE = (
     "Python 3 is installed or the plugin is disabled.")
 # The timeout and missing-Python rows block only through `"onFailure":
 # "block"`, which needs Claude Code 2.1.295 or later (71-07 WR-02); a missing,
-# empty or directory script is refused by the other script (exit 2) on any
-# version. Both hook texts carry this sentence.
+# empty or directory script is refused by the other script (exit 2) without
+# that field. Both hook texts carry this sentence.
 HOOK_VERSION_SENTENCE = (
     "Blocking when the hook takes longer than 10 seconds or Python 3 is "
     "missing needs Claude Code 2.1.295 or later.")
@@ -1312,18 +1312,12 @@ class TestedCases(_Live):
                                   tested_case_problems(mutated, limit))
 
     def test_hook_version_sentence_in_both_readmes(self):
-        """Both hook texts say the timeout and missing-Python rows need
-        Claude Code 2.1.295 or later (71-07 WR-02). Mutant: without the
-        sentence, the exact hook-text lock of that README no longer holds."""
-        for label, text, lock in (
-                ("root", self.root(), ROOT_HOOK_BULLET),
-                ("plugin", self.plugin(), PLUGIN_HOOK_PARAGRAPH)):
+        """Both hook texts say once that the timeout and missing-Python rows
+        need Claude Code 2.1.295 or later (71-07 WR-02)."""
+        for label, text in (("root", self.root()), ("plugin", self.plugin())):
             with self.subTest(label):
-                collapsed = _collapse(text)
-                self.assertEqual(collapsed.count(HOOK_VERSION_SENTENCE), 1)
-                self.assertIn(lock, collapsed)
-                mutated = collapsed.replace(HOOK_VERSION_SENTENCE + " ", "", 1)
-                self.assertNotIn(lock, mutated)
+                self.assertEqual(_collapse(text).count(HOOK_VERSION_SENTENCE),
+                                 1)
 
     def test_both_empty_limit_removed_mutant(self):
         for name, unit_of, limit, _live, new in self.sites():

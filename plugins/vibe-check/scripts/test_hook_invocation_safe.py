@@ -107,9 +107,9 @@ LISTED_DIFFERENCES = (
 # 0 or 2 on every odd payload, because with `"onFailure": "block"` any other
 # exit blocks the call. `HookExitCodes` fails if the observed set differs.
 # ODD_PAYLOAD_LIVE_RC is the candidate call's outcome for each (2 when any
-# entry exits 2): a too-deeply-nested payload that names an agent id and the
-# vibe-check prefix may be a review agent's call, so it is blocked (71-07
-# WR-01); any other one is allowed.
+# entry exits 2): a too-deeply-nested payload is read field by field at the
+# top level, so a review agent's call is judged as usual and blocked (71-07
+# WR-01); a payload that is not an object is allowed.
 ODD_PAYLOAD_DIFFERENCES = ("deep nesting", "review agent push, deep nesting")
 ODD_PAYLOAD_LIVE_RC = {"deep nesting": 0,
                        "review agent push, deep nesting": 2}
@@ -123,7 +123,8 @@ NON_ASCII_COMMAND = "git stash pop # \u00e9\u2026"
 CANNOT_START = "cannot-start"
 TIMED_OUT = "timed-out"
 REVIEW_AGENT = "vibe-check:bugs"
-DENY_REASON_GUARD_ERROR = "Reason: guard error (fail closed)."
+DENY_REASON_NO_COMMAND = "Reason: refused: no command string (fail closed)."
+DENY_REASON_PUSH = "Reason: refused: "
 REPO_TOKEN = "<REPO>"
 ROOT_TOKEN = "<PLUGIN_ROOT>"
 PWNED = "PWNED"
@@ -1205,15 +1206,27 @@ ENTRY_REL = os.path.join("scripts", "gitguard_entry.py")
 ENTRY_DEPTH = 10 ** 6
 
 
-def nested_agent_payload(agent_id=True, command="git push origin main"):
-    """A Bash payload whose tool_input carries one extra field nested
-    ENTRY_DEPTH deep, so json.loads raises RecursionError (71-07 WR-01).
-    `agent_id=False` drops the key (the main session, even one started with
-    `claude --agent vibe-check:<x>`)."""
-    head = '{"agent_id": "a1", ' if agent_id else '{'
-    return (head + '"agent_type": "%s", "tool_name": "Bash", '
-            '"tool_input": {"command": "%s", "x": ' % (REVIEW_AGENT, command)
-            + "[" * ENTRY_DEPTH + "]" * ENTRY_DEPTH + "}}").encode()
+def deep_value(inner=""):
+    """A JSON array nested ENTRY_DEPTH deep around `inner` (raw JSON text)."""
+    return "[" * ENTRY_DEPTH + inner + "]" * ENTRY_DEPTH
+
+
+def nested_agent_payload(agent_id='"a1"', command="git push origin main",
+                         agent_type=REVIEW_AGENT, where="tool_input",
+                         inner=""):
+    """A Bash payload with one extra field nested ENTRY_DEPTH deep, so
+    json.loads raises RecursionError (71-07 WR-01). `agent_id` is the raw
+    JSON value of the key, or None to drop it (the main session, even one
+    started with `claude --agent vibe-check:<x>`). `where` puts the deep
+    field inside tool_input or at the top level."""
+    deep = deep_value(inner)
+    head = '{"agent_id": %s, ' % agent_id if agent_id is not None else "{"
+    tool_input = '{"command": %s' % json.dumps(command)
+    tool_input += (', "x": %s}' % deep) if where == "tool_input" else "}"
+    text = (head + '"agent_type": %s, "tool_name": "Bash", "tool_input": %s'
+            % (json.dumps(agent_type), tool_input))
+    text += (', "x": %s}' % deep) if where == "top" else "}"
+    return text.encode()
 
 
 ODD_PAYLOADS = (
@@ -1297,8 +1310,8 @@ ENTRY_MUTANTS = (
 )
 CROSS_CHECK = "        if _entry_script_problem(entry):\n"
 RECURSION_GUARD = "    except RecursionError:\n"
-DEEP_AGENT_TEST = (
-    "        if '\"agent_id\"' in text and GUARDED_PREFIX in text:\n")
+SHALLOW_READ = "        data = _shallow_object(stdin_text)\n"
+SKIP_STRING_TEST = "            elif ch == '\"':\n                in_string = True\n"
 
 
 class HookEntryCheck(unittest.TestCase):
@@ -1414,26 +1427,82 @@ class HookExitCodes(unittest.TestCase):
         self.assertEqual(tuple(observed), ODD_PAYLOAD_DIFFERENCES)
 
     def test_review_agent_deep_payload_blocked(self):
-        """A review agent's `git push` whose payload is too deeply nested to
-        read is blocked with the deny message (71-07 WR-01); the same
-        payload without nesting is blocked too."""
+        """A review agent's `git push` whose tool_input is too deeply nested
+        to read is blocked: its command cannot be read (71-07 WR-01). The
+        same payload without nesting is blocked too."""
         root = scratch_root(self)
         rc, _out, err = guard_hook(root, self.repo, nested_agent_payload())
         self.assertEqual(rc, 2, err[-200:])
-        self.assertIn(DENY_REASON_GUARD_ERROR, err)
+        self.assertIn(DENY_REASON_NO_COMMAND, err)
         self.assertNotIn("Traceback", err)
         flat = json.dumps({
             "agent_id": "a1", "agent_type": REVIEW_AGENT, "tool_name": "Bash",
             "tool_input": {"command": "git push origin main"}}).encode()
         self.assertEqual(guard_hook(root, self.repo, flat)[0], 2)
 
-    def test_main_session_deep_payload_allowed(self):
-        """Control: with no agent_id key (the main session) the same deeply
-        nested payload is still allowed."""
+    def test_deep_top_level_field_keeps_the_normal_verdict(self):
+        """A deep extra top-level field leaves tool_input readable, so the
+        normal verdict applies: `git push` blocked with its own reason,
+        `git status` allowed (71-07 fix round 2)."""
         root = scratch_root(self)
         rc, _out, err = guard_hook(root, self.repo,
-                                   nested_agent_payload(agent_id=False))
+                                   nested_agent_payload(where="top"))
+        self.assertEqual(rc, 2, err[-200:])
+        self.assertIn(DENY_REASON_PUSH, err)
+        self.assertNotIn(DENY_REASON_NO_COMMAND, err)
+        rc, _out, err = guard_hook(root, self.repo, nested_agent_payload(
+            command="git status", where="top"))
         self.assertEqual(rc, 0, err[-200:])
+
+    def test_brackets_in_strings_inside_the_deep_value(self):
+        """Brackets inside a JSON string in the deep value are skipped as
+        text, so the payload is still read and the review agent's call is
+        blocked."""
+        root = scratch_root(self)
+        rc, _out, err = guard_hook(root, self.repo, nested_agent_payload(
+            inner='"]]}} \\" ]"'))
+        self.assertEqual(rc, 2, err[-200:])
+
+    def test_deep_payloads_not_from_review_agents_allowed(self):
+        """Controls (71-07 fix round 1 review WR-01): with the payload too
+        deep to read, the main session (no agent_id, or agent_id null), the
+        exempt fix agent and another plugin's agent whose command mentions a
+        review agent are all allowed, as without nesting."""
+        root = scratch_root(self)
+        cases = (
+            ("no agent_id", nested_agent_payload(agent_id=None)),
+            ("agent_id null", nested_agent_payload(agent_id="null")),
+            ("fix agent", nested_agent_payload(agent_type="vibe-check:fix")),
+            ("other plugin", nested_agent_payload(
+                agent_type="other-plugin:helper",
+                command="echo vibe-check:bugs \"agent_id\"")),
+        )
+        for name, data in cases:
+            with self.subTest(name):
+                rc, _out, err = guard_hook(root, self.repo, data)
+                self.assertEqual(rc, 0, err[-200:])
+
+    def test_mutant_shallow_read_removed_allows(self):
+        """With the shallow read replaced by an allow (the first 71-02
+        form), the review agent's deep `git push` is allowed."""
+        root = scratch_root(self)
+        _write(root, SCRIPT_REL, _replace_once(
+            self, _source(SCRIPT_REL), SHALLOW_READ,
+            "        data = None\n"))
+        rc, _out, _err = guard_hook(root, self.repo, nested_agent_payload())
+        self.assertEqual(rc, 0)
+
+    def test_mutant_string_skip_removed(self):
+        """Without string handling in the deep-value skip, brackets inside a
+        string end the skip early, the payload reads as malformed and the
+        review agent's deep `git push` is allowed."""
+        root = scratch_root(self)
+        _write(root, SCRIPT_REL, _replace_once(
+            self, _source(SCRIPT_REL), SKIP_STRING_TEST,
+            "            elif False:\n                in_string = True\n"))
+        rc, _out, _err = guard_hook(root, self.repo, nested_agent_payload(
+            inner='"]]}} \\" ]"'))
+        self.assertEqual(rc, 0)
 
     def test_mutant_recursion_guard_removed(self):
         """Without the RecursionError branch in hook_main's parse guard, a
@@ -1445,17 +1514,6 @@ class HookExitCodes(unittest.TestCase):
         _write(root, SCRIPT_REL, src[:start] + src[end:])
         data = dict(ODD_PAYLOADS)["deep nesting"]
         self.assertEqual(guard_hook(root, self.repo, data)[0], 1)
-
-    def test_mutant_deep_agent_test_allows(self):
-        """With the agent test in the RecursionError branch made false (the
-        first 71-02 form: allow), the review agent's deep `git push` is
-        allowed, so test_review_agent_deep_payload_blocked would fail."""
-        root = scratch_root(self)
-        _write(root, SCRIPT_REL, _replace_once(
-            self, _source(SCRIPT_REL), DEEP_AGENT_TEST,
-            "        if False:\n"))
-        rc, _out, _err = guard_hook(root, self.repo, nested_agent_payload())
-        self.assertEqual(rc, 0)
 
 
 if __name__ == "__main__":
