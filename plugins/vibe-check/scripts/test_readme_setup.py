@@ -62,6 +62,7 @@ ROOT_README = os.path.join(REPO_ROOT, "README.md")
 WORKFLOW = os.path.join(REPO_ROOT, ".github", "workflows", "offline-suite.yml")
 HOOKS_JSON = os.path.join(PLUGIN_ROOT, "hooks", "hooks.json")
 GITGUARD = os.path.join(PLUGIN_ROOT, "scripts", "gitguard.py")
+MANIFEST = os.path.join(PLUGIN_ROOT, ".claude-plugin", "plugin.json")
 
 SETUP_HEADING = re.compile(r"^#{2,3} Setup — required and optional$")
 TROUBLESHOOT_HEADING = "#### Checking your Python version"
@@ -208,6 +209,15 @@ GUARD_RESIDUALS = GUARD_PY_MISSING + (
     "    (the one known limit). This is a check of the script paths, not of\n"
     "    their contents\n"
     "  - a relative or unexpanded plugin root behaves as in 2.15.0 (D-20)\n")
+# The pull-request fetch sentence in the plugin README (D-13): Phase 70 text
+# and the text that names the declared host.
+PHASE70_GH_SENTENCE = (
+    "Pull-request reviews call the GitHub CLI (`gh`) to fetch the pull "
+    "request's diff.")
+GH_HOST_SENTENCE = (
+    "Pull-request reviews call the GitHub CLI (`gh`) to fetch the pull "
+    "request's diff from `api.github.com`, or from your GitHub Enterprise "
+    "host if your repository lives there.")
 GUARD_DOC_REQUIRED = ("onFailure", "both scripts")
 GUARD_DOC_FORBIDDEN = (
     "D-14c", "four tested cases", "needs `sh` on PATH", "`sh` wrapper")
@@ -572,6 +582,14 @@ def fail_closed_claim_problems(units):
 def plugin_readme_units(text):
     return text_units(section(text, RUNS_HEADING)) + text_units(
         setup_block(text))
+
+
+def host_problems(text, hosts):
+    """Every host the manifest declares appears in the plugin README's
+    "What it runs, sends and fetches" section."""
+    runs = section(text, RUNS_HEADING)
+    return ["declared host not named in the README: %s" % host
+            for host in hosts if host not in runs]
 
 
 def plugin_hook_paragraph(text):
@@ -1296,6 +1314,45 @@ class PluginReadmeNewText(_Live):
         self.assertEqual(parity_problems(
             [(PLUGIN_README, self.plugin_new()),
              (ROOT_README, self.root_new())]), [])
+
+
+class Hosts(_Live):
+    """The plugin README names every host plugin.json declares (D-13)."""
+
+    def hosts(self):
+        with open(MANIFEST, "r", encoding="utf-8") as fh:
+            return json.load(fh).get("network", {}).get("hosts", [])
+
+    def plugin_with_host(self):
+        text = self.plugin()
+        if PHASE70_GH_SENTENCE in text:
+            text = text.replace(PHASE70_GH_SENTENCE, GH_HOST_SENTENCE)
+        self.assertIn(GH_HOST_SENTENCE, text)
+        return text
+
+    def test_live_readme_names_every_declared_host(self):
+        hosts = self.hosts()
+        self.assertEqual(hosts, ["api.github.com"])
+        self.assertEqual(host_problems(self.plugin(), hosts), [])
+
+    def test_host_sentence_text_is_clean(self):
+        self.assertEqual(host_problems(self.plugin_with_host(),
+                                       ["api.github.com"]), [])
+        self.assertEqual(plugin_readme_problems(
+            with_chosen_text(self.plugin_with_host())), [])
+
+    def test_host_removed_from_readme_mutant(self):
+        mutated = _replace_once(self, self.plugin_with_host(),
+                                GH_HOST_SENTENCE, PHASE70_GH_SENTENCE)
+        self.assertEqual(host_problems(mutated, ["api.github.com"]),
+                         ["declared host not named in the README: "
+                          "api.github.com"])
+
+    def test_undisclosed_extra_host_mutant(self):
+        self.assertIn("declared host not named in the README: "
+                      "api.openai.com",
+                      host_problems(self.plugin_with_host(),
+                                    ["api.github.com", "api.openai.com"]))
 
 
 class HookDoc(_Live):
