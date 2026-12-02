@@ -291,7 +291,7 @@ Plans (one per wave; they run in order, inline, in the main checkout on `feat/v2
 - [x] 71-04-PLAN.md — Switch the live hook to the compliant form; both READMEs list every tested case, the limits and the minimum Claude Code version; full suite, then push so Linux CI runs early
 - [x] 71-05-PLAN.md — Network hosts in the manifest, listing icon (owner chooses before commit), version 2.16.0; validator before and after
 - [x] 71-06-PLAN.md — README labelled for release 2.16.0 with known limits; dependency note; exact candidate committed, pushed, CI green on 3.11 and 3.14
-- [ ] 71-07-PLAN.md — Code and security review of the candidate, then the offline gates and replay against 2.15.0; one table of reproduction and regression per repair
+- [x] 71-07-PLAN.md — Code and security review of the candidate, then the offline gates and replay against 2.15.0; one table of reproduction and regression per repair
 - [ ] 71-08-PLAN.md — Live batch plan, owner rulings before the batch (including whether the hook timeout is observed), install of the exact candidate, hook session and Python-off-PATH session
 - [ ] 71-09-PLAN.md — Live sessions: Close out refusal, moved-line re-ask, resume question and scripted stop, config setting
 - [ ] 71-10-PLAN.md — Live sessions: GSD, range, `--all`, pull request, Codex; final verdict table, usage, clean-up
