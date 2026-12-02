@@ -69,9 +69,9 @@ TROUBLESHOOT_HEADING = "#### Checking your Python version"
 RUNS_HEADING = "## What it runs, sends and fetches"
 LICENSE_HEADING = "## License"
 HELPER_HEADING = (
-    "**Also after 2.15.0 (not yet released) — helper and hook safety.**")
+    "**Also in v2.16.0 — helper and hook safety.**")
 PACKAGING_HEADING = (
-    "**Also after 2.15.0 (not yet released) — packaging and wording.**")
+    "**Also in v2.16.0 — packaging and wording.**")
 
 # A missing Python 3 command blocks calls (D-19): the shared block's wording
 # (no literal command name, which the plugin README may not hold) and the
@@ -177,6 +177,19 @@ PHASE70_FOUR_CASES = "in four tested cases"
 PHASE70_ONLY = "This covers those four cases only"
 # Older Claude Code versions were not tested (research assumption A1).
 OLDER_VERSION_CLAIMS = ("older versions", "earlier versions", "before 2.1.295")
+
+# The root README's release-2.16.0 limits list (71-06, D-16, D-17): a bold
+# heading line followed directly by 4 to 8 bullets; both hook limits and the
+# minimum Claude Code version are required; nothing about the plugin
+# directory or older Claude Code versions.
+KNOWN_LIMITS_HEADING = "**Known limits in 2.16.0**"
+KNOWN_LIMIT_TERMS = (
+    "both scripts are empty",
+    "until Python 3 is installed or the plugin is disabled",
+    "2.1.295",
+)
+KNOWN_LIMITS_FORBIDDEN = ("portal", "plugin directory", "submission")
+UNRELEASED_LABEL = "not yet released"
 
 # The gitguard.py docstring's residual bullets: the Phase 70 text (false once
 # the hook is the two-entry form) and the Phase 71 text (D-19, D-20).
@@ -664,9 +677,37 @@ def root_readme_problems(text):
     return problems
 
 
+def known_limits_problems(text):
+    """The root README labels its changes as release 2.16.0 and carries one
+    `KNOWN_LIMITS_HEADING` block of 4 to 8 bullets holding every
+    `KNOWN_LIMIT_TERMS` term, no `KNOWN_LIMITS_FORBIDDEN` word and no
+    statement about older Claude Code versions."""
+    problems = []
+    if UNRELEASED_LABEL in text:
+        problems.append("a release note is still labelled %r"
+                        % UNRELEASED_LABEL)
+    lines = text.split("\n")
+    if lines.count(KNOWN_LIMITS_HEADING) != 1:
+        return problems + ["known-limits block missing or repeated"]
+    block = bold_block(text, KNOWN_LIMITS_HEADING)
+    bullets = [u for u in text_units(block) if u.startswith("- ")]
+    if not 4 <= len(bullets) <= 8:
+        problems.append("known-limits block has %d bullets, not 4 to 8"
+                        % len(bullets))
+    collapsed = _collapse(block)
+    problems.extend("known limit not stated: %s" % term
+                    for term in KNOWN_LIMIT_TERMS if term not in collapsed)
+    lower = collapsed.lower()
+    problems.extend("known-limits block names %r" % word
+                    for word in KNOWN_LIMITS_FORBIDDEN if word in lower)
+    problems.extend(older_version_problems(block))
+    return problems
+
+
 def root_readme_units(text):
     return (text_units(bold_block(text, HELPER_HEADING))
             + text_units(bold_block(text, PACKAGING_HEADING))
+            + text_units(bold_block(text, KNOWN_LIMITS_HEADING))
             + text_units(setup_block(text))
             + text_units(troubleshoot_paragraph(text)))
 
@@ -1445,6 +1486,89 @@ class GuardDocstring(_Live):
             with self.subTest(term=term):
                 self.assertIn("gitguard.py docstring holds Phase 70 text: %s"
                               % term, problems)
+
+
+class KnownLimits(_Live):
+    """The root README's release-2.16.0 labels and limits list (71-06)."""
+
+    def block(self, text):
+        block = bold_block(text, KNOWN_LIMITS_HEADING)
+        self.assertTrue(block, "no known-limits block")
+        return block
+
+    def mutate_block(self, old, new):
+        text = self.root()
+        block = self.block(text)
+        return _replace_once(self, text, block,
+                             _replace_once(self, block, old, new))
+
+    def test_known_limits_live_root_readme(self):
+        self.assertEqual(known_limits_problems(self.root()), [])
+
+    def test_known_limits_units_are_scanned_for_fail_closed_claims(self):
+        units = root_readme_units(self.root())
+        self.assertTrue(any("2.1.295" in u for u in units))
+
+    def test_hook_limit_removed_mutant(self):
+        for term in KNOWN_LIMIT_TERMS:
+            with self.subTest(term=term):
+                self.assertIn("known limit not stated: %s" % term,
+                              known_limits_problems(
+                                  self.mutate_block(term, "(removed)")))
+
+    def test_both_empty_bullet_removed_mutant(self):
+        text = self.root()
+        bullet = [u for u in text_units(self.block(text))
+                  if "both scripts are empty" in u]
+        self.assertEqual(len(bullet), 1)
+        mutated = self.mutate_block(bullet[0] + "\n", "")
+        self.assertIn("known limit not stated: both scripts are empty",
+                      known_limits_problems(mutated))
+
+    def test_unreleased_label_restored_mutant(self):
+        mutated = _replace_once(self, self.root(), "**Also in v2.16.0 — ",
+                                "**Also after 2.15.0 (not yet released) — ")
+        self.assertIn("a release note is still labelled %r" % UNRELEASED_LABEL,
+                      known_limits_problems(mutated))
+
+    def test_forbidden_word_appended_mutant(self):
+        for word in KNOWN_LIMITS_FORBIDDEN:
+            with self.subTest(word=word):
+                mutated = self.mutate_block(
+                    KNOWN_LIMITS_HEADING,
+                    KNOWN_LIMITS_HEADING + "\n- Not yet in the " + word + ".")
+                self.assertIn("known-limits block names %r" % word,
+                              known_limits_problems(mutated))
+
+    def test_older_version_claim_appended_mutant(self):
+        for claim in OLDER_VERSION_CLAIMS:
+            with self.subTest(claim=claim):
+                mutated = self.mutate_block(
+                    KNOWN_LIMITS_HEADING,
+                    KNOWN_LIMITS_HEADING + "\n- On " + claim + " it differs.")
+                self.assertIn("states what older Claude Code versions do: %s"
+                              % claim, known_limits_problems(mutated))
+
+    def test_block_removed_mutant(self):
+        text = self.root()
+        mutated = _replace_once(self, text, self.block(text) + "\n\n", "")
+        self.assertIn("known-limits block missing or repeated",
+                      known_limits_problems(mutated))
+
+    def test_too_many_bullets_mutant(self):
+        extra = "".join("\n- Extra limit %d." % i for i in range(8))
+        mutated = self.mutate_block(KNOWN_LIMITS_HEADING,
+                                    KNOWN_LIMITS_HEADING + extra)
+        self.assertTrue(any("bullets, not 4 to 8" in p
+                            for p in known_limits_problems(mutated)))
+
+    def test_unqualified_blocking_bullet_mutant(self):
+        mutated = self.mutate_block(
+            KNOWN_LIMITS_HEADING,
+            KNOWN_LIMITS_HEADING + "\n- Calls are blocked until you restart.")
+        self.assertTrue(any(p.startswith("unqualified fail-closed claim")
+                            for p in fail_closed_claim_problems(
+                                root_readme_units(mutated))))
 
 
 if __name__ == "__main__":

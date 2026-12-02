@@ -27,7 +27,7 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 
 ## 📊 Measured Efficacy
 
-**Changes after 2.15.0 (not yet released) — where a resumed review starts, and what each report covered.**
+**v2.16.0 (this release) — where a resumed review starts, and what each report covered.**
 - vibe-check keeps a small note, inside your repository's `.git` folder on this machine, of the commit each review last covered. When you run the review again, it starts from that commit only if the saved review state matches the note.
 - When they do not match, it asks you where to start before any reviewer runs, and shows what the saved starting point would skip. This happens on the first review after upgrading, in a fresh clone, on another machine, or when the saved state arrived with the repository.
 - Scripted runs (with `TURINGMIND_NONINTERACTIVE` set) cannot be asked, so they stop instead and review nothing.
@@ -35,7 +35,7 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 - Every report has a `Reviewed:` line under its summary that names what was reviewed, and says so when you chose or confirmed the starting point.
 - Deleting the note is safe: the next review just asks again.
 
-**Also after 2.15.0 (not yet released) — which phase and which saved progress a review binds to.**
+**Also in v2.16.0 — which phase and which saved progress a review binds to.**
 - A GSD phase name that matches two folders with the same name stops the review and lists both folders. Review a commit range instead, or rename one of the folders.
 - A short phase id that matches several phases stops the review and lists each match with where it lives. Retry with the full folder name.
 - `phases`, `milestones` and milestone folder names such as `v1-phases` are not phases, and a review of them is refused.
@@ -48,13 +48,13 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 - After upgrading from 2.15.0: default, pull-request and range reviews that were in progress are archived the first time you review that scope again, and restart at pass 1, because 2.15.0 did not record which review its saved progress belonged to. Close out of such a review stops until you have reviewed it again, and the archived file is kept. A GSD phase review resumes as before when its phase name matches exactly one phase folder and does not begin with the repository folder's name followed by `-` (for example, phase `myrepo-fix` in a repository folder named `myrepo`); a phase name that begins that way is archived like the reviews above. `--all` progress saved by 2.15.0 is not picked up, because the whole tree and each narrowed path are now saved under new names: `--all --finalize` or `--all <path> --finalize` answers that there is nothing to close, and running `/review --all` or `/review --all <path>` again starts at pass 1. The 2.15.0 file stays where it is and is never deleted; only a review of a folder named `whole-tree` (`/review --all whole-tree`) reaches it, and that review archives it.
 - Open findings in the archived progress are not carried forward, and a plain `/review` covers only uncommitted changes at pass 1, so run `/review <start>..HEAD` to re-review committed work.
 
-**Also after 2.15.0 (not yet released) — helper and hook safety.**
+**Also in v2.16.0 — helper and hook safety.**
 - vibe-check prevents reviewed repositories from injecting Python startup code into its helpers and refuses helper calls with empty or missing paths. It trusts your Python interpreter and virtual environment, along with your Git and Node installations and configuration; it does not sandbox those prerequisites.
 - vibe-check's helper scripts and its git-safety hook always ignore Python startup settings: `PYTHONPATH`, `PYTHONSTARTUP`, the other `PYTHON*` variables and your per-user site-packages folder. There is no switch to turn this off. `VIBE_CHECK_PLUGIN_ROOT` still works as before.
 - If a review cannot find its own config reader, it now says so in one line and runs with default settings.
 - The git-safety hook now runs as two small checks, and each one verifies the other's script. Bash, file-edit and agent calls in every session are blocked when either script is missing, is an empty (0-byte) file or is a directory, when the plugin folder is missing or empty, when the hook takes longer than 10 seconds, or when `python3` is not on your PATH. The calls stay blocked until the cause is fixed: reinstall the plugin (in a separate terminal run `claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran`, then relaunch Claude Code) or install Python 3. One case is not caught: if both scripts are empty (0-byte) files, calls are not blocked. These are the tested cases only; it is not a check of the scripts' contents.
 
-**Also after 2.15.0 (not yet released) — packaging and wording.**
+**Also in v2.16.0 — packaging and wording.**
 - A Codex pass that was started but did not finish is now reported as `✗ Codex failed` with what happened, never as skipped.
 - The Codex lane is labelled "Codex (configured default)": vibe-check runs whatever model your Codex is configured to use and names no fixed model.
 - The `--all` estimate no longer shows a dollar range; the dispatch counts and the time band stay.
@@ -63,7 +63,16 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 - An empty (0-byte) git-safety hook script now blocks calls the same way a missing one does, unless both of the hook's scripts are empty; before, it let them through.
 - None of this was measured; it changes no reviewer, score or finding.
 
-**v2.15.0 (this release) — Close out works out its inputs in one tested helper. Not measured.** 2.15 is a lean-orchestration release. Close out (`--finalize`) used to have Claude run each of its fingerprint, counting and decision commands itself; one helper script now does that work and returns one result, and Claude acts on that result. It does not change what the reviewers look for, the scoring formula or any score (an archived replay of 170 past runs re-scores with no differences). It was not B3- or holdout-measured, so there are **no v2.15 false-alarm or catch numbers**; the last measured result is still v2.11's, below. It is covered by regression tests (4,126 passing at release).
+**Known limits in 2.16.0**
+- If the Python 3 command is unavailable on your PATH, Bash, file-edit and agent calls in every session are blocked until Python 3 is installed or the plugin is disabled. This blocking needs Claude Code 2.1.295 or later.
+- The git-safety hook cannot notice when both scripts are empty (0-byte) files: calls are then not blocked. Reinstalling the plugin restores the scripts.
+- Default, pull-request, range and `--all` reviews left in progress by 2.15.0 are archived the first time you review them on 2.16.0 and restart at pass 1; their open findings do not carry over.
+- In a GSD project, a digits-only argument such as `/review 12` is read as a pull-request number, not as phase 12, as in 2.15.0. Give the full phase folder name instead.
+- Branches named `feat/a` and `feat-a` share one saved-progress file, so reviewing one archives the other's progress and starts it again at pass 1.
+- For a three-dot range such as `main...feat` after `main` has moved, the `Reviewed:` line names `main`'s current tip, not the merge-base the review actually started from. The review itself covers the right changes; only that label is off.
+- 2.16.0 was not B3- or holdout-measured; v2.11 remains the last measured result.
+
+**v2.15.0 (previous release) — Close out works out its inputs in one tested helper. Not measured.** 2.15 is a lean-orchestration release. Close out (`--finalize`) used to have Claude run each of its fingerprint, counting and decision commands itself; one helper script now does that work and returns one result, and Claude acts on that result. It does not change what the reviewers look for, the scoring formula or any score (an archived replay of 170 past runs re-scores with no differences). It was not B3- or holdout-measured, so there are **no v2.15 false-alarm or catch numbers**; the last measured result is still v2.11's, below. It is covered by regression tests (4,126 passing at release).
 
 Same behaviour as 2.14.1 except:
 - If the saved-progress file cannot be read at all (for example because of its permissions), Close out shows its stop sentence on its own; the shell's "Permission denied" line no longer appears above it. The stop and the one automatic retry are unchanged.
@@ -76,7 +85,7 @@ Same behaviour as 2.14.1 except:
 
 **What changed in size** (bytes of instruction files Claude loads, and counted steps Claude runs): Close out goes from 136,114 to 131,381 bytes and from 92 to 85 steps. Each review path grew by +0.5% to +0.9% in bytes and by +2 counted steps, from the safety and saved-progress-path fixes above: plain review +1,705 bytes (+0.89%), deep review +1,717 (+0.64%), plain review `--all` +1,954 (+0.69%), deep review `--all` +1,966 (+0.54%), fix loop +1,869 (+0.73%). These figures measure instruction-text size and step counts, not actual token usage or billing. Smaller numbers do not guarantee lower costs.
 
-**v2.14.1 (previous release) — unchanged decisions are no longer asked again. Not measured.** 2.14.1 is a patch release. It fixes the first 2.14.0 known limitation and the same problem on PR and range reviews; it does not change what the reviewers look for, the scoring formula or any score (an archived replay of 170 runs scores identically). Each change was first reproduced as a failing test on 2.14.0 and is covered by regression tests (3,886 passing at release).
+**v2.14.1 (earlier release) — unchanged decisions are no longer asked again. Not measured.** 2.14.1 is a patch release. It fixes the first 2.14.0 known limitation and the same problem on PR and range reviews; it does not change what the reviewers look for, the scoring formula or any score (an archived replay of 170 runs scores identically). Each change was first reproduced as a failing test on 2.14.0 and is covered by regression tests (3,886 passing at release).
 - **A finding you deferred or dismissed is not asked again when nothing near it changed.** In 2.14.0 the default review re-asked every decision in code you had not committed yet on every pass, with the false reason "code next to it changed". PR and range reviews did the same for every decision inside the PR or range. Each pass now records exactly what it reviewed, and the next pass re-asks a decision only when code within five lines of it changed since then. A real nearby edit, a new commit on the PR, or a moved range end still re-asks.
 - **Changes made while a review is running are never treated as reviewed.** If your working tree, the PR or the range end changes during a pass, that pass records nothing, so the next pass asks again rather than keeping a decision on code the reviewers did not see.
 

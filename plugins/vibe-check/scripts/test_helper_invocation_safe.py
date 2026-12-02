@@ -2665,7 +2665,7 @@ PLUGIN_README = os.path.join(tccv.PLUGIN_ROOT, "README.md")
 ROOT_README = os.path.join(tccv.REPO_ROOT, "README.md")
 README_SITES = (PLUGIN_README, ROOT_README)
 ROOT_README_HELPER_HEADING = (
-    "**Also after 2.15.0 (not yet released) — helper and hook safety.**")
+    "**Also in v2.16.0 — helper and hook safety.**")
 ROOT_README_HELPER_PHRASES = (
     "no switch", "VIBE_CHECK_PLUGIN_ROOT", "default settings",
     "separate terminal", "claude plugin uninstall vibe-check@thejuran",

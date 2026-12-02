@@ -796,7 +796,7 @@ class Wr01Lock(unittest.TestCase):
 
 
 README_BLOCK_HEADING = (
-    "**Also after 2.15.0 (not yet released) — which phase and which saved "
+    "**Also in v2.16.0 — which phase and which saved "
     "progress a review binds to.**")
 README_UPGRADE = "After upgrading from 2.15.0"
 README_NOT_CARRIED = "not carried forward"

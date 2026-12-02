@@ -360,8 +360,14 @@ V211_LEAD = "**v2.11 (previous release"
 V211_MISS_FRAGMENT = "received a MISS verdict due to false alarms"
 V211_LINK = "(plugins/vibe-check/docs/efficacy/RESULTS-v2.11.md)"
 NOT_MEASURED_LEAD = "**Release not B3-measured.**"
-V215_LEAD = "**v2.15.0 (this release)"
+V215_LEAD = "**v2.15.0 (previous release)"
 V215_NO_NUMBERS = "no v2.15 false-alarm or catch numbers"
+# Release 2.16.0 (71-06): the one `(this release)` lead, and its not-measured
+# statement inside the known-limits block.
+V216_LEAD = "**v2.16.0 (this release)"
+V216_LIMITS_LEAD = "**Known limits in 2.16.0**"
+V216_NOT_MEASURED = "2.16.0 was not B3- or holdout-measured"
+THIS_RELEASE = "(this release)"
 SIZE_LEAD = "**What changed in size**"
 SIZE_DISCLAIMER = (
     "These figures measure instruction-text size and step counts, not actual "
@@ -460,6 +466,16 @@ def readme_claim_problems(text):
     if v215 is None or V215_NO_NUMBERS not in v215:
         problems.append("not-measured-kept: v2.15.0 paragraph lacks %r"
                         % V215_NO_NUMBERS)
+    limits = readme_paragraph(text, V216_LIMITS_LEAD)
+    if limits is None or V216_NOT_MEASURED not in limits:
+        problems.append("not-measured-kept: 2.16.0 known limits lack %r"
+                        % V216_NOT_MEASURED)
+    leads = [line for line in text.splitlines()
+             if line.startswith("**") and THIS_RELEASE in line]
+    if len(leads) != 1 or not leads[0].startswith(V216_LEAD) \
+            or readme_paragraph(text, V216_LEAD) is None:
+        problems.append("this-release-is-2.16.0: %d %r leads, want one "
+                        "starting %r" % (len(leads), THIS_RELEASE, V216_LEAD))
 
     size = readme_paragraph(text, SIZE_LEAD)
     if size is None:
@@ -565,6 +581,25 @@ class TestReadmeClaims(unittest.TestCase):
         self.assertIsNotNone(para)
         self.assert_trips(self.text.replace(para + "\n\n", "", 1),
                           "not-measured-kept")
+
+    def test_this_release_put_back_on_v215(self):
+        self.assert_trips(
+            self.text.replace(V215_LEAD, "**v2.15.0 " + THIS_RELEASE, 1),
+            "this-release-is-2.16.0")
+
+    def test_v216_not_measured_removed(self):
+        para = readme_paragraph(self.text, V216_LIMITS_LEAD)
+        self.assertIsNotNone(para)
+        self.assert_trips(
+            _replace_in_chunk(self.text, para, V216_NOT_MEASURED, "2.16.0"),
+            "not-measured-kept")
+
+    def test_v215_no_numbers_removed_under_new_label(self):
+        para = readme_paragraph(self.text, V215_LEAD)
+        self.assertIsNotNone(para)
+        mutant = _replace_in_chunk(self.text, para, V215_NO_NUMBERS, "")
+        self.assertIsNotNone(readme_paragraph(mutant, V216_LIMITS_LEAD))
+        self.assert_trips(mutant, "not-measured-kept")
 
     def test_size_disclaimer_first_sentence_removed(self):
         para = readme_paragraph(self.text, SIZE_LEAD)
