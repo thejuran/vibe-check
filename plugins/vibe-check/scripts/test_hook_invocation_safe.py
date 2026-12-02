@@ -106,7 +106,12 @@ LISTED_DIFFERENCES = (
 # (an uncaught exception, a non-blocking error then). The candidate must exit
 # 0 or 2 on every odd payload, because with `"onFailure": "block"` any other
 # exit blocks the call. `HookExitCodes` fails if the observed set differs.
-ODD_PAYLOAD_DIFFERENCES = ("deep nesting",)
+# ODD_PAYLOAD_LIVE_RC is the candidate's exit for each: a too-deeply-nested
+# payload that names an agent id and the vibe-check prefix may be a review
+# agent's call, so it is blocked (71-07 WR-01); any other one is allowed.
+ODD_PAYLOAD_DIFFERENCES = ("deep nesting", "review agent push, deep nesting")
+ODD_PAYLOAD_LIVE_RC = {"deep nesting": 0,
+                       "review agent push, deep nesting": 2}
 LISTED_DIFFERENCES += ODD_PAYLOAD_DIFFERENCES
 
 # A non-UTF-8 locale whose codec rejects the UTF-8 bytes of NON_ASCII_COMMAND
@@ -117,6 +122,7 @@ NON_ASCII_COMMAND = "git stash pop # \u00e9\u2026"
 CANNOT_START = "cannot-start"
 TIMED_OUT = "timed-out"
 REVIEW_AGENT = "vibe-check:bugs"
+DENY_REASON_GUARD_ERROR = "Reason: guard error (fail closed)."
 REPO_TOKEN = "<REPO>"
 ROOT_TOKEN = "<PLUGIN_ROOT>"
 PWNED = "PWNED"
@@ -1019,7 +1025,8 @@ class HookDifferential(unittest.TestCase):
                 for argv in checked_live_argvs(self):
                     rc, _out, err = spawn_bytes(argv, data, repo,
                                                 clean_hook_env())
-                    self.assertEqual(rc, 0, err[-200:])
+                    self.assertEqual(rc, ODD_PAYLOAD_LIVE_RC[name],
+                                     err[-200:])
 
         self.assertEqual(tuple(ran), LISTED_DIFFERENCES)
 
@@ -1192,6 +1199,19 @@ class HookHarness(unittest.TestCase):
 
 ENTRY_REL = os.path.join("scripts", "gitguard_entry.py")
 ENTRY_DEPTH = 10 ** 6
+
+
+def nested_agent_payload(agent_id=True, command="git push origin main"):
+    """A Bash payload whose tool_input carries one extra field nested
+    ENTRY_DEPTH deep, so json.loads raises RecursionError (71-07 WR-01).
+    `agent_id=False` drops the key (the main session, even one started with
+    `claude --agent vibe-check:<x>`)."""
+    head = '{"agent_id": "a1", ' if agent_id else '{'
+    return (head + '"agent_type": "%s", "tool_name": "Bash", '
+            '"tool_input": {"command": "%s", "x": ' % (REVIEW_AGENT, command)
+            + "[" * ENTRY_DEPTH + "]" * ENTRY_DEPTH + "}}").encode()
+
+
 ODD_PAYLOADS = (
     ("empty stdin", b""),
     ("null", b"null"),
@@ -1203,6 +1223,7 @@ ODD_PAYLOADS = (
         "agent_id": "a1", "agent_type": 5, "tool_name": "Bash",
         "tool_input": {"command": "git status"}}).encode()),
     ("deep nesting", b"[" * ENTRY_DEPTH + b"]" * ENTRY_DEPTH),
+    ("review agent push, deep nesting", nested_agent_payload()),
     ("invalid UTF-8", b'{"agent_id": "\xff\xfe"}'),
     ("1 MB of spaces", b" " * (1 << 20)),
 )
@@ -1271,7 +1292,9 @@ ENTRY_MUTANTS = (
     ("refusal exit 1", "REFUSE = 2\n", "REFUSE = 1\n", ROW_MISSING),
 )
 CROSS_CHECK = "        if _entry_script_problem(entry):\n"
-RECURSION_GUARD = "    except (TypeError, ValueError, RecursionError):\n"
+RECURSION_GUARD = "    except RecursionError:\n"
+DEEP_AGENT_TEST = (
+    "        if '\"agent_id\"' in text and GUARDED_PREFIX in text:\n")
 
 
 class HookEntryCheck(unittest.TestCase):
@@ -1386,15 +1409,49 @@ class HookExitCodes(unittest.TestCase):
                 observed.append(name)
         self.assertEqual(tuple(observed), ODD_PAYLOAD_DIFFERENCES)
 
-    def test_mutant_recursion_guard_removed(self):
-        """Without RecursionError in hook_main's parse guard, a deeply
-        nested payload exits 1 (reproduced on 3.11.14 and 3.14.5)."""
+    def test_review_agent_deep_payload_blocked(self):
+        """A review agent's `git push` whose payload is too deeply nested to
+        read is blocked with the deny message (71-07 WR-01); the same
+        payload without nesting is blocked too."""
         root = scratch_root(self)
-        _write(root, SCRIPT_REL, _replace_once(
-            self, _source(SCRIPT_REL), RECURSION_GUARD,
-            "    except (TypeError, ValueError):\n"))
+        rc, _out, err = guard_hook(root, self.repo, nested_agent_payload())
+        self.assertEqual(rc, 2, err[-200:])
+        self.assertIn(DENY_REASON_GUARD_ERROR, err)
+        self.assertNotIn("Traceback", err)
+        flat = json.dumps({
+            "agent_id": "a1", "agent_type": REVIEW_AGENT, "tool_name": "Bash",
+            "tool_input": {"command": "git push origin main"}}).encode()
+        self.assertEqual(guard_hook(root, self.repo, flat)[0], 2)
+
+    def test_main_session_deep_payload_allowed(self):
+        """Control: with no agent_id key (the main session) the same deeply
+        nested payload is still allowed."""
+        root = scratch_root(self)
+        rc, _out, err = guard_hook(root, self.repo,
+                                   nested_agent_payload(agent_id=False))
+        self.assertEqual(rc, 0, err[-200:])
+
+    def test_mutant_recursion_guard_removed(self):
+        """Without the RecursionError branch in hook_main's parse guard, a
+        deeply nested payload exits 1 (reproduced on 3.11.14 and 3.14.5)."""
+        root = scratch_root(self)
+        src = _source(SCRIPT_REL)
+        start = src.index(RECURSION_GUARD)
+        end = src.index("    if not isinstance(data, dict):\n", start)
+        _write(root, SCRIPT_REL, src[:start] + src[end:])
         data = dict(ODD_PAYLOADS)["deep nesting"]
         self.assertEqual(guard_hook(root, self.repo, data)[0], 1)
+
+    def test_mutant_deep_agent_test_allows(self):
+        """With the agent test in the RecursionError branch made false (the
+        first 71-02 form: allow), the review agent's deep `git push` is
+        allowed, so test_review_agent_deep_payload_blocked would fail."""
+        root = scratch_root(self)
+        _write(root, SCRIPT_REL, _replace_once(
+            self, _source(SCRIPT_REL), DEEP_AGENT_TEST,
+            "        if False:\n"))
+        rc, _out, _err = guard_hook(root, self.repo, nested_agent_payload())
+        self.assertEqual(rc, 0)
 
 
 if __name__ == "__main__":
