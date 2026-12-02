@@ -1354,6 +1354,83 @@ def _is_subagent_call(data):
     return data.get("agent_id") is not None
 
 
+_UNREAD = object()
+
+
+def _skip_value(text, i):
+    """Index just past the JSON array or object starting at text[i], found by
+    bracket counting that skips string contents; ValueError if unclosed."""
+    depth = 0
+    in_string = escaped = False
+    for j in range(i, len(text)):
+        ch = text[j]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        else:
+            if ch in "[{":
+                depth += 1
+            elif ch == '"':
+                in_string = True
+            elif ch in "]}":
+                depth -= 1
+                if depth == 0:
+                    return j + 1
+    raise ValueError("unclosed value")
+
+
+def _shallow_object(text):
+    """The top-level JSON object in `text`, each value too deep to decode
+    replaced by _UNREAD; None when `text` is not one JSON object."""
+    if not isinstance(text, str):
+        return None
+    decoder = json.JSONDecoder()
+    ws = " \t\n\r"
+
+    def skip_ws(k):
+        while k < len(text) and text[k] in ws:
+            k += 1
+        return k
+
+    try:
+        i = skip_ws(0)
+        if text[i:i + 1] != "{":
+            return None
+        out = {}
+        i = skip_ws(i + 1)
+        if text[i:i + 1] == "}":
+            return out if skip_ws(i + 1) == len(text) else None
+        while True:
+            if text[i:i + 1] != '"':
+                return None
+            key, i = decoder.raw_decode(text, i)
+            i = skip_ws(i)
+            if text[i:i + 1] != ":":
+                return None
+            i = skip_ws(i + 1)
+            if text[i:i + 1] not in ("[", "{"):
+                value, i = decoder.raw_decode(text, i)
+            else:
+                try:
+                    value, i = decoder.raw_decode(text, i)
+                except RecursionError:
+                    value, i = _UNREAD, _skip_value(text, i)
+            out[key] = value
+            i = skip_ws(i)
+            if text[i:i + 1] == ",":
+                i = skip_ws(i + 1)
+                continue
+            if text[i:i + 1] == "}":
+                return out if skip_ws(i + 1) == len(text) else None
+            return None
+    except (ValueError, RecursionError):
+        return None
+
+
 def hook_main(stdin_text):
     """PreToolUse decision -> 0 allow | 2 deny (one stderr line on deny).
 
@@ -1368,13 +1445,9 @@ def hook_main(stdin_text):
     except (TypeError, ValueError):
         return 0
     except RecursionError:
-        # Too deeply nested to read. Fail closed when it may be a guarded
-        # review agent's call: it names an agent id and the vibe-check prefix.
-        text = stdin_text if isinstance(stdin_text, str) else ""
-        if '"agent_id"' in text and GUARDED_PREFIX in text:
-            sys.stderr.write(DENY_MESSAGE % REASON_GUARD_ERROR)
-            return 2
-        return 0
+        # Too deeply nested to decode whole: read the top-level fields, with
+        # any too-deep value left unread, and judge the call as usual.
+        data = _shallow_object(stdin_text)
     if not isinstance(data, dict):
         return 0
     if not _is_subagent_call(data):
