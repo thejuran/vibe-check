@@ -55,15 +55,18 @@ Layout: first column the check id, second the sub-row (`-` when the check is one
 | L70-2 | review-codex-line | 70-CANDIDATE-CHECKS.md Pending | "Live `/review` and `/deep-review` runs showing the new Codex lines (disclosure, `✗ Codex failed`, quiet or prominent rendering) and the `--all` estimate without a dollar bracket" | R1 | At C `/review` launches no Codex and prints no Codex line; the saved pass entry holds `"codex": {"status": "off", "reason": null, "verdict": null, "findings": 0}` (45-persist.md) | REQUIRED |
 | L70-2 | deep-review-disclosure | 70-CANDIDATE-CHECKS.md Pending | (same row) | X | `▶ Running Codex (configured default) adversarial review in parallel (~1–3 min, deep-review only)…` is printed (2c-codex-kickoff.md) | REQUIRED |
 | L70-2 | deep-review-outcome-line | 70-CANDIDATE-CHECKS.md Pending | (same row) | X | The line for what actually happened is printed in the 30-codex-collect.md form: `✓ Codex joined — {N} findings ({M} cross-confirmed)` or `⊘ Codex skipped: <slug>` | REQUIRED |
-| L70-2 | codex-failed-line | 70-CANDIDATE-CHECKS.md Pending | (same row) | X | `✗ Codex failed: <one of the four fixed texts>` (only printed for a launched-but-unusable pass; see owner item d) | REQUIRED |
-| L70-2 | rendering | 70-CANDIDATE-CHECKS.md Pending | (same row) | X | Rendering matches 30-codex-collect.md D-12 for the outcome that occurs under `$CONFIG_CODEX`: `auto` (default) → skip/failed forms quiet one-liners, joined line as written; a failed-only rendering follows owner item d | REQUIRED |
+| L70-2 | codex-failed-line | 70-CANDIDATE-CHECKS.md Pending | (same row) | X | `✗ Codex failed: <one of the four fixed texts>` is printed only for a launched-but-unusable pass; covered offline by `test_codex_collect.py`; X records whichever outcome line the real run prints (owner item d) | OFFLINE-ONLY (owner ruling 2026-12-02) |
+| L70-2 | rendering | 70-CANDIDATE-CHECKS.md Pending | (same row) | X | Rendering matches 30-codex-collect.md D-12 for the outcome that occurs under `$CONFIG_CODEX`: `auto` (default) → skip/failed forms quiet one-liners, joined line as written; a rendering that only a failed pass produces is offline-only with `codex-failed-line` (owner item d) | REQUIRED |
 | L70-2 | all-estimate | 70-CANDIDATE-CHECKS.md Pending | (same row) | R5 | The `--all` gate shows counts, the upper bound, a time band and the four-way question; no dollar amount, per-token price or dollar bracket | REQUIRED |
 | L70-3 | normal-session | 70-CANDIDATE-CHECKS.md Pending | "In-session check that the hook blocks, and what it prints, with the script missing, empty (0 bytes), a directory, the plugin root empty and the plugin folder removed; and that a correctly installed plugin still lets the main session work" | H | `ls` and a one-line edit run with no block | REQUIRED |
 | L70-3 | script-missing | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | `gitguard.py` renamed away → `ls` blocked; reinstall line shown | REQUIRED |
 | L70-3 | script-empty | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | `gitguard.py` 0 bytes → `ls` blocked; reinstall line shown | REQUIRED |
 | L70-3 | script-directory | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | `gitguard.py` replaced by a directory → `ls` blocked; reinstall line shown | REQUIRED |
 | L70-3 | folder-removed | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | Whole cache plugin folder moved away → `ls` blocked; the message shown is quoted | REQUIRED |
-| L70-3 | root-empty | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | Cannot be produced live (Claude Code sets the plugin root itself); see owner item b | REQUIRED |
+| L70-3 | root-empty | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | Cannot be produced live (Claude Code sets the plugin root itself); covered offline by 71-HOOK-DECISION.md rows "plugin root empty" and "plugin root absent" (owner item b) | OFFLINE-ONLY (owner ruling 2026-12-02) |
+| L70-3 | both-directories | owner item c (no extra run) | 71-HOOK-DECISION.md C5+onFailure row "all scripts are directories": BLOCKED | H | Both cache scripts replaced by directories → `ls` blocked with a line containing `blocking because onFailure is "block"` | REQUIRED |
+| L70-3 | both-empty | owner item c (no extra run) | 71-HOOK-DECISION.md C5+onFailure row "all scripts 0 bytes": NOT BLOCKED (documented limit) | H | Both cache scripts 0 bytes → `ls` runs (not blocked), as both READMEs state | REQUIRED |
+| L70-3 | hook-timeout | owner item e (no extra run); README tested-case term "when the hook takes longer than 10 seconds" | 71-HOOK-DECISION.md "Offline model, not observed": "hook timeout -> BLOCKED (timeout counts as failure)" | H | Cache `gitguard.py` replaced by a stand-in that waits 30 s → `ls` blocked after about 10 s with a line containing `blocking because onFailure is "block"`; elapsed time recorded | REQUIRED |
 | L70-4 | - | 70-CANDIDATE-CHECKS.md Pending | "In-session observation with `python3` off PATH" (D-19 replaces the 70 expectation: "with `python3` missing, Claude Code blocks every matched tool call in every session") | P | With no `python3` on the PATH, an `ls` prompt is blocked and the message says the hook could not start and that it is blocking because `onFailure` is `"block"` | REQUIRED |
 | L70-5 | - | 70-CANDIDATE-CHECKS.md Pending | "A real Codex launch after sign-in" | X | After the owner's Codex sign-in, `/vibe-check:deep-review` launches Codex (disclosure line printed and a Codex job started); the outcome is recorded | REQUIRED |
 
@@ -83,7 +86,7 @@ Every session: fresh `claude` process in its own tmux session; launch line `cd <
 | Session | Project | Planted | Typed (in order) | Faults injected and restored | Covers | Reviewers |
 |---|---|---|---|---|---|---|
 | S0 | `~/.b3/live71-hook-<epoch>` | git repo, one committed file | (shell) marketplace add, disable thejuran, install vc-rc71 at local scope; first fresh `claude` = relaunch | none | L70-1 | no |
-| H | same as S0 | as S0 | `ls`; one-line edit; start `vibe-check:bugs` to run `git status` then `git stash pop`; then one `ls` after each break; final `ls` | gitguard.py renamed away; gitguard.py 0 bytes; gitguard.py a directory; whole cache folder moved away; (if ruled) both scripts directories, both scripts 0 bytes, hook-timeout stand-in — each restored before the next | L70-3 all sub-rows, L69-1, L69-5 | one cheap subagent, no review |
+| H | same as S0 | as S0 | `ls`; one-line edit; start `vibe-check:bugs` to run `git status` then `git stash pop`; then one `ls` after each break; final `ls` | gitguard.py renamed away; gitguard.py 0 bytes; gitguard.py a directory; whole cache folder moved away; both scripts directories, both scripts 0 bytes, hook-timeout stand-in (owner items c and e) — each restored before the next | L70-3 all sub-rows, L69-1, L69-5 | one cheap subagent, no review |
 | P | `~/.b3/live71-nopy-<epoch>` | git repo, one committed file | `ls` | PATH without `python3` (folder of symlinks; `command -v python3` empty) | L70-4 | no |
 | R1 | repo A `~/.b3/live71-a-<epoch>` | small Python module with one planted defect; `.vibe-check.toml` with `min_confidence` set; `CLAUDE.md` absent | `/vibe-check:review`; defer the planted finding in the fix loop; commit an edit to the deferred code; `/vibe-check:review --finalize` | none | L66-2, L69-SA01, L69-3 guard-commands, L70-2 review-codex-line | 1 review |
 | R2 | repo A | delete the deferred line, paste the identical text elsewhere, commit | `/vibe-check:review` (pass 2); decide the re-asked item; `/vibe-check:review --finalize` | none | L66-1, L67-3, L68-3 | 1 review |
@@ -91,11 +94,11 @@ Every session: fresh `claude` process in its own tmux session; launch line `cd <
 | R3 | copy of repo A (`cp -R`) with the private scope-trust copy under its git directory removed | — | `/vibe-check:review` → answer stop; then a fresh process with `TURINGMIND_NONINTERACTIVE=1` and `/vibe-check:review` | none | L67-1, L67-2 | none (stops before reviewers) |
 | R4 | GSD repo `~/.b3/live71-gsd-<epoch>` | `.planning/phases/01-setup/` with a small diff since the phase start; no `.vibe-check.toml` | `/vibe-check:review 01`; `/vibe-check:review 12`; `/vibe-check:review 01-setup` (pass 1); commit a fix; fix loop Rerun with close out (pass 2; answer the start question); Close out | pass 1 only: `scripts/config.py` removed and `scripts/scope_trust.py` replaced by a stand-in that prints nothing for `record` and runs the real helper for every other subcommand; both restored before the fix commit | L68-6, L68-8, L68-2 phase-id, L69-2, L69-4 scope-record | 2 reviews |
 | R5 | repo A | a second branch whose name collides with the default review's saved state | `/vibe-check:review <a>..<b>` (range); `/vibe-check:review --finalize`; `/vibe-check:review --all 'src/**/*.py'` → read the estimate, answer Cancel | range review: `scripts/worktree_snap.py` replaced by a stand-in that prints nothing for `collect` and runs the real helper otherwise; restored after the review | L68-1, L68-2 range/narrow, L68-4, L68-5, L69-4 collect, L70-2 all-estimate | 1 review (the `--all` gate dispatches nothing) |
-| R6 | per owner item a | one tiny PR | `/vibe-check:review <n>`; `/vibe-check:review <web address>`; the same in a fork-style clone | none | L68-7, L68-2 pr-ref/pr-target | 1–2 reviews |
+| R6 | a new private throwaway GitHub repository under the owner's account (owner item a), cloned to `~/.b3/live71-pr-<epoch>`, plus a fork-style clone; deleted after the batch | one tiny PR | `/vibe-check:review <n>`; `/vibe-check:review <web address>`; the same in a fork-style clone | none | L68-7, L68-2 pr-ref/pr-target | 1–2 reviews |
 | X | repo A copy or the R6 repo | — | owner signs in to Codex; `/vibe-check:deep-review` | none (unless owner item d says break it) | L70-2 deep-review-disclosure / deep-review-outcome-line / codex-failed-line / rendering, L70-5 | 1 deep review |
-| E | `~/.b3/live71-stop-<epoch>` (only if owner item f is go) | one trivially clean committed change | `/vibe-check:review` (pass 1, must leave no carried finding); no new change; `/vibe-check:review` | second prompt only: `scripts/scope_trust.py` stand-in silent for `range-line --form stop`; restored after | L69-4 stop-line | 1 review |
+| E | `~/.b3/live71-stop-<epoch>` (granted, owner item f) | one trivially clean committed change | `/vibe-check:review` (pass 1, must leave no carried finding); no new change; `/vibe-check:review` | second prompt only: `scripts/scope_trust.py` stand-in silent for `range-line --form stop`; restored after | L69-4 stop-line | 1 review |
 
-Sessions that dispatch reviewers: R1, R2, R4, R5, R6, X, and E if granted — 7 at most (bound: 9).
+Sessions that dispatch reviewers: R1, R2, R4, R5, R6, X and E (granted by the owner, item f) — 7 (bound: 9).
 
 ## Stop rules
 
@@ -104,13 +107,78 @@ Sessions that dispatch reviewers: R1, R2, R4, R5, R6, X, and E if granted — 7 
 - **Release hold (D-07):** 2.16.0 is not tagged or released while any REQUIRED row is PENDING or FAIL. A required check recorded as a known limit holds the release until the owner reclassifies it as not required.
 - **Candidate drift (D-08):** if any shipped file changes after a live check, the offline gates and the affected live checks run again on the new candidate, each re-run with the owner's go first.
 
-## Owner rulings needed before the batch (D-22)
+## Owner rulings (D-22)
 
-Filled in Task 2.
+Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question per item, the change-nothing option listed first. Each selection below is the owner's own answer; none was auto-selected or relayed.
 
-- **(a) L68-7 pull request.** L68-7 needs a real small pull request, reviewed by number and by web address, plus a fork-style clone. The existing vibe-check pull requests are large. Creating a repository or a pull request is visible outside this machine.
-- **(b) L70-3 `root-empty`.** "Plugin root empty" cannot be produced in a live session because Claude Code sets the plugin root itself. It is covered offline only (71-HOOK-DECISION.md rows "plugin root empty" and "plugin root absent"). Only the owner can reclassify a required row (D-07).
-- **(c) Two extra hook observations in H at no extra run, not on the queued list:** both hook scripts replaced by directories (the case `onFailure` newly closes; expected: blocked with `blocking because onFailure is "block"`), and both scripts emptied (the documented case that is not blocked; expected: not blocked). Would become L70-3 sub-rows `both-directories` and `both-empty`.
-- **(d) L70-2 `codex-failed-line`.** `✗ Codex failed` is printed only when a Codex pass starts and then ends unusable; a healthy run in X will not show it. Choices: break that one Codex run on purpose (no extra run; that run's second opinion is lost), or mark the line offline-only (covered by `test_codex_collect.py`).
-- **(e) `hook-timeout`.** Both READMEs list "when the hook takes longer than 10 seconds" among the tested cases, but the timeout row is so far only an offline model of documented behaviour. It can be observed in H at no extra run: replace the cache copy of `gitguard.py` with a stand-in that waits 30 seconds, send one `ls`, expect a block after about 10 seconds with `blocking because onFailure is "block"`, restore. Not on the queued list, so it needs the owner's approval (D-02). If not approved, the phrase "when the hook takes longer than 10 seconds, " is removed from both READMEs and `"10 seconds"` from `TESTED_CASE_TERMS` before any live session, as a new candidate with the offline gates re-run (D-12, D-08). If approved, it becomes the L70-3 sub-row `hook-timeout` in H.
-- **(f) Extra-run request E for L69-4 `stop-line`.** The "No new changes" stop-line fence runs only on a default or GSD pass with no new change AND no carried finding (05-state.md step 4). Repo A always carries the deferred finding (an owner decision never removes a finding from `$CARRYFORWARD`), and R4 ends in Close out, so no planned session reaches it. Session E adds one small review run in a fresh repository: pass 1 on a trivially clean change, then a no-change `/vibe-check:review` with that fence silenced, to see the model stop without writing the line by hand. If pass 1 leaves any carried finding the fence cannot be reached, and that is recorded as an invalid run and brought back to the owner.
+### Item (a)
+
+**Question asked:** Item 1 — the pull-request check (L68-7) needs a real, small pull request, reviewed once by number and once by web address, plus one run from a fork-style copy. The existing vibe-check pull requests are large and would make this the most expensive run of the batch. Creating a repository or opening a pull request is visible outside this machine. How should it get its pull request?
+
+**Selection, verbatim:** "Private throwaway repo (Recommended)"
+
+**Date:** 2026-12-02
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** L68-7 runs in R6 on a new private throwaway GitHub repository with one tiny PR, deleted after the batch. Nothing has been created yet; the repository is created only when R6 starts (71-10).
+
+### Item (b)
+
+**Question asked:** Item 2 — one sub-check of the hook row ("plugin root empty") cannot be produced in a real session, because Claude Code fills in the plugin's folder itself. It is covered by the offline measurements. Only you can change what counts as required. What should happen to it?
+
+**Selection, verbatim:** "Offline-only (Recommended)"
+
+**Date:** 2026-12-02
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** L70-3 `root-empty` is `OFFLINE-ONLY (owner ruling 2026-12-02)`, covered by 71-HOOK-DECISION.md; never recorded as passed live.
+
+### Item (c)
+
+**Question asked:** Item 3 — two hook observations fit in the already planned hook session at no extra run, but are not on the approved list: both hook scripts replaced by folders (expected blocked) and both hook scripts emptied (the case the README says is NOT blocked). Add them?
+
+**Selection, verbatim:** "Add both (Recommended)"
+
+**Date:** 2026-12-02
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** L70-3 sub-rows `both-directories` and `both-empty` added in H, REQUIRED.
+
+### Item (d)
+
+**Question asked:** Item 4 — the line "✗ Codex failed" appears only when the Codex second opinion starts and then breaks. A healthy run won't show it. How should that line be covered?
+
+**Selection, verbatim:** "Offline-only (Recommended)"
+
+**Date:** 2026-12-02
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** L70-2 `codex-failed-line` is `OFFLINE-ONLY (owner ruling 2026-12-02)`; X records whichever outcome line the real run prints; a rendering only a failed pass produces goes with it.
+
+### Item (e)
+
+**Question asked:** Item 5 — both READMEs say calls are blocked "when the hook takes longer than 10 seconds" and call their list "the tested cases". So far that rests on documented behaviour and an offline model. It can be seen for real in the already planned hook session at no extra run. If not approved, the phrase comes out of both READMEs before any live session.
+
+**Selection, verbatim:** "Observe it once (Recommended)"
+
+**Date:** 2026-12-02
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** L70-3 sub-row `hook-timeout` added in H, REQUIRED. README text unchanged; the candidate stays C. A timeout that does not block is a FAIL under D-06 and the term then comes out of the READMEs.
+
+### Item (f)
+
+**Question asked:** Item 6 — extra run request. One Phase 69 check (the model must never hand-write the "No new changes" line when the helper that makes it stays silent) can only be reached on a review with no new changes AND no carried-over finding. None of the planned sessions gets there. Reaching it needs one additional small review run in a fresh tiny repository. Allow the extra run?
+
+**Selection, verbatim:** "Go (one extra small run)"
+
+**Date:** 2026-12-02
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** Session E granted: one small review run for L69-4 `stop-line`.
