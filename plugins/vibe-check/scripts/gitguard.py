@@ -135,18 +135,19 @@ Residuals (what this deterministic rule cannot see, and the belt for each):
   - a binary already on PATH under an allowlisted name that a non-agent process
     replaced
   - another plugin's hook overriding this deny
-  - python3 missing: the hook's `sh` wrapper then exits 127, which Claude
-    Code treats as a non-blocking error: if `python3` is unavailable on PATH,
-    the safety hook cannot run and tool calls are not blocked (an accepted
-    known limit, D-14c)
-  - the wrapper needs `sh` on PATH (macOS and Linux; on Windows outside Git
-    Bash the hook cannot start and fails open, as the `python3` command
-    could before)
-  - when `python3` is available, the wrapper blocks the call with reinstall
-    steps in four tested cases: the script is missing, the script is a 0-byte
-    file, the script path is a directory, or the plugin root is empty (fails
-    closed, D-07, D-14b). This is a check of the script path, not of the
-    script's contents
+  - python3 missing: neither hook entry can start; each carries
+    `"onFailure": "block"`, so Claude Code 2.1.295 or later blocks
+    every matched call in every session until Python 3 is installed or
+    the plugin is disabled (D-19)
+  - the hook is two exec-form `python3` entries with no shell, so `sh` is
+    not needed
+  - each entry checks the other's script and blocks the call with the
+    reinstall line when that script is missing, a 0-byte file, not a
+    regular file, or reached through a path that is not absolute; when
+    both scripts are 0 bytes neither can notice and calls are not blocked
+    (the one known limit). This is a check of the script paths, not of
+    their contents
+  - a relative or unexpanded plugin root behaves as in 2.15.0 (D-20)
   - WebFetch and MCP tools (a scope boundary, not a gap):
 WebFetch and MCP are outside the git-state guard's scope by decision (D-02): the guard protects the reviewed repo's git state only; those tools cannot change it, and their output is treated as untrusted review input like any file content.
   The git-metadata effects of these (HEAD, index, stash, branches/tags, HEAD

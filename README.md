@@ -52,7 +52,7 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 - vibe-check prevents reviewed repositories from injecting Python startup code into its helpers and refuses helper calls with empty or missing paths. It trusts your Python interpreter and virtual environment, along with your Git and Node installations and configuration; it does not sandbox those prerequisites.
 - vibe-check's helper scripts and its git-safety hook always ignore Python startup settings: `PYTHONPATH`, `PYTHONSTARTUP`, the other `PYTHON*` variables and your per-user site-packages folder. There is no switch to turn this off. `VIBE_CHECK_PLUGIN_ROOT` still works as before.
 - If a review cannot find its own config reader, it now says so in one line and runs with default settings.
-- When Python is available, the git-safety hook blocks Bash, file-edit and agent calls in every session in four tested cases: its script is missing, its script is an empty (0-byte) file, its script path is a directory, or the plugin folder path is empty. The calls stay blocked until the plugin is reinstalled. In a separate terminal run `claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran`, then relaunch Claude Code. This covers those four cases only; it is not a check of the script's contents.
+- The git-safety hook now runs as two small checks, and each one verifies the other's script. Bash, file-edit and agent calls in every session are blocked when either script is missing, is an empty (0-byte) file or is a directory, when the plugin folder is missing or empty, when the hook takes longer than 10 seconds, or when `python3` is not on your PATH. The calls stay blocked until the cause is fixed: reinstall the plugin (in a separate terminal run `claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran`, then relaunch Claude Code) or install Python 3. One case is not caught: if both scripts are empty (0-byte) files, calls are not blocked. These are the tested cases only; it is not a check of the scripts' contents.
 
 **Also after 2.15.0 (not yet released) — packaging and wording.**
 - A Codex pass that was started but did not finish is now reported as `✗ Codex failed` with what happened, never as skipped.
@@ -60,7 +60,7 @@ It is GSD-aware: if your project uses [GSD](https://github.com/open-gsd/gsd-core
 - The `--all` estimate no longer shows a dollar range; the dispatch counts and the time band stay.
 - Codex's inline steps now work on Python 3.11. Before, below 3.14 the Codex pass was skipped before it started, with a misleading reason.
 - The tested Python versions are 3.11 and 3.14, the versions CI runs on every pull request. See Setup below.
-- When Python is available, an empty (0-byte) git-safety hook script now blocks calls the same way a missing one does; before, it let them through.
+- An empty (0-byte) git-safety hook script now blocks calls the same way a missing one does, unless both of the hook's scripts are empty; before, it let them through.
 - None of this was measured; it changes no reviewer, score or finding.
 
 **v2.15.0 (this release) — Close out works out its inputs in one tested helper. Not measured.** 2.15 is a lean-orchestration release. Close out (`--finalize`) used to have Claude run each of its fingerprint, counting and decision commands itself; one helper script now does that work and returns one result, and Claude acts on that result. It does not change what the reviewers look for, the scoring formula or any score (an archived replay of 170 past runs re-scores with no differences). It was not B3- or holdout-measured, so there are **no v2.15 false-alarm or catch numbers**; the last measured result is still v2.11's, below. It is covered by regression tests (4,126 passing at release).
@@ -154,7 +154,7 @@ Then use the commands:
 **Required**
 - Claude Code, installed and signed in.
 - A git repository with changes to review.
-- A Python 3 interpreter on your PATH. vibe-check's helper scripts and its git-safety hook run on it; nothing else needs installing (standard library only). If the Python 3 command is unavailable on your PATH, the safety hook cannot run and tool calls are not blocked. Tested on Python 3.11 and 3.14 — the versions the project's CI runs on every pull request. Versions below 3.11 are not supported: there the `.vibe-check.toml` settings file is ignored, defaults apply, and each review shows a one-line notice.
+- A Python 3 interpreter on your PATH. vibe-check's helper scripts and its git-safety hook run on it; nothing else needs installing (standard library only). If the Python 3 command is unavailable on your PATH, the safety hook cannot start and Claude Code blocks Bash, file-edit and agent calls in every session until Python 3 is installed or the plugin is disabled. This blocking needs Claude Code 2.1.295 or later. The plugin's network disclosure needs Claude Code 2.1.328 or later. Tested on Python 3.11 and 3.14 — the versions the project's CI runs on every pull request. Versions below 3.11 are not supported: there the `.vibe-check.toml` settings file is ignored, defaults apply, and each review shows a one-line notice.
 
 **Optional**
 - Codex second opinion (`/deep-review` only). Needs the `codex@openai-codex` Claude Code plugin, the Codex CLI installed and signed in (run `/codex:setup`, then `codex login` if it asks), Node.js 18.18 or later, and `timeout` or `gtimeout` from GNU coreutils for the 300-second watchdog (on macOS: `brew install coreutils`). When it runs, your diff is sent to OpenAI through your own Codex account, using whatever model your Codex is configured to use; vibe-check passes no model and reads no Codex settings. Codex usage is not included in anything vibe-check says about cost and is subject to your plan or billing arrangement. If any piece is missing, `/deep-review` continues without Codex and prints one line saying it was skipped or failed, and why.
@@ -162,7 +162,7 @@ Then use the commands:
 
 #### Checking your Python version
 
-To see which version your Python 3 command runs, use `python3 --version` in a terminal. If `python3` is unavailable on PATH, the safety hook cannot run and tool calls are not blocked.
+To see which version your Python 3 command runs, use `python3 --version` in a terminal. If `python3` is unavailable on PATH, the safety hook cannot start and Bash, file-edit and agent calls are blocked in every session until Python 3 is installed or the plugin is disabled.
 
 ---
 
