@@ -1213,12 +1213,14 @@ def deep_value(inner=""):
 
 def nested_agent_payload(agent_id='"a1"', command="git push origin main",
                          agent_type=REVIEW_AGENT, where="tool_input",
-                         inner=""):
+                         inner="", compact=False):
     """A Bash payload with one extra field nested ENTRY_DEPTH deep, so
     json.loads raises RecursionError (71-07 WR-01). `agent_id` is the raw
     JSON value of the key, or None to drop it (the main session, even one
     started with `claude --agent vibe-check:<x>`). `where` puts the deep
-    field inside tool_input or at the top level."""
+    field inside tool_input or at the top level. `compact=True` drops every
+    space after `,` and `:` (the likely Claude Code form; fix round 2 review
+    WR-01)."""
     deep = deep_value(inner)
     head = '{"agent_id": %s, ' % agent_id if agent_id is not None else "{"
     tool_input = '{"command": %s' % json.dumps(command)
@@ -1226,6 +1228,13 @@ def nested_agent_payload(agent_id='"a1"', command="git push origin main",
     text = (head + '"agent_type": %s, "tool_name": "Bash", "tool_input": %s'
             % (json.dumps(agent_type), tool_input))
     text += (', "x": %s}' % deep) if where == "top" else "}"
+    if compact:
+        head, _, rest = text.partition('"tool_input": ')
+        head = head.replace(", ", ",").replace(": ", ":")
+        cmd = json.dumps(command)
+        rest = rest.replace(cmd, "\0", 1).replace(", ", ",").replace(
+            ": ", ":").replace("\0", cmd, 1)
+        text = head + '"tool_input":' + rest
     return text.encode()
 
 
@@ -1431,10 +1440,16 @@ class HookExitCodes(unittest.TestCase):
         to read is blocked: its command cannot be read (71-07 WR-01). The
         same payload without nesting is blocked too."""
         root = scratch_root(self)
-        rc, _out, err = guard_hook(root, self.repo, nested_agent_payload())
-        self.assertEqual(rc, 2, err[-200:])
-        self.assertIn(DENY_REASON_NO_COMMAND, err)
-        self.assertNotIn("Traceback", err)
+        for compact in (False, True):
+            with self.subTest(compact=compact):
+                data = nested_agent_payload(compact=compact)
+                if compact:
+                    self.assertNotIn(b": ", data[:200])
+                    self.assertNotIn(b", ", data[:200])
+                rc, _out, err = guard_hook(root, self.repo, data)
+                self.assertEqual(rc, 2, err[-200:])
+                self.assertIn(DENY_REASON_NO_COMMAND, err)
+                self.assertNotIn("Traceback", err)
         flat = json.dumps({
             "agent_id": "a1", "agent_type": REVIEW_AGENT, "tool_name": "Bash",
             "tool_input": {"command": "git push origin main"}}).encode()
@@ -1445,14 +1460,16 @@ class HookExitCodes(unittest.TestCase):
         normal verdict applies: `git push` blocked with its own reason,
         `git status` allowed (71-07 fix round 2)."""
         root = scratch_root(self)
-        rc, _out, err = guard_hook(root, self.repo,
-                                   nested_agent_payload(where="top"))
-        self.assertEqual(rc, 2, err[-200:])
-        self.assertIn(DENY_REASON_PUSH, err)
-        self.assertNotIn(DENY_REASON_NO_COMMAND, err)
-        rc, _out, err = guard_hook(root, self.repo, nested_agent_payload(
-            command="git status", where="top"))
-        self.assertEqual(rc, 0, err[-200:])
+        for compact in (False, True):
+            with self.subTest(compact=compact):
+                rc, _out, err = guard_hook(root, self.repo, nested_agent_payload(
+                    where="top", compact=compact))
+                self.assertEqual(rc, 2, err[-200:])
+                self.assertIn(DENY_REASON_PUSH, err)
+                self.assertNotIn(DENY_REASON_NO_COMMAND, err)
+                rc, _out, err = guard_hook(root, self.repo, nested_agent_payload(
+                    command="git status", where="top", compact=compact))
+                self.assertEqual(rc, 0, err[-200:])
 
     def test_brackets_in_strings_inside_the_deep_value(self):
         """Brackets inside a JSON string in the deep value are skipped as
