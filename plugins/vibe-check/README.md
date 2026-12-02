@@ -39,7 +39,7 @@ vibe-check runs local Python helper scripts and git commands in your repository.
 
 When the plugin is installed correctly the hook never affects the main session or other plugins' agents. When either of the hook's two scripts is missing, is an empty file or is a directory, when the plugin folder is missing or empty, when the hook takes longer than 10 seconds, or when the Python 3 command is not on your PATH, Bash, file-edit and agent calls in every session are blocked until the plugin is reinstalled or Python 3 is installed; the full documentation gives the reinstall steps. If both scripts are empty files, calls are not blocked. These are the tested cases only; it is not a check of the scripts' contents.
 
-`/deep-review` may run the optional Codex companion, which sends the diff under review to OpenAI through your own Codex account. Pull-request reviews call the GitHub CLI (`gh`) to fetch the pull request's diff. Nothing else is sent anywhere by the plugin itself; the reviewers run as Claude Code agents in your own session.
+`/deep-review` may run the optional Codex companion, which sends the diff under review to OpenAI through your own Codex account. Pull-request reviews call the GitHub CLI (`gh`) to fetch the pull request's diff from `api.github.com`, or from your GitHub Enterprise host if your repository lives there. Nothing else is sent anywhere by the plugin itself; the reviewers run as Claude Code agents in your own session.
 
 ## Helper safety and prerequisites
 
