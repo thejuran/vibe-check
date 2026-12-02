@@ -1,0 +1,287 @@
+---
+phase: 71-release-gate-publication-readiness
+reviewed: 2026-12-01T00:00:00Z
+depth: deep
+candidate: 6a50a02ba0534d29130dfa617a79a1d50e5e27e0
+diff_base: origin/main
+files_reviewed: 15
+files_reviewed_list:
+  - .github/scripts/test_stdlib_only.py
+  - README.md
+  - plugins/vibe-check/.claude-plugin/icon.png
+  - plugins/vibe-check/.claude-plugin/plugin.json
+  - plugins/vibe-check/README.md
+  - plugins/vibe-check/hooks/hooks.json
+  - plugins/vibe-check/scripts/gitguard.py
+  - plugins/vibe-check/scripts/gitguard_entry.py
+  - plugins/vibe-check/scripts/test_gitguard.py
+  - plugins/vibe-check/scripts/test_helper_invocation_safe.py
+  - plugins/vibe-check/scripts/test_hook_invocation_safe.py
+  - plugins/vibe-check/scripts/test_package_limits.py
+  - plugins/vibe-check/scripts/test_public_claims.py
+  - plugins/vibe-check/scripts/test_readme_setup.py
+  - plugins/vibe-check/scripts/test_scope_bind_prose.py
+findings:
+  critical: 0
+  warning: 2
+  info: 6
+  total: 8
+status: issues_found
+---
+
+# Phase 71: Code Review Report
+
+**Reviewed:** 2026-12-01
+**Depth:** deep
+**Files Reviewed:** 15
+**Status:** issues_found
+
+## Summary
+
+Scope: `git diff origin/main 6a50a02b` on the 15 listed files. Unchanged code was read only as context.
+
+The new hook design holds up under adversarial reading:
+- **Hook form.** `hooks.json` has two exec-form `python3` entries with no shell. Every argument is a literal or `${CLAUDE_PLUGIN_ROOT}/...`, and neither script interpolates user input into a command.
+- **`gitguard_entry.py`.** It cannot exit with anything but 0 or 2. Every path, including `BaseException`, returns `REFUSE`.
+- **Mutual check.** The check in `gitguard.py run()` is correctly ordered: it runs before stdin is read, it uses the path as invoked, and an `OSError` counts as a problem.
+- **Breakage cases.** I traced each single-script case (missing, 0 bytes, directory, unreadable) and the empty/absent plugin root. Each one ends in an exit 2 from at least one entry, or (for a script replaced by a directory) an exit 1 that only `onFailure` turns into a block, as documented.
+- **Manifest and icon.** Version 2.16.0 is consistent. The icon is a 1024x1024 RGBA PNG.
+
+One real fail-open was **reproduced**: a deeply nested JSON value in a review agent's hook payload makes `gitguard.py hook` allow a `git push`. That is WR-01. The new `RecursionError` catch turned this into an explicit allow, when `onFailure: block` would otherwise have blocked it.
+
+Several README claims rest only on the harness's model of `onFailure`. One of them (the 10-second timeout) is missing the minimum Claude Code version that the README gives for the `python3` case (WR-02).
+
+Convention packs: the convention rule packs only cover JS/TS, and every reviewed file is Python, JSON, Markdown or PNG, so I did not run them. There are no CONVENTION findings.
+
+## Warnings
+
+### WR-01: A deeply nested hook payload lets a review agent's mutating command through (new explicit fail-open)
+
+**File:** `plugins/vibe-check/scripts/gitguard.py:1366-1369`; pinned by `plugins/vibe-check/scripts/test_hook_invocation_safe.py:109,1022,1195-1205,1389-1397`
+
+**Issue:** `hook_main` now catches `RecursionError` from `json.loads` and returns 0 (allow) before it checks who made the call. The payload is not parsed at that point, so the agent cannot be identified. That includes a payload whose `agent_type` is `vibe-check:bugs` and whose `tool_input.command` is `git push`.
+
+Reproduced on the candidate scripts by appending an extra nested field to a review-agent Bash payload: `{"agent_id":"a1","agent_type":"vibe-check:bugs","tool_name":"Bash","tool_input":{"command":"git push origin main","x":[[[…]]]}}`.
+
+| Python | Depth 3,000 | Depth 1,000,000 | Same payload, no nesting |
+|---|---|---|---|
+| 3.11.14 | exit 0, allowed | exit 0, allowed | exit 2, blocked |
+| 3.14.5 | blocked | exit 0, allowed | exit 2, blocked |
+
+2.15.0 also let this through: it exited 1, which counted as a non-blocking error. The candidate entry, however, carries `"onFailure": "block"`. Without the new catch, the uncaught exception would have exited 1 and been **blocked**. The catch therefore turns a fail-closed outcome back into a fail-open one for guarded agents.
+
+`HookExitCodes` and `test_listed_differences_and_no_others` lock in `rc == 0` for "deep nesting". They only exercise a top-level list, so the review-agent case is never tested.
+
+Reachability: it depends on whether Claude Code passes extra or nested `tool_input` keys through to the hook. That is unverified either way. This conflicts with the guard's contract: fail CLOSED for vibe-check review agents.
+
+**Fix:** When the JSON cannot be parsed for depth reasons, decide from the raw text instead of allowing:
+```python
+    try:
+        data = json.loads(stdin_text)
+    except (TypeError, ValueError):
+        return 0
+    except RecursionError:
+        # Unparseable by depth: fail closed if it could be a guarded agent call.
+        text = stdin_text if isinstance(stdin_text, str) else ""
+        if '"agent_id"' in text and GUARDED_PREFIX in text:
+            sys.stderr.write(DENY_MESSAGE % REASON_INTERNAL)
+            return 2
+        return 0
+```
+Then add an `ODD_PAYLOADS` row: a review-agent `git push` payload with a nested extra field, expected exit 2. Keep the existing top-level-list row at exit 0.
+
+### WR-02: README hook claims include a case (timeout) that is model-only and missing its Claude Code version caveat
+
+**File:** `README.md:55` (hook bullet), `README.md:67` (known limits), `plugins/vibe-check/README.md:40`; locked by `plugins/vibe-check/scripts/test_readme_setup.py` (`TESTED_CASE_TERMS` contains `"10 seconds"`)
+
+**Issue:** Both READMEs list "when the hook takes longer than 10 seconds" as a case that blocks calls, followed by "These are the tested cases only". Two problems:
+
+1. **Model-only evidence.** The timeout, python3-missing and both-scripts-are-directories cases block only through `"onFailure": "block"`. The offline suite cannot observe that. Every assertion for them (`HookDifferential` timeout, `HookResidual`, `HookFailClosed`) goes through the harness's own `entry_blocks` model, so those tests would still pass if Claude Code ignored `onFailure`. `71-HOOK-DECISION.md` says these cases are "to be observed in live sessions H and P", and `test_readme_setup.py` says "10 seconds" stays only if 71-08 observes it live. At the candidate commit, the README already states it as tested.
+2. **Missing version caveat.** The README limits only the `python3` case to "Claude Code 2.1.295 or later". The timeout case depends on the same field, but the hook bullet states it with no version. A user on an older Claude Code whose hook hangs gets no block, even though the README says calls are blocked. The plugin README's paragraph has no version qualifier at all.
+
+**Fix:** Before tagging:
+- Confirm the timeout and python3-missing rows in the live session.
+- If the timeout row is not observed, remove "10 seconds" from `TESTED_CASE_TERMS` and both READMEs.
+- If it is kept, attach the version condition to the whole sentence. For example: "…or when `python3` is not on your PATH (these last two need Claude Code 2.1.295 or later)." Mirror the clause in the plugin README.
+
+## Info
+
+### IN-01: Nothing checks that the two scripts print the same recovery line
+
+**File:** `plugins/vibe-check/scripts/gitguard_entry.py:22-24,34-38`; `plugins/vibe-check/scripts/gitguard.py:1521-1525`
+
+**Issue:** The `gitguard_entry.py` docstring says "the reinstall line text is kept equal to gitguard.py's by the hook tests". No test compares `RECOVERY_LINE` with `MISSING_SCRIPT_LINE`. `assert_recovery_line` checks only the `RECOVERY_PIECES` fragments. If someone rewords one copy (for example the reinstall command), the user sees two different messages and the suite still passes.
+
+**Fix:** Add a test that parses both module ASTs and asserts the two string constants are equal. Or drop the claim from the docstring.
+
+### IN-02: Removing `gitguard.py`'s relative-path refusal fails no test
+
+**File:** `plugins/vibe-check/scripts/gitguard.py:1528-1534`
+
+**Issue:** `_entry_script_problem`'s `not os.path.isabs(path)` clause has no test and no mutant. `HookEntryCheck._row(ROW_RELATIVE)` covers only `gitguard_entry.py`. `HookRelativePath` runs scripts planted in the repository, not the real `gitguard.py`. Deleting the clause leaves the suite green. The effect is small, because a relative invocation already runs whatever sits at that path. It is still a lock that cannot trip.
+
+**Fix:** Add a row that runs `python3 -E -s -X utf8 scripts/gitguard.py hook` from the plugin root (cwd = root) and expects exit 2 with the recovery line naming `scripts/gitguard_entry.py`. Add the matching source mutant to a `GUARD_MUTANTS` list.
+
+### IN-03: Tautological harness tests
+
+**File:** `plugins/vibe-check/scripts/test_hook_invocation_safe.py:1130,1173-1181`
+
+**Issue:**
+- `test_failures_block_only_with_the_field` asserts `TIMED_OUT == "timed-out"` inside its loop. That is a constant compared with its own literal.
+- `test_mutant_field_ignored_is_caught` builds a local lambda and checks that it disagrees with `entry_blocks(o, {})` on `FAILURE_OUTCOMES`. That is the same fact the previous test already asserts. Neither test touches shipped code, so they add count but no protection.
+
+**Fix:** Delete both. If a "field ignored" mutant is wanted, monkeypatch `entry_blocks` with the mutant and assert that `fail_open_rows(two_entry_text(PLUGIN_PATH_ARGVS, False))` changes.
+
+### IN-04: The `network.hosts` lock is a constant check, and leaves out GitHub Enterprise hosts the README says are contacted
+
+**File:** `plugins/vibe-check/.claude-plugin/plugin.json:6`; `plugins/vibe-check/scripts/test_package_limits.py:51,105`; `plugins/vibe-check/README.md:42`
+
+**Issue:** `manifest_problems` checks that `hosts` equals the hard-coded `["api.github.com"]`. The test cannot detect a new host the plugin starts contacting. Separately, the plugin README says PR reviews fetch "from your GitHub Enterprise host if your repository lives there" (`00-scope.md` accepts any `https://<host>/…/pull/N`). That host cannot appear in the manifest, so for GitHub Enterprise users the disclosure underclaims, which D-13 forbids.
+
+**Fix:** Either add a clause to the plugin README saying the declared host covers github.com only and that GitHub Enterprise traffic goes to your own host, or record this as an accepted limit in the release record.
+
+### IN-05: Plugin README leaves out the "disable the plugin" way out, and the timeout case is given a fix that doesn't apply
+
+**File:** `plugins/vibe-check/README.md:40`; `README.md:55`
+
+**Issue:**
+- The plugin README says calls stay blocked "until the plugin is reinstalled or Python 3 is installed". The root README and `hooks.json` also offer "or the plugin is disabled", which is the only escape for a user who cannot install Python 3.
+- The root bullet says that after a timeout "the calls stay blocked until the cause is fixed: reinstall the plugin … or install Python 3". A timeout blocks only that call, and neither remedy applies to it.
+- Both READMEs list "Bash, file-edit and agent calls", but the matcher also covers `EnterWorktree` and `ExitWorktree`.
+
+**Fix:** Add "or the plugin is disabled" to the plugin README sentence. Reword the timeout clause so it says each such call is blocked, not that blocking persists until a repair.
+
+### IN-06: The size-limit check exempts SVG files even though SVG is text
+
+**File:** `plugins/vibe-check/scripts/test_package_limits.py:43,59-64`
+
+**Issue:** `IMAGE_EXTENSIONS` includes `.svg`, so an SVG over 256 KiB in the plugin folder passes `test_no_tracked_text_file_is_over_the_limit`. SVG is a text format and is the case the limit most plausibly applies to.
+
+**Fix:** Remove `.svg` from `IMAGE_EXTENSIONS`, or confirm against the portal rule that SVG is exempt and cite it in a comment.
+
+## Set aside (needs ruling)
+
+### SA-01: What older Claude Code versions do with the new manifest and hook fields
+
+**Where:** `plugins/vibe-check/.claude-plugin/plugin.json:5-6` (`icon`, `network`); `plugins/vibe-check/hooks/hooks.json:13,20` (`onFailure`)
+
+**Why excluded:** These are runtime behaviours of Claude Code that this review cannot observe. `test_readme_setup.py` (`older_version_problems`) deliberately forbids any README statement about older versions.
+
+**Effect if left as is:** If a Claude Code older than 2.1.295 or 2.1.328 rejects an unknown key instead of ignoring it, the plugin or its hooks may fail to load. That would remove the git-safety guard with no message, and the READMEs imply only that "blocking" or "the disclosure" need the newer version. If unknown keys are ignored, the effect is only the documented one.
+
+**Needs:** A ruling on whether to observe one install on an older Claude Code, or to state a minimum Claude Code version for the plugin as a whole.
+
+### SA-02: Users whose Python 3 is not on PATH as `python3` are blocked in every session
+
+**Where:** `plugins/vibe-check/hooks/hooks.json:10-20`
+
+**Why excluded:** The owner accepted this explicitly (D-19).
+
+**Effect if left as is:** On machines where Python 3 is installed only as `python` or `py`, typically Windows, installing the plugin blocks Bash, edit, agent and worktree calls in every session, including sessions that never use vibe-check. The only escape is disabling the plugin.
+
+**Needs:** Confirm that the release notes put this up front for Windows users, or accept as ruled.
+
+### SA-03: A relative or unexpanded plugin root runs a script planted in the repository
+
+**Where:** `plugins/vibe-check/hooks/hooks.json` (exec form)
+
+**Why excluded:** The owner ruled on this (D-20): it is the same as 2.15.0 and is pinned on both sides in `HookRelativePath`.
+
+**Effect if left as is:** Not normally reachable. If `${CLAUDE_PLUGIN_ROOT}` is ever left unexpanded, the reviewed repository's `${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py` would run as the hook.
+
+**Needs:** Nothing further unless the ruling changes.
+
+---
+
+_Reviewed: 2026-12-01_
+_Reviewer: Claude (bm-code-reviewer)_
+_Depth: deep_
+
+## Security review
+
+Skill: `security-review` (Claude Code built-in), run 2026-12-01 in the main session on the branch against `origin/main`; findings below the 8/10 confidence bar are dropped by the skill. Review focus passed: the hook can only exit 0 or 2; no path lets a call through that the README says is blocked; no shell, no interpolated user input; the manifest declares only hosts the plugin contacts.
+
+Scope: `git diff origin/main 6a50a02ba0534d29130dfa617a79a1d50e5e27e0 -- . ':(exclude).planning'` (security-review skill, high-confidence bar >= 8/10).
+
+Result: **No high-confidence vulnerabilities found.**
+
+Checked and rejected:
+- hooks.json: the `sh -c` wrapper became two exec-form `python3` entries with fixed argv; only `${CLAUDE_PLUGIN_ROOT}` (trusted) is substituted; no shell, no injection surface. With `"onFailure": "block"` any exit other than 0/2 (including a start failure) now blocks, closing the old exit-1 / exit-127 allow gap.
+- Crash to allow: `gitguard_entry.py` main catches BaseException and returns 2; exit 0 only for a well-formed `check` with a sibling `gitguard.py` that is absolute, regular and non-empty. `gitguard.py run()` checks the entry script before reading stdin; OSError counts as a problem (block); any other exception exits 1, which now blocks.
+- Second entry allowing: `gitguard_entry.py check` never decides a git command; Claude Code blocks if either hook exits 2, so it cannot override a deny from `gitguard.py hook`.
+- New RecursionError -> return 0 in `hook_main` (gitguard.py:1368): no change vs origin/main (same input previously exited 1 = non-blocking = allowed); triggering needs hundreds of levels of nested JSON in schema-checked string-field tools. Pre-existing unparseable/non-dict -> 0 noted as possible later tightening (return 2), not a finding of this change.
+- Path handling via sys.argv[0]: comes from hook config; relative paths fail isabs and block; scripts only stat each other, never import or run each other's contents; `-E -s` ignores env/user site. Both-scripts-0-bytes = documented known limit, needs write access to the plugin folder.
+- Deserialization/eval/secrets/output: only json.loads; no eval/exec/subprocess added; stderr prints only the script path in the reinstall line.
+- plugin.json: declares network.hosts ["api.github.com"] and the icon; no shipped non-test script imports urllib/http.client/socket, so no undeclared host.
+- README changes: documentation, out of scope for this skill.
+
+## Dispositions
+
+Fix rule (71-07-PLAN.md): a defect in something this phase changed that is a wrong block or wrong allow, a crash, a false user-facing statement or a security weakness is fixed now, test first; a finding on unchanged code is classified against the four classes; style, naming and refactor suggestions are carried.
+
+| Finding | Severity | File | Changed by this phase | Disposition | Proving test |
+|---|---|---|---|---|---|
+| WR-01 deeply nested review-agent payload allowed | Warning | plugins/vibe-check/scripts/gitguard.py | yes (71-02 RecursionError catch) | fixed in `af9cb328` (RED `134a7cfd`; compact-JSON tests `0842472a`); the first fix `f2731562` (RED `e357848b`) over-blocked and was replaced in fix round 2 | `test_hook_invocation_safe.py::HookExitCodes::test_review_agent_deep_payload_blocked` (spaced and compact JSON), `::test_deep_top_level_field_keeps_the_normal_verdict`, `::test_brackets_in_strings_inside_the_deep_value`, `::test_deep_payloads_not_from_review_agents_allowed` (controls: no agent_id, agent_id null, fix agent, other plugin), `::test_mutant_shallow_read_removed_allows`, `::test_mutant_string_skip_removed`, `::test_mutant_recursion_guard_removed`, `::HookDifferential::test_listed_differences_and_no_others` (row "review agent push, deep nesting": 2.15.0 exit 1, candidate call blocked) |
+| WR-02 (2) timeout row stated without its Claude Code version | Warning | README.md, plugins/vibe-check/README.md | yes (71-04 README text) | fixed in `ce3c5d7f` (RED `cedbe2c9`) | `test_readme_setup.py::HookDoc::test_hook_version_sentence_in_both_readmes` (with mutant) and the exact ROOT_HOOK_BULLET / PLUGIN_HOOK_PARAGRAPH locks |
+| WR-02 (1) timeout and python3-missing rows rest on the offline model of onFailure | Warning | README.md, plugins/vibe-check/README.md | yes | carried to the live batch: sessions H and P (71-08/71-10) observe both rows; `TESTED_CASE_TERMS` already says "10 seconds" stays only if observed live | live rows in 71-LIVE.md |
+| IN-01 recovery lines of the two scripts not compared | Info | gitguard_entry.py, gitguard.py | yes | carried to 999.52 (test quality; the texts are equal today) | — |
+| IN-02 gitguard.py relative-path clause has no mutant | Info | gitguard.py | yes | carried to 999.52 (test quality; D-20 relative path equals 2.15.0) | — |
+| IN-03 two tautological harness tests | Info | test_hook_invocation_safe.py | yes | carried to 999.52 (test-only, no shipped effect) | — |
+| IN-04 hosts lock is a constant; GitHub Enterprise host not declarable | Info | plugin.json, test_package_limits.py, plugins/vibe-check/README.md | yes | carried: the plugin README already names the GitHub Enterprise host; record it as a known limit in the 71-11 release notes; lock improvement to 999.52 | — |
+| IN-05 plugin README omits "or the plugin is disabled"; timeout remedy wording; worktree tools unnamed | Info | plugins/vibe-check/README.md, README.md | yes | carried to the 71-08 timeout ruling: the "10 seconds" wording is re-decided there from the live row; omission/understatement, not a statement of a block that does not happen | — |
+| IN-06 size check exempts .svg | Info | test_package_limits.py | yes | carried to 999.52 (no SVG ships; test-only) | — |
+| SA-01 older Claude Code and the new manifest/hook fields | Set aside | plugin.json, hooks.json | yes | carried to the 71-08 D-22 owner rulings (cannot be observed offline; owner decides whether to observe an older install or state a plugin-wide minimum) | — |
+| SA-02 Python 3 not on PATH as `python3` blocks every session | Set aside | hooks.json | yes | no change: owner ruling D-19 (accepted consequence, in both READMEs and the known-limits list) | — |
+| SA-03 unexpanded plugin root runs a repository script | Set aside | hooks.json | yes | no change: owner ruling D-20 (same as 2.15.0, pinned in HookRelativePath) | — |
+| Security review | — | — | — | no high-confidence finding; the pre-existing "unparseable input allowed" note carried to 999.52 | — |
+
+No finding concerns code this phase did not change, so no four-class owner stop arises from the candidate review.
+
+## Fix round 1: review of the fix diff
+
+Diff reviewed: `git diff 6a50a02ba0534d29130dfa617a79a1d50e5e27e0..ce3c5d7f -- . ':(exclude).planning'` (commits `e357848b`, `f2731562`, `cedbe2c9`, `ce3c5d7f`).
+
+Code review (`bm-code-reviewer`, deep; full report `71-FIX1-REVIEW.md`): 0 critical, 2 warning, 4 info, 1 set aside.
+- WR-01 (fix over-blocks): the raw-text test in `f2731562` also refused, on a too-deep payload, the exempt `vibe-check:fix` agent, `agent_id: null` (main session) and another plugin's agent whose command mentions `vibe-check:bugs`; reproduced on the live script. Wrong block in code this phase changed: **fixed in fix round 2** (`134a7cfd` RED, `af9cb328`).
+- WR-02 (prefix half of the test untested): **fixed in fix round 2** (other-plugin control in `test_deep_payloads_not_from_review_agents_allowed`; the raw-text test itself is gone).
+- IN-01 (a deep deny wrote no block record): fixed by fix round 2 as a side effect (the normal path records it; confirmed by the round-2 review).
+- IN-02 (`hook_main` docstring / hooks.json description say unreadable input is allowed): after fix round 2 a payload that is not one JSON object is still allowed, so the texts stay true; carried to 999.52 for wording.
+- IN-03 (README version test's mutant could never fail): fixed in `134a7cfd` (decorative mutant removed; count check kept; the exact hook-text locks are unchanged).
+- IN-04 (comment said "on any version"): fixed in `134a7cfd`.
+- SA-01 (whether Claude Code before 2.1.295 runs this hook form at all): same question as the candidate review's SA-01; carried to the 71-08 D-22 owner rulings.
+
+Security review (`security-review` skill scope, high-confidence bar): no high-confidence vulnerabilities. A 200,000-level nested `git push` from `vibe-check:bugs` was denied (exit 2); another agent type was allowed (exit 0). Over-blocking of other agents noted as a usability cost, not a bypass (handled as WR-01 above).
+
+Full suite on the round-1 tree: started, then stopped unfinished because fix round 2 changed the code under test; the full suite runs on the final tree (G1).
+
+## Fix round 2: review of the fix diff
+
+Diff reviewed: `git diff ce3c5d7f..af9cb328 -- . ':(exclude).planning'` (commits `134a7cfd`, `af9cb328`).
+
+Code review (`bm-code-reviewer`, deep; full report `71-FIX2-REVIEW.md`): 0 critical, 1 warning, 2 info, 1 set aside. No wrong allow, wrong block or crash found; round-1 WR-01, WR-02, IN-01, IN-03 and IN-04 confirmed fixed on the live hook (Python 3.14.5).
+- WR-01 (test gap: every test payload had spaces after `,` and `:`; a mutant skipping exactly one character after `:` allowed a compact review-agent `git push` with all tests green): fixed test-first in `0842472a` (compact variants of both blocking tests; in a scratch copy the mutant gives exit 0 on the compact payload where 2 is required, and 2 on the spaced one). Test-only; reviewed in fix round 3.
+- IN-01 (four benign mutants uncaught: trailing-data check, `_UNREAD` vs `None`, unreachable `RecursionError` in the outer except, whitespace set; no assertion that a deep deny writes the block record): test quality, carried to 999.52.
+- IN-02 (`_shallow_object` docstring claims more structure checking than `_skip_value` does; it can only make the hook stricter): wording, carried to 999.52.
+- SA-01 (the bracket skip takes ~0.2 s at 10^6 depth and ~1.4 s at 10^7; on Claude Code before 2.1.295 a hook timeout lets the call through, so a ~70 MB nested payload would be allowed there): part of the older-Claude-Code question (candidate SA-01); the reviewer recommends accepting it (the guarded tools take plain strings). Carried to the 71-08 D-22 owner rulings with SA-01.
+
+Security review (`security-review` skill scope, high-confidence bar): no high-confidence vulnerabilities. Payloads tried on the real script (Python 3.14.5): deep field after or before `command`, brackets and escapes in strings, `"agent_id": null` inside tool_input, a read-only command with a deep field (blocked, the safe direction), the Write tool, deep object nesting, invalid JSON with trailing data (allowed; Claude Code's serializer cannot produce it), main session (allowed). No exit other than 0 or 2. Side effect: the reviewer's test calls appended 8 lines to the gitignored `.turingmind/git-guard/blocks.jsonl`; those 8 lines were removed and the 2 earlier lines kept.
+
+## Fix round 3: review of the fix diff
+
+Diff reviewed: `git diff af9cb328..0842472a -- . ':(exclude).planning'` (test-only commit `0842472a`, answering fix round 2's WR-01).
+
+Code review (`bm-code-reviewer`, standard; full report `71-FIX3-REVIEW.md`): 0 critical, 0 warning, 2 info. The compact payload parses to the same object as the spaced one for every call the tests make (rebuilt at depth 3 and compared); the placeholder swap leaves the command unchanged; mutants on the `:` and `,` skips are each killed by one form and missed by the other, so neither form is decorative; targeted run 9 passed, 17 subtests.
+- IN-01 (compact mode strips separators inside other string fields too; no current caller affected): test helper quality, carried to 999.52.
+- IN-02 (only one of the two tests asserts its payload is compact): test quality, carried to 999.52.
+
+Security review: not applicable. The diff changes only a test file and no shipped runtime code, and test-only files are outside the `security-review` skill's scope.
+
+The loop ends here: the fix-diff review has no finding that must be fixed.
+
+| Round | Diff | Must-fix findings | Outcome |
+|---|---|---|---|
+| 1 | `6a50a02b..ce3c5d7f` | WR-01 over-block, WR-02 untested prefix | fixed in round 2 |
+| 2 | `ce3c5d7f..af9cb328` | WR-01 compact-JSON test gap | fixed in round 3 (`0842472a`) |
+| 3 | `af9cb328..0842472a` | none | loop closed |
+
+Open owner stops: 0

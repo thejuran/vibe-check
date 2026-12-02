@@ -1,14 +1,27 @@
 # Phase 71 release candidate
-candidate: 6a50a02ba0534d29130dfa617a79a1d50e5e27e0
-parent: 05fd394f7f32aca97c8194dd969e0aecd583fb0c
+candidate: 0842472a0def816c8be22111e2c178e24b7ac088
+parent: af9cb328e51762214066fbf48871ac19cbce26d3
 version: 2.16.0
-plugins/vibe-check tree: d3489e922b221c1b2e90b44cee6d24658ba31659
-suite_on_edited_tree: 5635 passed, 0 failed, 3 skipped (pytest -q -p no:cacheprovider -rs plugins/vibe-check/scripts .github/scripts docs/design/lean-v2.15/tools, repo root, macOS)
-ci: https://github.com/thejuran/vibe-check/actions/runs/46807035300 — offline (3.11) success, offline (3.14) success
+plugins/vibe-check tree: 30650ede10526ae9625a0e9cf54e431fc532943a
+suite_on_candidate: 5642 passed, 0 failed, 3 skipped (pytest -q -p no:cacheprovider -rs plugins/vibe-check/scripts .github/scripts docs/design/lean-v2.15/tools, repo root, macOS; 71-07 G1)
+ci: https://github.com/thejuran/vibe-check/actions/runs/46813688655 — offline (3.11) success, offline (3.14) success
 
 Later gates read C from the `candidate:` line above (`sed -n 's/^candidate: //p'`). After C only `.planning` files may change.
 
-## C
+## C (71-07 fix rounds)
+
+`0842472a0def816c8be22111e2c178e24b7ac088` test(71-07): deep-payload hook tests also use compact JSON (fix round 2 review WR-01). It is the last of six 71-07 commits on top of the first candidate: `e357848b` test, `f2731562` fix (WR-01, replaced), `cedbe2c9` test, `ce3c5d7f` fix (WR-02 README version sentence), `134a7cfd` test, `af9cb328` fix (WR-01 top-level reader), `0842472a` test. Every fix diff was reviewed for code and security before this record (71-CANDIDATE-REVIEW.md, fix rounds 1 to 3).
+
+CI run 46813688655 on head C:
+
+| Job | Python | Offline suite | Skip guard |
+|---|---|---|---|
+| offline (3.11) | 3.11.18 | 5638 passed, 2 skipped, 5 deselected, 2 warnings, 10427 subtests passed in 417.73s (0:06:57) | skipped set matches the recorded 2 for Python 3.11 |
+| offline (3.14) | 3.14.10 | 5638 passed, 2 skipped, 5 deselected, 2 warnings, 10427 subtests passed in 518.43s (0:08:38) | skipped set matches the recorded 2 for Python 3.14 |
+
+Local full suite on C (71-07 G1): `5642 passed, 3 skipped, 2 warnings, 10408 subtests passed in 983.89s (0:16:23)`; the 3 skips are the recorded macOS non-UTF-8-folder skips.
+
+## First candidate (71-06)
 
 `git show --stat --format=%H%n%s 6a50a02ba0534d29130dfa617a79a1d50e5e27e0`:
 
@@ -48,4 +61,4 @@ Dependabot is disabled for this repository; the shipped scripts use only Python'
 
 ## Earlier candidates
 
-(none)
+- `6a50a02ba0534d29130dfa617a79a1d50e5e27e0` (plugins tree `d3489e922b221c1b2e90b44cee6d24658ba31659`, CI run 46807035300 green): superseded 2026-12-02 by 71-07 review fixes WR-01 (a review agent's deeply nested hook input was allowed; now read by its top-level fields) and WR-02 (hook texts name Claude Code 2.1.295 for the timeout and missing-Python rows). No live session ran on it.
