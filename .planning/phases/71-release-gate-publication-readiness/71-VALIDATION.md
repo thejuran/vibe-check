@@ -42,14 +42,14 @@ Filled by the planner/executor per plan. Requirement → test map from 71-RESEAR
 
 | Requirement | Behavior | Test Type | Automated Command | File Exists | Status |
 |-------------|----------|-----------|-------------------|-------------|--------|
-| GATE-07 | 66–70 repros fail on literal d5acc19, pass on candidate | differential | per-phase selectors (RESEARCH "GATE-07 repair inventory") | ✅ | ⬜ pending |
-| GATE-07 | D-15/D-19 hook rows (C5 + onFailure); 28 valid-script cases equal 2.15.0; SA-02 row pinned as intended difference (D-20) | differential + mutants | `pytest -q -p no:cacheprovider plugins/vibe-check/scripts/test_hook_invocation_safe.py` | ✅ re-baseline | ⬜ pending |
-| GATE-07 | `gitguard_entry.py check` refuses missing/0-byte/dir/relative script with the reinstall line | unit + mutants | `pytest … test_hook_invocation_safe.py -k Entry` | ❌ W0 | ⬜ pending |
-| GATE-07 | manifest 2.16.0, `network.hosts == ["api.github.com"]`, icon PNG square 512–2048 px < 2 MB | unit | `pytest … test_package_limits.py -k "Manifest or Icon"` | ❌ W0 | ⬜ pending |
-| GATE-07 | README hook text names every tested case + D-19 limits + min Claude Code version; old "four tested cases" sentence trips | lock + mutants | `pytest … test_readme_setup.py` | ✅ re-baseline | ⬜ pending |
-| GATE-07 | stdlib-only runtime, shipped `.py` count | unit | `pytest .github/scripts/test_stdlib_only.py` | ✅ | ⬜ pending |
-| GATE-07 | scorer replay vs 2.15.0 | tool | `python3 plugins/vibe-check/scripts/replay.py diff --base rev:d5acc19 --scorer path:$PWD/plugins/vibe-check/scripts/score.py --out <scratch>/diff.md` | ✅ | ⬜ pending |
-| GATE-07 | validator: ICON_MISSING + "Hosts not declared" on v2.15 export, absent on candidate | CLI gate | `claude plugin validate --profile directory` on `git archive` exports | n/a | ⬜ pending |
+| GATE-07 | 66–70 repros fail on literal d5acc19, pass on candidate | differential | per-phase selectors (RESEARCH "GATE-07 repair inventory") | ✅ | ✅ green on C 0842472a: 71-REPLAY.md sections 3–4 (per-phase selectors, all at or above recorded counts) |
+| GATE-07 | D-15/D-19 hook rows (C5 + onFailure); 28 valid-script cases equal 2.15.0; SA-02 row pinned as intended difference (D-20) | differential + mutants | `pytest -q -p no:cacheprovider plugins/vibe-check/scripts/test_hook_invocation_safe.py` | ✅ re-baseline | ✅ green on C 0842472a: `48 passed, 94 subtests passed` (G7 3.14/3.11: 104 passed each) |
+| GATE-07 | `gitguard_entry.py check` refuses missing/0-byte/dir/relative script with the reinstall line | unit + mutants | `pytest … test_hook_invocation_safe.py -k Entry` | ✅ | ✅ green on C 0842472a: `-k Entry` 11 passed, 29 subtests |
+| GATE-07 | manifest 2.16.0, `network.hosts == ["api.github.com"]`, icon PNG square 512–2048 px < 2 MB | unit | `pytest … test_package_limits.py -k "Manifest or Icon"` | ✅ | ✅ green on C 0842472a: `-k "Manifest or Icon"` 8 passed, 4 subtests |
+| GATE-07 | README hook text names every tested case + D-19 limits + min Claude Code version; old "four tested cases" sentence trips | lock + mutants | `pytest … test_readme_setup.py` | ✅ re-baseline | ✅ green on C 0842472a: `88 passed, 93 subtests passed` |
+| GATE-07 | stdlib-only runtime, shipped `.py` count | unit | `pytest .github/scripts/test_stdlib_only.py` | ✅ | ✅ green on C 0842472a: `21 passed`; gate prints `38 shipped .py files; third-party imports: none` |
+| GATE-07 | scorer replay vs 2.15.0 | tool | `python3 plugins/vibe-check/scripts/replay.py diff --base rev:d5acc19 --scorer path:$PWD/plugins/vibe-check/scripts/score.py --out <scratch>/diff.md` | ✅ | ✅ green on C 0842472a: 170 compared, 0 differing |
+| GATE-07 | validator: ICON_MISSING + "Hosts not declared" on v2.15 export, absent on candidate | CLI gate | `claude plugin validate --profile directory` on `git archive` exports | n/a | ✅ green on C 0842472a: v2.15 ICON_MISSING + hosts not declared; C success, `Hosts: api.github.com (declared)` |
 | GATE-08 | every required live row PASS; offline/live/portal sections separate | manual (live, tmux) | 71-LIVE.md verdicts | n/a | ⬜ pending |
 | GATE-09 | release PR head has exactly the two required checks, none outside pass; `git diff --quiet C origin/main -- . ':(exclude).planning'`; tag on origin/main, release Latest, plugin.json 2.16.0 on main, installed sha == origin/main, "portal not submitted" in the record on origin/main | tool | close runbook fences and 71-12 Task 3 verify (post-publish) | n/a | ⬜ pending |
 
@@ -59,10 +59,10 @@ Filled by the planner/executor per plan. Requirement → test map from 71-RESEAR
 
 ## Wave 0 Requirements
 
-- [ ] Extend `fail_open_rows`/`start_outcome` in `test_hook_invocation_safe.py` with the `onFailure: "block"` rule (rc ∉ {0,2}, cannot-start, timeout → blocked) plus a control proving the harness still reports a fail-open form
-- [ ] Measurement script (scratchpad) producing 71-HOOK-DECISION.md tables for F1 / C5 / C5+onFailure on 3.11 and 3.14 before any shipped edit
-- [ ] `gitguard_entry.py` tests; manifest/icon tests
-- [ ] Before-side of the hook repro pinned to `3400e72c` (main) or `d5acc19` (v2.15), never a phase-branch commit
+- [x] Extend `fail_open_rows`/`start_outcome` in `test_hook_invocation_safe.py` with the `onFailure: "block"` rule (rc ∉ {0,2}, cannot-start, timeout → blocked) plus a control proving the harness still reports a fail-open form
+- [x] Measurement script (scratchpad) producing 71-HOOK-DECISION.md tables for F1 / C5 / C5+onFailure on 3.11 and 3.14 before any shipped edit
+- [x] `gitguard_entry.py` tests; manifest/icon tests
+- [x] Before-side of the hook repro pinned to `3400e72c` (main) or `d5acc19` (v2.15), never a phase-branch commit
 
 ---
 
