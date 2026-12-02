@@ -1365,7 +1365,15 @@ def hook_main(stdin_text):
     """
     try:
         data = json.loads(stdin_text)
-    except (TypeError, ValueError, RecursionError):
+    except (TypeError, ValueError):
+        return 0
+    except RecursionError:
+        # Too deeply nested to read. Fail closed when it may be a guarded
+        # review agent's call: it names an agent id and the vibe-check prefix.
+        text = stdin_text if isinstance(stdin_text, str) else ""
+        if '"agent_id"' in text and GUARDED_PREFIX in text:
+            sys.stderr.write(DENY_MESSAGE % REASON_GUARD_ERROR)
+            return 2
         return 0
     if not isinstance(data, dict):
         return 0

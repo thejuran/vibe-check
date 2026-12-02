@@ -106,9 +106,10 @@ LISTED_DIFFERENCES = (
 # (an uncaught exception, a non-blocking error then). The candidate must exit
 # 0 or 2 on every odd payload, because with `"onFailure": "block"` any other
 # exit blocks the call. `HookExitCodes` fails if the observed set differs.
-# ODD_PAYLOAD_LIVE_RC is the candidate's exit for each: a too-deeply-nested
-# payload that names an agent id and the vibe-check prefix may be a review
-# agent's call, so it is blocked (71-07 WR-01); any other one is allowed.
+# ODD_PAYLOAD_LIVE_RC is the candidate call's outcome for each (2 when any
+# entry exits 2): a too-deeply-nested payload that names an agent id and the
+# vibe-check prefix may be a review agent's call, so it is blocked (71-07
+# WR-01); any other one is allowed.
 ODD_PAYLOAD_DIFFERENCES = ("deep nesting", "review agent push, deep nesting")
 ODD_PAYLOAD_LIVE_RC = {"deep nesting": 0,
                        "review agent push, deep nesting": 2}
@@ -1022,11 +1023,14 @@ class HookDifferential(unittest.TestCase):
                 rc, _out, _err = spawn_bytes(old_argv(self.old_root), data,
                                              repo, clean_hook_env())
                 self.assertEqual(rc, 1)
+                # The call is blocked when any entry exits 2.
+                rcs = []
                 for argv in checked_live_argvs(self):
                     rc, _out, err = spawn_bytes(argv, data, repo,
                                                 clean_hook_env())
-                    self.assertEqual(rc, ODD_PAYLOAD_LIVE_RC[name],
-                                     err[-200:])
+                    self.assertIn(rc, (0, 2), err[-200:])
+                    rcs.append(rc)
+                self.assertEqual(max(rcs), ODD_PAYLOAD_LIVE_RC[name], rcs)
 
         self.assertEqual(tuple(ran), LISTED_DIFFERENCES)
 
