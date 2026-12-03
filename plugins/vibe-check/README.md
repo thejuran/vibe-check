@@ -25,7 +25,7 @@ On any version you can add the marketplace first, then install:
 ## Setup — required and optional
 
 **Required**
-- Claude Code, installed and signed in.
+- Claude Code 2.1.328 or later, installed and signed in.
 - A git repository with changes to review.
 - A Python 3 interpreter on your PATH. vibe-check's helper scripts and its git-safety hook run on it; nothing else needs installing (standard library only). If the Python 3 command is unavailable on your PATH, the safety hook cannot start and Claude Code blocks Bash, file-edit and agent calls in every session until Python 3 is installed or the plugin is disabled. This blocking needs Claude Code 2.1.295 or later. The plugin's network disclosure needs Claude Code 2.1.328 or later. Tested on Python 3.11 and 3.14 — the versions the project's CI runs on every pull request. Versions below 3.11 are not supported: there the `.vibe-check.toml` settings file is ignored, defaults apply, and each review shows a one-line notice.
 
