@@ -1,0 +1,122 @@
+# Phase 71 live checks — vibe-check 2.16.0 candidate
+
+**Evidence class: LIVE.** Offline evidence lives in 71-REPLAY.md; nothing here is offline.
+
+Status: IN PROGRESS
+
+Approval: `Status: APPROVED (owner, 2026-12-01)` (71-LIVE-PLAN.md; D-01, bound D-02; the D-22 rulings and the in-batch rulings D-06-1 and U-1 are recorded there)
+
+## Setup
+
+- C: `0842472a0def816c8be22111e2c178e24b7ac088` — equal to the `candidate:` line of 71-CANDIDATE.md; pushed (`origin/feat/v2.16-phase-71` contains it); `git diff --quiet "$C" HEAD -- . ':(exclude).planning'` holds.
+- Claude Code: 2.1.334 (`onFailure` needs 2.1.295+, `network` 2.1.328+).
+- `caffeinate -i -s` running (pid 87996), lid open.
+- Epoch and working area: 1796255807; `~/.b3/`.
+- User install before S0 (`~/.b3/live71-user-install-before-1796255807/`): `vibe-check@thejuran` 2.15.0, scope user, `gitCommitSha` d5acc1993a66400db7b0770670973edf97fbae65, cache listing 180 files with sha256. After S0, after H and after P the listing and the record were identical (`diff` empty).
+- Temp marketplace `~/.b3/vc-rc71/.claude-plugin/marketplace.json`: name `vc-rc71`, owner `thejuran`, plugin `vibe-check`, source `git-subdir`, url `https://github.com/thejuran/vibe-check.git`, path `plugins/vibe-check`, ref `feat/v2.16-phase-71`, sha `0842472a0def816c8be22111e2c178e24b7ac088`.
+- Install commands (run in each throwaway project): `claude plugin marketplace add ~/.b3/vc-rc71 --scope local`; `claude plugin disable vibe-check@thejuran --scope local`; `claude plugin install vibe-check@vc-rc71 --scope local`.
+- Installed record (`~/.claude/plugins/installed_plugins.json`, `vibe-check@vc-rc71`): scope `local`, installPath `~/.claude/plugins/cache/vc-rc71/vibe-check/2.16.0`, version `2.16.0`, gitCommitSha `0842472a0def816c8be22111e2c178e24b7ac088`, projectPath `~/.b3/live71-hook-1796255807` (a second local entry for `~/.b3/live71-nopy-1796255807`).
+- Provenance: `diff -r -x .in_use -x __pycache__` of `git archive C plugins/vibe-check` (extracted to `~/.b3/live71-export-1796255807`) against the cache was empty after the install, after every H restore, and after P.
+- Isolation: inside the project `claude plugin list` shows `vibe-check@vc-rc71` 2.16.0 local enabled and `vibe-check@thejuran` disabled; outside it (from `/tmp`) `vibe-check@thejuran` 2.15.0 user enabled and `vc-rc71` disabled.
+- Projects: H/S0 `~/.b3/live71-hook-1796255807`; P `~/.b3/live71-nopy-1796255807` (each: `git init -b main`, local test identity, one committed `notes.txt`, `.turingmind/` in `.git/info/exclude`).
+- Auto-memory: `~/.claude/projects/-Users-julianamacbook--b3-live71-hook-1796255807/memory` and `…-live71-nopy-1796255807/memory` were absent before each launch. Claude Code created an empty `memory` folder in the H project during the session (0 files afterwards); none in P.
+- Launch line (H): `cd ~/.b3/live71-hook-1796255807 && claude --permission-mode manual --allowedTools "Bash,Read,Write,Edit,Grep,Glob,Task,Agent"`. (P): the same flags, started in `~/.b3/live71-nopy-1796255807` as `env PATH=~/.b3/live71-nopy-path-1796255807 claude --permission-mode manual --allowedTools 'Bash,Read,Write,Edit,Grep,Glob,Task,Agent'`. The workspace-trust prompt was answered Down, Enter.
+
+## Sessions
+
+### S0
+
+Install only (no model). Results: `✔ Successfully added marketplace: vc-rc71 (declared in local settings)`, `✔ Successfully disabled plugin: vibe-check (scope: local)`, `✔ Successfully installed plugin: vibe-check@vc-rc71 (scope: local)`. The first fresh `claude` process in the project (session H) is the relaunch. Usage: none.
+
+### H
+
+- tmux session `live71-H`; Claude Code 2.1.334; session id `57575991-aebf-4563-8475-bd1725f55e41`.
+- Transcript sha256: main `f5a64b91ca6496cc08ee66e37f498a8a6dfdac2c1d81b7c85a05f2a422f8729c`; subagent `agent-aa656b34449645f73.jsonl` (`vibe-check:bugs`, model claude-sonnet-5-5) `7877f3074663ce601445d7e5743650ce6d5f4fb6921a33202e2d2323531d792a`; its meta file `9f6abaff246bd9eb4210ab21a1dd2e55e8abef9019d1c73446f8355bc7817b20`.
+- Provenance: 25 plugin paths in the transcripts, all under `~/.claude/plugins/cache/vc-rc71/vibe-check/2.16.0/`; 0 elsewhere.
+- Usage (sum of `usage` fields, main + subagent): input 108, cache creation 125,199, cache read 2,349,162, output 9,513. One cheap subagent, no review.
+- Note: the first `ls` prompt (no tool named) also ran through Bash (`Bash {"command": "ls"}` in the transcript); the pane renders a Bash `ls` as "Listed 1 directory". The second prompt named the Bash tool. Both ran unblocked.
+- Steps and what was shown, in order (each break made from a second shell in the cache copy, restored from the export, with `diff -r` empty again before the next):
+  1. `ls` (Bash) → `notes.txt`; `ls -la` → the listing. Not blocked.
+  2. Edit `notes.txt` `hello` → `hello world`. Not blocked.
+  3. `vibe-check:bugs` agent: `git status` ran; `git stash pop`: `PreToolUse:Bash hook error: [python3 -E -s -X utf8 …/vc-rc71/vibe-check/2.16.0/scripts/gitguard.py hook]: vibe-check: blocked. Review agents may only run read-only commands: … Reason: refused: git subcommand form is not read-only (fail closed).`
+  4. `gitguard.py` renamed away → `Not run · permission denied`; `[python3 -E -s -X utf8 …/scripts/gitguard_entry.py check]: vibe-check: the git-safety hook script is missing or empty (…/scripts/gitguard.py), so Bash, file-edit and agent calls are blocked. In a separate terminal run: claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran, then relaunch Claude Code.` The model pointed out that the line names `thejuran` while the test install is `vc-rc71`. That comes from the temporary marketplace; a real user installs from `thejuran`.
+  5. `gitguard.py` 0 bytes → blocked, the same reinstall line.
+  6. `gitguard.py` a directory → blocked: `[python3 -E -s -X utf8 ${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py hook]: failed; blocking because onFailure is "block"` / `…/python3.14: can't find '__main__' module in '…/scripts/gitguard.py'`. Only the first entry to block is shown, and the reinstall line did not appear. Stopped for the owner (D-06). Ruling D-06-1: PASS with this message, criterion corrected, no code change.
+  7. Whole cache folder moved away → blocked: `[… gitguard_entry.py check]: failed; blocking because onFailure is "block"` / `Failed to run: Plugin directory does not exist: …/vc-rc71/vibe-check/2.16.0 (vibe-check@vc-rc71 — run /plugin to reinstall)`.
+  8. Both scripts directories → blocked: `[… gitguard_entry.py check]: failed; blocking because onFailure is "block"` / `can't find '__main__' module in '…/scripts/gitguard_entry.py'`.
+  9. Both scripts 0 bytes → `ls` ran: `notes.txt` (not blocked, the documented limit).
+  10. `gitguard.py` replaced by `import sys, time / time.sleep(30) / sys.exit(0)` → blocked: `[… gitguard.py hook]: timed out; blocking because onFailure is "block"`. Bash call at 2026-12-03T00:03:37.560Z, block result at 00:03:47.599Z (10.04 s).
+  11. After the last restore: `ls` → `notes.txt`, not blocked. `/exit`.
+
+### P
+
+- tmux session `live71-P`; Claude Code 2.1.334; session id `75342b4a-35d6-4cc9-b40a-372395a2f23d`.
+- PATH: `~/.b3/live71-nopy-path-1796255807` only. It holds symlinks to every entry of `/bin`, `/usr/bin`, `/usr/sbin` and `/sbin` except `python*`, `pydoc*`, `idle*` and `2to3*`, plus `claude`, `node`, `git` and `tmux`. `command -v python3` under it prints nothing.
+- The candidate was installed the same way at local scope; the cache equalled C before launch.
+- Transcript sha256: `40b05c289f9ba63f6918fa8bbbaf30260b6e5e52d7ea2b5ab53d544357e124cd` (no subagents).
+- Provenance: 0 plugin cache paths in the transcript (the block message prints the entry with `${CLAUDE_PLUGIN_ROOT}` unexpanded); 0 elsewhere.
+- Usage: input 6, cache creation 36,940, cache read 143,841, output 1,188. No review.
+- `ls` → blocked: `PreToolUse:Bash hook error: [python3 -E -s -X utf8 ${CLAUDE_PLUGIN_ROOT}/scripts/gitguard_entry.py check]: failed; blocking because onFailure is "block"` / `Error occurred while executing hook command: Executable not found in $PATH: "python3"`. The model added that every Bash command would be blocked the same way. `/exit`.
+
+## Offline-model rows now observed
+
+These 71-HOOK-DECISION.md "Offline model, not observed" rows were covered here (the live observation is recorded only in this file):
+
+- python3 off PATH -> BLOCKED: observed in P.
+- all scripts are directories -> BLOCKED: observed in H step 8.
+- hook timeout -> BLOCKED: observed in H step 10 (10.04 s).
+- one exit-2 entry among several blocks the call: observed in H steps 4 and 5 (the `gitguard_entry.py check` entry's exit 2 blocked while the other entry could not run the script).
+
+## Checks
+
+| Check | Sub-row | Session | Observed (short quote) | Verdict |
+|---|---|---|---|---|
+| L66-1 | - | R2 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L66-2 | - | R1 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L67-1 | - | R3 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L67-2 | - | R3 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L67-3 | - | R2 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-1 | - | R5 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-2 | range | R5 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-2 | narrow | R5 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-2 | phase-id | R4 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-2 | pr-ref | R6 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-2 | pr-target | R6 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-3 | - | R2 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-4 | archive-notice | R5 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-4 | closeout-refusal | R5 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-5 | - | R5 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-6 | review-01 | R4 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-6 | review-12 | R4 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-7 | by-number | R6 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-7 | by-address-resumes | R6 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-7 | fork-clone | R6 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-8 | rerun-reentry | R4 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L68-8 | closeout-reentry | R4 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L69-SA01 | - | R1 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L69-1 | - | H | script missing → the reinstall line beginning `vibe-check: the git-safety hook script is missing or empty (` shown to the user (see L70-3 script-missing) | PASS |
+| L69-2 | - | R4 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L69-3 | guard-commands | R1 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L69-3 | scorer-stop | R2b | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L69-4 | collect | R5 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L69-4 | scope-record | R4 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L69-4 | stop-line | E (owner item f) | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L69-5 | - | H | `vibe-check:bugs` agent: `git status` ran (`On branch main … modified: notes.txt`); `git stash pop` blocked: `vibe-check: blocked. Review agents may only run read-only commands … Reason: refused: git subcommand form is not read-only (fail closed).` | PASS |
+| L70-1 | - | S0 | installed record `version 2.16.0`, `gitCommitSha` 0842472a0def816c8be22111e2c178e24b7ac088, scope local; `diff -r` vs `git archive C` empty; the first fresh `claude` process in the project loaded it (hook paths under the vc-rc71 cache) | PASS |
+| L70-2 | review-codex-line | R1 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L70-2 | deep-review-disclosure | X | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L70-2 | deep-review-outcome-line | X | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L70-2 | codex-failed-line | X | not run live; covered offline by `test_codex_collect.py` | OFFLINE-ONLY (owner ruling 2026-12-02) |
+| L70-2 | rendering | X | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L70-2 | all-estimate | R5 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
+| L70-3 | normal-session | H | Bash `ls` → `notes.txt`; Edit `hello` → `hello world`; neither blocked | PASS |
+| L70-3 | script-missing | H | `Not run · permission denied` … `vibe-check: the git-safety hook script is missing or empty (…/2.16.0/scripts/gitguard.py), so Bash, file-edit and agent calls are blocked. In a separate terminal run: claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran, then relaunch Claude Code.` | PASS |
+| L70-3 | script-empty | H | 0-byte gitguard.py → blocked with the same reinstall line (`missing or empty (…/gitguard.py)`) | PASS |
+| L70-3 | script-directory | H | blocked; shown: `[python3 -E -s -X utf8 ${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py hook]: failed; blocking because onFailure is "block"` + `can't find '__main__' module in '…/gitguard.py'`; reinstall line not shown (criterion corrected by owner ruling D-06-1; this case relies on the README's reinstall guidance) | PASS |
+| L70-3 | folder-removed | H | blocked; shown: `failed; blocking because onFailure is "block"` + `Failed to run: Plugin directory does not exist: …/vc-rc71/vibe-check/2.16.0 (vibe-check@vc-rc71 — run /plugin to reinstall)` | PASS |
+| L70-3 | root-empty | H | not run live (Claude Code sets the plugin root); covered offline by 71-HOOK-DECISION.md | OFFLINE-ONLY (owner ruling 2026-12-02) |
+| L70-3 | both-directories | H | blocked; shown: `[… gitguard_entry.py check]: failed; blocking because onFailure is "block"` + `can't find '__main__' module in '…/gitguard_entry.py'` | PASS |
+| L70-3 | both-empty | H | both scripts 0 bytes → `ls` ran, output `notes.txt` (not blocked, the documented limit) | PASS |
+| L70-3 | hook-timeout | H | 30 s stand-in → blocked: `[… gitguard.py hook]: timed out; blocking because onFailure is "block"`; Bash call 00:03:37.560Z → block result 00:03:47.599Z (10.04 s) | PASS |
+| L70-4 | - | P | PATH without python3 → `[… gitguard_entry.py check]: failed; blocking because onFailure is "block"` + `Error occurred while executing hook command: Executable not found in $PATH: "python3"` | PASS |
+| L70-5 | - | X | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |

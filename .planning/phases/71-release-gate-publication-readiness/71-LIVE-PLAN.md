@@ -61,7 +61,7 @@ Layout: first column the check id, second the sub-row (`-` when the check is one
 | L70-3 | normal-session | 70-CANDIDATE-CHECKS.md Pending | "In-session check that the hook blocks, and what it prints, with the script missing, empty (0 bytes), a directory, the plugin root empty and the plugin folder removed; and that a correctly installed plugin still lets the main session work" | H | `ls` and a one-line edit run with no block | REQUIRED |
 | L70-3 | script-missing | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | `gitguard.py` renamed away → `ls` blocked; reinstall line shown | REQUIRED |
 | L70-3 | script-empty | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | `gitguard.py` 0 bytes → `ls` blocked; reinstall line shown | REQUIRED |
-| L70-3 | script-directory | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | `gitguard.py` replaced by a directory → `ls` blocked; reinstall line shown | REQUIRED |
+| L70-3 | script-directory | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | `gitguard.py` replaced by a directory → `ls` call blocked; displayed message recorded (corrected 2026-12-02 by owner ruling D-06-1: the original criterion also required the reinstall line, which went beyond the source row and the READMEs) | REQUIRED |
 | L70-3 | folder-removed | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | Whole cache plugin folder moved away → `ls` blocked; the message shown is quoted | REQUIRED |
 | L70-3 | root-empty | 70-CANDIDATE-CHECKS.md Pending | (same row) | H | Cannot be produced live (Claude Code sets the plugin root itself); covered offline by 71-HOOK-DECISION.md rows "plugin root empty" and "plugin root absent" (owner item b) | OFFLINE-ONLY (owner ruling 2026-12-02) |
 | L70-3 | both-directories | owner item c (no extra run) | 71-HOOK-DECISION.md C5+onFailure row "all scripts are directories": BLOCKED | H | Both cache scripts replaced by directories → `ls` blocked with a line containing `blocking because onFailure is "block"` | REQUIRED |
@@ -182,3 +182,27 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 **Channel:** AskUserQuestion in the main session
 
 **Effect:** Session E granted: one small review run for L69-4 `stop-line`.
+
+## Owner rulings during the batch
+
+### D-06-1 — `script-directory` message (session H, 2026-12-02)
+
+**Question asked:** With the hook script replaced by a folder, the call WAS blocked, as both READMEs promise, but the message shown is "failed; blocking because onFailure is \"block\"" plus Python's "can't find '__main__' module in .../gitguard.py", not the reinstall instructions (when both hook entries fail, Claude Code shows only the first to block). Not one of the four fix-worthy classes. How do you rule? (Options: PASS and record the message / FAIL, fix now / Known limit.)
+
+**Selection, verbatim:** "Record PASS with the exact observed message. Correct the overly strict criterion to “call blocked; displayed message recorded,” retaining a note explaining the correction. Note that this case requires the README’s reinstall guidance. No code change; continue the batch."
+
+**Date:** 2026-12-02
+
+**Channel:** AskUserQuestion in the main session
+
+### U-1 — usage pacing (2026-12-02)
+
+**Question asked:** The live session footer shows 85% of this week's limit used (resets Dec 7, 4pm ET). The later plans need about 7 review runs including one deep review with Codex. When should the review sessions run?
+
+**Selection, verbatim:** "Finish 71-08’s remaining hook and no-Python sessions now. Record the results and handoff, then hold 71-09/71-10 until i confirm I have used one of my weekly resets"
+
+**Date:** 2026-12-02
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** 71-09 and 71-10 do not start until the owner confirms in the main session that a weekly reset has been used.
