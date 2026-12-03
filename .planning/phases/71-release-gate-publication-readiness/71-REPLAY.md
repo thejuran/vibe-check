@@ -1,7 +1,7 @@
 # Phase 71: Offline release gates and GATE-07 evidence vs 2.15.0
 
-- **candidate: 0842472a0def816c8be22111e2c178e24b7ac088** (0842472a, branch `feat/v2.16-phase-71`; the `candidate:` line of 71-CANDIDATE.md)
-- **plugins/vibe-check tree:** `30650ede10526ae9625a0e9cf54e431fc532943a`
+- **candidate: cf3f66d70046ddd943f019cb9edb44b5f856120e** (cf3f66d7, branch `feat/v2.16-phase-71`; the `candidate:` line of 71-CANDIDATE.md). Sections 1 to 7 below were first recorded on `0842472a`; section 2a records the re-run of every gate on `cf3f66d7` (71-08, SA-01 ruling).
+- **plugins/vibe-check tree:** `d62c8c386b50146cde8134f444a4488bbc834e14` (was `30650ede10526ae9625a0e9cf54e431fc532943a` at `0842472a`)
 - **Base:** `d5acc19` (`d5acc1993a66400db7b0770670973edf97fbae65`, 2.15.0, tag v2.15)
 - **Earlier candidate:** `6a50a02b` (71-06), superseded by the 71-07 review fixes (71-CANDIDATE-REVIEW.md, fix rounds 1 to 3)
 - **Date:** 2026-12-02
@@ -87,6 +87,29 @@ offline (3.14), CPython 3.14.10: 5638 passed, 2 skipped, 5 deselected, 2 warning
 ```
 
 G1 against the first candidate (71-CANDIDATE.md `6a50a02b`: 5635 passed, 3 skipped): +7, the tests 71-07 added (fix rounds 1 to 3). Same three skips. G7: both summary lines are pass-only, so the failing-ID sets are equal and empty.
+
+## 2a. Gates re-run on cf3f66d7 (71-08, 2026-12-02)
+
+The only shipped change since `0842472a` is one README line in each README (`- Claude Code 2.1.328 or later, installed and signed in.`) plus its lock in `test_readme_setup.py` (`7471a1ae` RED, `cf3f66d7` fix). `git diff --quiet cf3f66d7 HEAD -- . ':(exclude).planning'` held before every run. G1 ran alone; nothing else wrote into the repository while it ran.
+
+| # | Gate | Result on cf3f66d7 | Verdict |
+|---|---|---|---|
+| G1 | full offline suite (same command) | `5644 passed, 3 skipped, 2 warnings, 10412 subtests passed in 930.98s` — skips: `test_closeout_fresh.py:1638`, `test_closeout_fresh.py:1630`, `test_scope_trust.py:1204` (the 3 recorded macOS non-UTF-8-folder skips); +2 passed = the two new mutants | PASS |
+| G2 | the 5 CI-left-out ids | `5 passed, 10 subtests passed` | PASS |
+| G3 | 66 `-k "DifferentialV215 or only_intended"` | `21 passed, 5129 deselected, 438 subtests passed` | PASS |
+| G3 | 66 `test_closeout_fresh.py` | `90 passed, 2 skipped, 613 subtests passed` | PASS |
+| G3 | 66 Finalize `-k only_intended` | `3 passed, 89 deselected, 397 subtests passed` | PASS |
+| G3 | 67 | `18 passed, 161 deselected, 9 subtests passed` | PASS |
+| G3 | 68 | `24 passed, 150 deselected, 25 subtests passed` | PASS |
+| G3 | 69 | `24 passed, 41 deselected, 285 subtests passed` | PASS |
+| G3 | 69 + hook `differ` | `13 passed, 100 deselected, 231 subtests passed` | PASS |
+| G3 | 70 `listed_differences` | `3 passed, 110 deselected, 102 subtests passed` | PASS |
+| G3 | 70 locks | `539 passed, 500 subtests passed` (537 at `0842472a`; +2 = the new mutants in `test_readme_setup.py`) | PASS |
+| G4 | scorer replay vs d5acc19 | runs compared 170, runs differing 0, runs differing (allowed) 0 | PASS |
+| G5 | stdlib gate | `38 shipped .py files; third-party imports: none` | PASS |
+| G6 | validator, clean exports of `v2.15` and `cf3f66d7` | v2.15: `✘ Validation failed`, ICON_MISSING, hosts not declared (as before); cf3f66d7: `✔ These checks found nothing to report`, `✔ Validation passed`, hosts declared, named `api.github.com` | PASS |
+| G7 | hook matrix | Python 3.14.5: `104 passed, 115 deselected, 162 subtests passed`; Python 3.11.14 venv first on PATH: `104 passed, 115 deselected, 162 subtests passed`; failing-ID sets equal and empty | PASS |
+| G12 | CI on cf3f66d7 | run 47005514284: offline (3.11) success, offline (3.14) success (each `5640 passed, 2 skipped, 5 deselected, 10431 subtests passed`; skip guard matches the recorded 2 for each version; left-out list matches the recorded five) | PASS |
 
 ## 3. Earlier differentials unchanged (Phases 66 to 70)
 
@@ -391,6 +414,8 @@ Unchanged from Phase 69/70: `startup-code`, `missing-script-message`, `non-utf8-
   - full suite: 5642 vs 5576 at Phase 70's e9f0007b and 5635 at 6a50a02b.
 - No `test_footprint.py` size pin moved (the file is not in `git diff --name-only origin/main 0842472a`).
 - Other numeric expectations removed from the hook tests belong to the 71-03 re-baseline above, not to count pins. Examples: `new == 127` and `start_outcome(...) == 127` for `python3` missing, and the single-entry `len(args) == 4` shape. Checked with `git diff origin/main 0842472a -- '*.py'` over the 17 Phase 71 commits `66e459b6` to `0842472a` (`git log origin/main..HEAD -- . ':(exclude).planning'`).
+
+- **README minimum Claude Code version (71-08, SA-01 owner ruling):** both setup sections' first Required item now reads `- Claude Code 2.1.328 or later, installed and signed in.` (2.15.0: `- Claude Code, installed and signed in.`). Pinned by `MIN_SUPPORTED_ITEM` in `required_optional_problems` with the removed and lowered mutants (`test_readme_setup.py::RequiredOptional`).
 
 unexplained differences: none
 

@@ -206,3 +206,15 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 **Channel:** AskUserQuestion in the main session
 
 **Effect:** 71-09 and 71-10 do not start until the owner confirms in the main session that a weekly reset has been used.
+
+### SA-01 — older Claude Code and the new fields (carried from 71-07; 2026-12-02)
+
+**Question asked:** 2.16.0 adds three settings that only newer Claude Code understands (hook "onFailure" needs 2.1.295+, manifest "network" needs 2.1.328+, plus "icon"). Today the READMEs only say that blocking needs 2.1.295+. Nobody has checked what an older Claude Code does with these settings. If it rejects them, the plugin or its safety hook may silently not load. Related: on older Claude Code a hook that times out lets the call through. How do you want to handle it? (Options: accept as is / state a minimum version / observe an older install.)
+
+**Selection, verbatim:** "Add the same plugin-wide minimum to both READMEs. Use 2.1.328 only if it supports every shipped setting; otherwise use the verified minimum. Record older clients as unsupported, with hook loading and blocking behavior unverified. Accept the older-client timeout bypass as a known limit outside the supported configuration.Authorize the new candidate’s required offline gates, CI, and cheap install recheck. Keep the expensive review sessions held until the allowance resets."
+
+**Date:** 2026-12-02
+
+**Channel:** AskUserQuestion in the main session (asked twice; the owner interrupted the first recording and asked for the question again, and the second answer above is the ruling)
+
+**Effect:** new candidate `cf3f66d7` (both READMEs: Claude Code 2.1.328 or later; every shipped setting checked against its documented minimum in 71-CANDIDATE-REVIEW.md). Offline gates G1 to G7 re-run on it (71-REPLAY.md) and CI; S0/L70-1 rechecked on it. Sessions H and P are not repeated: the only shipped change between `0842472a` and `cf3f66d7` is one README line in each README, and no hook, script or manifest byte changed (`git diff --stat 0842472a cf3f66d7 -- plugins/vibe-check/hooks plugins/vibe-check/scripts plugins/vibe-check/.claude-plugin` lists only `test_readme_setup.py`, which is not loaded by the hook). The review sessions stay held (U-1).

@@ -8,7 +8,8 @@ Approval: `Status: APPROVED (owner, 2026-12-01)` (71-LIVE-PLAN.md; D-01, bound D
 
 ## Setup
 
-- C: `0842472a0def816c8be22111e2c178e24b7ac088` — equal to the `candidate:` line of 71-CANDIDATE.md; pushed (`origin/feat/v2.16-phase-71` contains it); `git diff --quiet "$C" HEAD -- . ':(exclude).planning'` holds.
+- C: `cf3f66d70046ddd943f019cb9edb44b5f856120e` — equal to the `candidate:` line of 71-CANDIDATE.md (since 2026-12-02, after the owner's SA-01 ruling; see `### S0 recheck on cf3f66d7`); pushed; `git diff --quiet "$C" HEAD -- . ':(exclude).planning'` holds.
+- Sessions S0, H and P ran on the earlier candidate `0842472a0def816c8be22111e2c178e24b7ac088`. Between it and C the only shipped change is one README line in each README plus its README lock; no hook, script or manifest byte changed. S0 was rechecked on C; H and P are not repeated (71-LIVE-PLAN.md, ruling SA-01).
 - Claude Code: 2.1.334 (`onFailure` needs 2.1.295+, `network` 2.1.328+).
 - `caffeinate -i -s` running (pid 87996), lid open.
 - Epoch and working area: 1796255807; `~/.b3/`.
@@ -27,6 +28,15 @@ Approval: `Status: APPROVED (owner, 2026-12-01)` (71-LIVE-PLAN.md; D-01, bound D
 ### S0
 
 Install only (no model). Results: `✔ Successfully added marketplace: vc-rc71 (declared in local settings)`, `✔ Successfully disabled plugin: vibe-check (scope: local)`, `✔ Successfully installed plugin: vibe-check@vc-rc71 (scope: local)`. The first fresh `claude` process in the project (session H) is the relaunch. Usage: none.
+
+### S0 recheck on cf3f66d7
+
+- Authorized by the owner's SA-01 ruling ("cheap install recheck").
+- Temp marketplace `sha` changed from `0842472a…` to `cf3f66d70046ddd943f019cb9edb44b5f856120e`. In both projects: `claude plugin uninstall vibe-check@vc-rc71 --scope local` (`✔ Successfully uninstalled plugin: vibe-check (scope: local)`); `claude plugin marketplace update vc-rc71` (`✔ Successfully updated marketplace: vc-rc71`); `claude plugin install vibe-check@vc-rc71 --scope local` (`✔ Successfully installed plugin: vibe-check@vc-rc71 (scope: local)`).
+- Installed record, both local entries: version `2.16.0`, gitCommitSha `cf3f66d70046ddd943f019cb9edb44b5f856120e` (projectPath `~/.b3/live71-hook-1796255807` and `~/.b3/live71-nopy-1796255807`).
+- Provenance: `diff -r -x .in_use -x __pycache__` of `git archive cf3f66d7 plugins/vibe-check` (extracted to `~/.b3/live71-export-cf3f66d7`) against the cache: empty. The cached README holds the new line once.
+- Isolation unchanged: in the project `vibe-check@vc-rc71` 2.16.0 local enabled, `vibe-check@thejuran` disabled. The user's `vibe-check@thejuran` 2.15.0 cache listing and record were again identical to the before-S0 backup.
+- Relaunch: tmux session `live71-S0b`, Claude Code 2.1.334, session id `a8587c07-a652-4492-a288-e830f82f0d4a`, transcript sha256 `84d145d50589c1bdd8b9adc76521e4730abfde833c58eb255373d3bc3ab95561`. Project memory folder present but empty (0 files) before launch. The session listed the plugin's commands and agents (`vibe-check:review`, `vibe-check:deep-review`, `vibe-check:bugs` and the rest); one Bash `ls` → `notes.txt`, not blocked. Usage: input 4, cache creation 32,844, cache read 87,880, output 94.
 
 ### H
 
@@ -102,7 +112,7 @@ These 71-HOOK-DECISION.md "Offline model, not observed" rows were covered here (
 | L69-4 | scope-record | R4 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
 | L69-4 | stop-line | E (owner item f) | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
 | L69-5 | - | H | `vibe-check:bugs` agent: `git status` ran (`On branch main … modified: notes.txt`); `git stash pop` blocked: `vibe-check: blocked. Review agents may only run read-only commands … Reason: refused: git subcommand form is not read-only (fail closed).` | PASS |
-| L70-1 | - | S0 | installed record `version 2.16.0`, `gitCommitSha` 0842472a0def816c8be22111e2c178e24b7ac088, scope local; `diff -r` vs `git archive C` empty; the first fresh `claude` process in the project loaded it (hook paths under the vc-rc71 cache) | PASS |
+| L70-1 | - | S0 | on C `cf3f66d7` (recheck): installed record `version 2.16.0`, `gitCommitSha` cf3f66d70046ddd943f019cb9edb44b5f856120e, `diff -r` empty, relaunch loaded it; first run on 0842472a: installed record `version 2.16.0`, `gitCommitSha` 0842472a0def816c8be22111e2c178e24b7ac088, scope local; `diff -r` vs `git archive C` empty; the first fresh `claude` process in the project loaded it (hook paths under the vc-rc71 cache) | PASS |
 | L70-2 | review-codex-line | R1 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
 | L70-2 | deep-review-disclosure | X | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
 | L70-2 | deep-review-outcome-line | X | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |

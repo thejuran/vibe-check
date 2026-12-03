@@ -230,7 +230,7 @@ Fix rule (71-07-PLAN.md): a defect in something this phase changed that is a wro
 | IN-04 hosts lock is a constant; GitHub Enterprise host not declarable | Info | plugin.json, test_package_limits.py, plugins/vibe-check/README.md | yes | carried: the plugin README already names the GitHub Enterprise host; record it as a known limit in the 71-11 release notes; lock improvement to 999.52 | — |
 | IN-05 plugin README omits "or the plugin is disabled"; timeout remedy wording; worktree tools unnamed | Info | plugins/vibe-check/README.md, README.md | yes | carried to the 71-08 timeout ruling: the "10 seconds" wording is re-decided there from the live row; omission/understatement, not a statement of a block that does not happen | — |
 | IN-06 size check exempts .svg | Info | test_package_limits.py | yes | carried to 999.52 (no SVG ships; test-only) | — |
-| SA-01 older Claude Code and the new manifest/hook fields | Set aside | plugin.json, hooks.json | yes | carried to the 71-08 D-22 owner rulings (cannot be observed offline; owner decides whether to observe an older install or state a plugin-wide minimum) | — |
+| SA-01 older Claude Code and the new manifest/hook fields | Owner ruled 2026-12-02 (71-08) | plugin.json, hooks.json, both READMEs | yes | plugin-wide minimum Claude Code 2.1.328 stated in both READMEs (`cf3f66d7`); older clients unsupported, loading and blocking unverified; older-client timeout bypass an accepted known limit outside the supported configuration | `7471a1ae`, `cf3f66d7` |
 | SA-02 Python 3 not on PATH as `python3` blocks every session | Set aside | hooks.json | yes | no change: owner ruling D-19 (accepted consequence, in both READMEs and the known-limits list) | — |
 | SA-03 unexpanded plugin root runs a repository script | Set aside | hooks.json | yes | no change: owner ruling D-20 (same as 2.15.0, pinned in HookRelativePath) | — |
 | Security review | — | — | — | no high-confidence finding; the pre-existing "unparseable input allowed" note carried to 999.52 | — |
@@ -283,5 +283,38 @@ The loop ends here: the fix-diff review has no finding that must be fixed.
 | 1 | `6a50a02b..ce3c5d7f` | WR-01 over-block, WR-02 untested prefix | fixed in round 2 |
 | 2 | `ce3c5d7f..af9cb328` | WR-01 compact-JSON test gap | fixed in round 3 (`0842472a`) |
 | 3 | `af9cb328..0842472a` | none | loop closed |
+
+## SA-01 owner ruling (71-08, 2026-12-02)
+
+Asked in the main session with AskUserQuestion (options: accept as is / state a minimum version / observe an older install). Selection, verbatim: "Add the same plugin-wide minimum to both READMEs. Use 2.1.328 only if it supports every shipped setting; otherwise use the verified minimum. Record older clients as unsupported, with hook loading and blocking behavior unverified. Accept the older-client timeout bypass as a known limit outside the supported configuration.Authorize the new candidate’s required offline gates, CI, and cheap install recheck. Keep the expensive review sessions held until the allowance resets."
+
+Version check (2026-12-02), every shipped setting against its documented minimum:
+
+| Setting | Where | Minimum | Source |
+|---|---|---|---|
+| hook `args` (exec form) | hooks.json | 2.1.139 | Claude Code CHANGELOG.md, section 2.1.139: "Added hook `args: string[]` field (exec form)" |
+| hook `onFailure: "block"` | hooks.json | 2.1.295 | code.claude.com/docs/en/hooks ("Requires Claude Code v2.1.295 or later"); CHANGELOG 2.1.295 |
+| manifest `network` | plugin.json | 2.1.328 | code.claude.com/docs/en/plugins/manifest-reference ("Requires Claude Code v2.1.328 or later") |
+| manifest `icon` | plugin.json | none (Claude Code does not read it; no validator warning from 2.1.281) | manifest reference, "Directory listing fields" |
+
+2.1.328 supports every shipped setting, so it is the stated minimum. The manifest reference also says an unrecognized top-level manifest field "is stripped and the plugin loads"; what an older Claude Code does with the unknown hook key `onFailure` is not documented.
+
+Recorded per the ruling:
+- Claude Code older than 2.1.328 is unsupported. Whether the plugin and its hook load there, and whether its calls are blocked, is unverified.
+- Accepted known limit outside the supported configuration: on Claude Code older than 2.1.295 a hook that times out lets the call through, so a very large nested input (fix round 2 note: about 70 MB) could pass the guard there.
+
+## Fix round 4: review of the fix diff (SA-01)
+
+Diff reviewed: `git diff 0842472a..cf3f66d7 -- . ':(exclude).planning'`: `README.md` and `plugins/vibe-check/README.md` (one line each, `- Claude Code, installed and signed in.` → `- Claude Code 2.1.328 or later, installed and signed in.`) and `plugins/vibe-check/scripts/test_readme_setup.py` (`MIN_SUPPORTED_ITEM`, a check in `required_optional_problems`, two mutants).
+
+Code review (inline, by the executing session; the diff is one README line in each of two files plus one test check): 0 critical, 0 warning, 2 info. The RED commit `7471a1ae` failed exactly the live test and the two mutants (6 failed); after the fix, `test_readme_setup.py` 90 passed and every README-reading test file 1026 passed, 2 skipped. The parity lock still holds (both setup sections equal), and the line does not trip `older_version_problems` (it states a minimum, not older-version behaviour).
+- IN-07: the plugin README's install line "Claude Code 2.1.275 or later can install it in one step" is true for the one-step install command, but a reader could take 2.1.275 as enough to run the plugin. Carried to the owner (wording only; changing it would make another candidate).
+- IN-08: the Python item's sentences "This blocking needs Claude Code 2.1.295 or later. The plugin's network disclosure needs Claude Code 2.1.328 or later." are now covered by the 2.1.328 minimum. They stay true; left as is (removing them would move locks for no user gain).
+
+Security review: no security-relevant change. The diff changes documentation text and a test only; no shipped runtime code, hook, manifest or script changed.
+
+| Round | Diff | Must-fix findings | Outcome |
+|---|---|---|---|
+| 4 | `0842472a..cf3f66d7` | none | loop closed |
 
 Open owner stops: 0

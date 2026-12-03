@@ -1,14 +1,18 @@
 # Phase 71 release candidate
-candidate: 0842472a0def816c8be22111e2c178e24b7ac088
-parent: af9cb328e51762214066fbf48871ac19cbce26d3
+candidate: cf3f66d70046ddd943f019cb9edb44b5f856120e
+parent: 7471a1ae (test(71-08)), on top of 0842472a
 version: 2.16.0
-plugins/vibe-check tree: 30650ede10526ae9625a0e9cf54e431fc532943a
-suite_on_candidate: 5642 passed, 0 failed, 3 skipped (pytest -q -p no:cacheprovider -rs plugins/vibe-check/scripts .github/scripts docs/design/lean-v2.15/tools, repo root, macOS; 71-07 G1)
-ci: https://github.com/thejuran/vibe-check/actions/runs/46813688655 — offline (3.11) success, offline (3.14) success
+plugins/vibe-check tree: d62c8c386b50146cde8134f444a4488bbc834e14
+suite_on_candidate: 5644 passed, 0 failed, 3 skipped (pytest -q -p no:cacheprovider -rs plugins/vibe-check/scripts .github/scripts docs/design/lean-v2.15/tools, repo root, macOS; 71-08 G1 re-run)
+ci: https://github.com/thejuran/vibe-check/actions/runs/47005514284 — offline (3.11) success, offline (3.14) success
 
 Later gates read C from the `candidate:` line above (`sed -n 's/^candidate: //p'`). After C only `.planning` files may change.
 
-## C (71-07 fix rounds)
+## C (71-08 SA-01 ruling)
+
+`cf3f66d70046ddd943f019cb9edb44b5f856120e` fix(71-08): both setup sections state the plugin-wide minimum, Claude Code 2.1.328 or later (SA-01 ruling). Two commits on top of `0842472a`: `7471a1ae` test (the Required list must name the minimum; removed and lowered mutants) and `cf3f66d7` fix (both READMEs: `- Claude Code 2.1.328 or later, installed and signed in.`). Shipped change: one line in each README; no script, hook or manifest byte changed. The owner authorized this candidate's offline gates, CI and the install recheck (71-LIVE-PLAN.md, ruling SA-01). Fix diff reviewed in 71-CANDIDATE-REVIEW.md fix round 4.
+
+## Superseded: 0842472a (71-07 fix rounds)
 
 `0842472a0def816c8be22111e2c178e24b7ac088` test(71-07): deep-payload hook tests also use compact JSON (fix round 2 review WR-01). It is the last of six 71-07 commits on top of the first candidate: `e357848b` test, `f2731562` fix (WR-01, replaced), `cedbe2c9` test, `ce3c5d7f` fix (WR-02 README version sentence), `134a7cfd` test, `af9cb328` fix (WR-01 top-level reader), `0842472a` test. Every fix diff was reviewed for code and security before this record (71-CANDIDATE-REVIEW.md, fix rounds 1 to 3).
 
@@ -60,5 +64,7 @@ Run 2026-12-01 in the main checkout before C was committed (HEAD `05fd394f7f32ac
 Dependabot is disabled for this repository; the shipped scripts use only Python's standard library; no setting was changed.
 
 ## Earlier candidates
+
+- `0842472a0def816c8be22111e2c178e24b7ac088` (71-07), superseded by `cf3f66d7` on 2026-12-02 after the owner's SA-01 ruling (README minimum Claude Code version). Live sessions S0, H and P ran on it (71-LIVE.md).
 
 - `6a50a02ba0534d29130dfa617a79a1d50e5e27e0` (plugins tree `d3489e922b221c1b2e90b44cee6d24658ba31659`, CI run 46807035300 green): superseded 2026-12-02 by 71-07 review fixes WR-01 (a review agent's deeply nested hook input was allowed; now read by its top-level fields) and WR-02 (hook texts name Claude Code 2.1.295 for the timeout and missing-Python rows). No live session ran on it.
