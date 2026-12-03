@@ -80,6 +80,12 @@ PYTHON_MISSING_SENTENCE = (
     "If the Python 3 command is unavailable on your PATH, the safety hook "
     "cannot start and Claude Code blocks Bash, file-edit and agent calls in "
     "every session until Python 3 is installed or the plugin is disabled.")
+# The plugin-wide minimum Claude Code version (71-08 owner ruling on SA-01):
+# 2.1.328 is the highest documented minimum among the shipped settings
+# (`network` 2.1.328; hook `onFailure` 2.1.295; exec-form `args` 2.1.139;
+# `icon` is not read by Claude Code). It is the first Required item in both
+# setup sections, so the parity lock keeps the two READMEs equal.
+MIN_SUPPORTED_ITEM = "- Claude Code 2.1.328 or later, installed and signed in."
 MIN_CLAUDE_CODE_SENTENCE = (
     "This blocking needs Claude Code 2.1.295 or later. The plugin's network "
     "disclosure needs Claude Code 2.1.328 or later.")
@@ -495,6 +501,9 @@ def required_optional_problems(block):
     if req < 0 or opt < 0 or not req < opt:
         return ["required and optional lead-ins missing or out of order"]
     problems = []
+    minimum = block.find(MIN_SUPPORTED_ITEM)
+    if not req < minimum < opt:
+        problems.append("minimum supported Claude Code version not under Required")
     py = block.find("A Python 3 interpreter")
     if not req < py < opt:
         problems.append("Python item not under Required")
@@ -908,6 +917,26 @@ class RequiredOptional(_Live):
                 mutated = _replace_once(self, block, "**Optional**", "")
                 self.assertIn(
                     "required and optional lead-ins missing or out of order",
+                    required_optional_problems(mutated))
+
+    def test_minimum_supported_version_removed_mutant(self):
+        for path, block in self.blocks():
+            with self.subTest(path=path):
+                mutated = _replace_once(
+                    self, block, "Claude Code 2.1.328 or later, installed",
+                    "Claude Code, installed")
+                self.assertIn(
+                    "minimum supported Claude Code version not under Required",
+                    required_optional_problems(mutated))
+
+    def test_minimum_supported_version_lowered_mutant(self):
+        for path, block in self.blocks():
+            with self.subTest(path=path):
+                mutated = _replace_once(
+                    self, block, "Claude Code 2.1.328 or later, installed",
+                    "Claude Code 2.1.295 or later, installed")
+                self.assertIn(
+                    "minimum supported Claude Code version not under Required",
                     required_optional_problems(mutated))
 
     def test_codex_item_moved_above_optional_mutant(self):
