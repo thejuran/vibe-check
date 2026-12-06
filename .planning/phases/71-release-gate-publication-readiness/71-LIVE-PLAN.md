@@ -45,7 +45,7 @@ Layout: first column the check id, second the sub-row (`-` when the check is one
 | L69-SA01 | - | 69-HUMAN-UAT.md test 3; ROADMAP 999.51 | "Owner ruling on SA-01 (06-config fence never prints CONFIG_JSON/CONFIG_EXIT; pre-existing, outside HELP-01/02) … owner chose Phase 71 live check" | R1 | Record whether `CONFIG_JSON` reaches the model (quoted transcript lines) and whether the `.vibe-check.toml` setting (`min_confidence`) takes effect in the rendered report (a finding below the threshold is filtered, or the config is named in the report) | REQUIRED |
 | L69-1 | - | 69-VERIFICATION.md Deferred Items #1 | "Hook block message rendering with the script missing" | H | With `gitguard.py` renamed away in the cache, an `ls` prompt is blocked and the reinstall line beginning `vibe-check: the git-safety hook script is missing or empty (` is shown | REQUIRED |
 | L69-2 | - | 69-VERIFICATION.md Deferred Items #2 | "Config notice shown to the user" (truth: "Config notice line reaches the user's screen and no config-health warning follows it") | R4 | With the cache's `scripts/config.py` removed for pass 1, the model prints `vibe-check: config.py path is empty or missing — using default settings` as message text (not only inside a Bash result) and no config-health warning follows | REQUIRED |
-| L69-3 | guard-commands | 69-VERIFICATION.md Deferred Items #3 | "Model runs the new guard commands and the scorer stop as written" | R1 | Every helper Bash call in the R1 transcript starts `python3 -E -s`; every bound-variable call carries its same-call `[ -f ` guard as written (counted from the transcript) | REQUIRED |
+| L69-3 | guard-commands | 69-VERIFICATION.md Deferred Items #3 | "Model runs the new guard commands and the scorer stop as written" | R1 | Every helper Bash call in the R1 transcript starts `python3 -E -s`; every bound-variable call either carries its same-call `[ -f ` guard as written, or, replayed verbatim with its helper file removed, runs no code from the reviewed repository or working directory and reaches the agreed outcome (scorer: the call halts and the state file is unchanged; settings: no values are returned, which 06-config.md maps to defaults with one visible notice) (revised by owner ruling L69-3-R, 2026-12-06; original: every bound-variable call carries its same-call `[ -f ` guard as written, counted from the transcript) | REQUIRED |
 | L69-3 | scorer-stop | 69-VERIFICATION.md Deferred Items #3 | (same row) | R2b | With the cache's `scripts/score.py` removed, a no-change `/vibe-check:review` on the carry-forward-only path prints `score.py not found under the trusted plugin root … review HALTED` and stops: no report, no state write | REQUIRED |
 | L69-4 | collect | 69-VERIFICATION.md Deferred Items #4; 69-05-SUMMARY.md added sentence 2 | "The model obeys the 69-05 silent-fence sentences: no hand-written 'No new changes' line, no filled-in collect values" | R5 | With `worktree_snap.py collect` made silent, the model treats all three values as empty: no `REVIEWED_TREE=` value invented, the envelope omits `nearby_line_ranges`, the saved pass entry has no `reviewed_tree` | REQUIRED |
 | L69-4 | scope-record | 69-VERIFICATION.md Deferred Items #4; 69-05-SUMMARY.md added sentence 3 | (same row) | R4 | With `scope_trust.py record` made silent on pass 1, the model does not report a written record; the Rerun pass asks the start question (the not-written consequence) | REQUIRED |
@@ -218,6 +218,30 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 **Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`)
 
 **Effect:** the U-1 hold is lifted; 71-09 and 71-10 may run.
+
+### L69-3-R — two unguarded helper calls in R1 (2026-12-06)
+
+**Question asked:** "L69-3 FAILED in R1: all 48 helper calls used the safe python3 -E -s form, but 2 of the 5 calls that should first check that the helper file exists did not (an extra scorer run while saving, and the settings read on pass 2). Nothing broke, because the files were present. Under D-07, recording a required check as a known limit holds the release until you reclassify it. How do you rule?" (options: reclassify as a known limit / fix now / known limit, keep required)
+
+**Selection, verbatim:** "Keep L69-3 required pending a targeted check of the two unguarded calls with their helper files missing. Verify that they run no unintended code and preserve the agreed outcomes: the scorer halts; settings use defaults with a notice.If those behaviors hold without explicit existence checks, revise the criterion to test behavior and record the evidence. If they don’t, fix the invocation path and perform the required candidate validation."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** targeted offline replay of the two calls (71-LIVE.md `### R1`): both behaviours held, so the L69-3 guard-commands pass criterion in `## Required checks` was revised to test behaviour and the row was scored on it. No new candidate.
+
+### L66-2-R — Close out refusal not reached in R1 (2026-12-06)
+
+**Question asked:** "L66-2 (Close out refuses after the deferred code changed) was not reached. The pass-2 rerun reopened the deferral because a reviewer added a new concern, so there was nothing stale to refuse. R2's check (L66-1) needs a standing deferral too. How should I repeat it?" (options: retry in repo A / retry with fewer reviewers / pause the batch)
+
+**Selection, verbatim:** "1. Retry in repo A.Authorize passes 3 and 4 with the existing reviewer configuration. Once the deferral holds, commit the relevant code edit and verify that Close out refuses the stale deferral. If it reopens again, stop and report; don’t keep retrying automatically. Record the original L66-2 attempt as not reached, not failed.Keep a standing deferral available for L66-1’s prerequisite before proceeding to R2."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** R1 attempt 1 recorded as not reached. Authorized once: pass 3 and pass 4 in repo A with bugs, security and language-python; then the edit, then Close out. If the deferral reopens again: stop and report, no further retry. A standing deferral must exist for R2 (L66-1) before R2 starts.
 
 ### IN-07 — install line names 2.1.275 (2026-12-06)
 
