@@ -243,6 +243,30 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** R1 attempt 1 recorded as not reached. Authorized once: pass 3 and pass 4 in repo A with bugs, security and language-python; then the edit, then Close out. If the deferral reopens again: stop and report, no further retry. A standing deferral must exist for R2 (L66-1) before R2 starts.
 
+### R1-P3 — pass 3 hit "nothing to review" (2026-12-06)
+
+**Question asked:** "(Asked again: your last answer to this came through as a row of dashes.) The L66-2 retry's pass 3 never ran: on main the default review only covers uncommitted changes, and R1's edit was committed, so it stopped at 'nothing to review' with no reviewer started and nothing written. Can I un-commit R1's edit in throwaway repo A (git reset --soft to the reviewed base, keeping the code) and start pass 3 again? Then I defer, pass 4 reruns, I commit an edit to the deferred line, and run Close out." (The first asking returned only a line of dashes, which was not taken as an answer.)
+
+**Selection, verbatim:** "1. Yes, soft-reset and retry.Authorize the soft reset to the reviewed base in throwaway repo A, preserving the code, then retry passes 3 and 4 with the same reviewers. Record the “nothing to review” attempt as invalid due to setup. Once the deferral holds, commit an edit to the deferred line and verify Close out refuses it. If the deferral reopens again, stop and report."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** the clean-tree attempt is recorded as an invalid run (71-LIVE.md `### R1`); repo A soft-reset to `7a0c7e9`; passes 3 and 4 ran.
+
+### R2-SETUP — R2 leaves the moved line uncommitted (2026-12-06)
+
+**Question asked:** "R2's planned setup says to move the deferred line and commit it. That would hit the same 'nothing to review' stop on main. Can R2 leave the move uncommitted instead? The default review then sees it, and L66-1, L67-3 and L68-3 are judged the same way."
+
+**Selection, verbatim:** "1. Leave it uncommitted.Authorize R2 to move the deferred line without committing, then run the planned pass-2 review. Record this as a setup correction so the default review sees the change. Keep the reviewer configuration and acceptance criteria for L66-1, L67-3, and L68-3 unchanged, and confirm the standing deferral exists before starting."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** setup correction to the `## Sessions` row R2: the deferred line is deleted and its identical text pasted elsewhere in the working tree, not committed. Reviewer configuration and the L66-1, L67-3 and L68-3 criteria unchanged. A standing (fresh) deferral is confirmed before R2 starts.
+
 ### IN-07 — install line names 2.1.275 (2026-12-06)
 
 **Question asked:** see 71-CANDIDATE-REVIEW.md, "IN-07 owner ruling".
