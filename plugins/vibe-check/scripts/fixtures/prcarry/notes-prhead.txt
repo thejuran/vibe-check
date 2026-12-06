@@ -1,0 +1,14 @@
+"""Read saved notes."""
+import os
+
+NOTES_DIR = "notes"
+
+
+def list_notes():
+    return sorted(os.listdir(NOTES_DIR))
+
+
+def read_note(name):
+    """Return a note's text; name comes straight from the request URL."""
+    with open(os.path.join(NOTES_DIR, name)) as f:
+        return f.read()
