@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
 status: executing
-last_updated: "2026-12-06T22:10:00.000Z"
-last_activity: 2026-12-06 -- 71-09 complete (R1-R3 + R2b: all 10 rows PASS; IN-07 → candidate b8a09096; guard fix headblob.py → candidate fc82a735 gated offline + CI; backlog 999.52); next 71-10
+last_updated: "2026-12-07T00:30:00.000Z"
+last_activity: 2026-12-06 -- 71-10 in progress: R4, R5, R6 recorded (rulings in 71-LIVE-PLAN.md); PR-CARRY silent finding loss reproduced offline, owner ruled fix now (fail closed) → new candidate needed; next: PR-CARRY-FIX spec, RED test, fix, offline gates, CI, S0 recheck, R6 PR re-runs, then X, E and the verdict (Task 3)
 progress:
   total_phases: 6
   completed_phases: 5
@@ -25,9 +25,9 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 ## Current Position
 
 Phase: 71 (release-gate-publication-readiness) — EXECUTING
-Plan: 10 of 12 (71-10 next: sessions R4, R5, R6, X, E on candidate fc82a735)
+Plan: 10 of 12 (71-10 in progress on candidate fc82a735: R4–R6 done; PR-CARRY-FIX ruled — new candidate, gates and R6 re-runs before X and E)
 Status: Executing Phase 71
-Last activity: 2026-12-06 -- 71-09 complete (R1-R3 + R2b: all 10 rows PASS; IN-07 → candidate b8a09096; guard fix headblob.py → candidate fc82a735 gated offline + CI; backlog 999.52); next 71-10
+Last activity: 2026-12-06 -- 71-10 in progress: R4, R5, R6 recorded (rulings in 71-LIVE-PLAN.md); PR-CARRY silent finding loss reproduced offline, owner ruled fix now (fail closed) → new candidate needed; next: PR-CARRY-FIX spec, RED test, fix, offline gates, CI, S0 recheck, R6 PR re-runs, then X, E and the verdict (Task 3)
 
 ## Operator Next Steps
 
