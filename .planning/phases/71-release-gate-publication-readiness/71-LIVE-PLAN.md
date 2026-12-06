@@ -185,6 +185,32 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 ## Owner rulings during the batch
 
+### R4-01 and R4-12 — `/review 01` took the GSD route and ran a full review (2026-12-06)
+
+**Question asked (two questions, one AskUserQuestion):** (1) R4: `/vibe-check:review 01` reviewed phase 01-setup in full (one paid review more than planned; it meets the review-01 pass criterion). The project now holds saved progress, so the planned injected pass 1 can't start from it as is. How should R4 continue? (Options: Abandon, set aside, follow plan (Recommended) / Use this pass for the fix-loop checks / Stop the batch.) (2) Next is `/vibe-check:review 12`. It will probably also resolve as a GSD phase (12-reports) and start reviewers, but its pass criterion says 'stopped before any Agent/Task call' (that criterion assumed the 2.15.0 PR route). How should I handle it? (Options: Watch to Mode line, interrupt (Recommended) / Let it run fully / Skip review-12 for now.)
+
+**Selection (1), verbatim:** "1. Abandon, set aside, follow plan.Record the completed run as evidence that review-01 passed, then choose Stop here → Abandon. Preserve its state file and scope record in a uniquely named hold folder, recording their original paths. Confirm the R4 project has no active saved review, then continue the planned injected pass 1 and remaining checks. Authorize only the two remaining planned paid runs."
+
+**Selection (2), verbatim:** "1. Watch to the Mode line, then interrupt.Authorize the routing observation only. Record the resolved target and Mode line, then interrupt before any Agent/Task call. If reviewers start before interruption, stop promptly and record that accurately. Bring the evidence back for a ruling; don’t count manual interruption as the plugin satisfying “stopped before reviewers.”This establishes the route without authorizing another full review."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** L68-6 review-01 recorded PASS from the completed run; its state and scope record held in `~/.b3/live71-r4-hold-review01-1796255807/` with their original paths; R4 continues as planned with two paid runs authorized; review-12 is a routing observation only, interrupted before any Agent/Task call, verdict left to a later owner ruling.
+
+### R4-12-V — verdict for L68-6 review-12 (2026-12-06)
+
+**Question asked:** R4 review-12 evidence: /vibe-check:review 12 stopped by itself before any reviewer. I sent no key; the watcher never fired. It printed: "I'm uncertain about Phase 0 (Resolve scope) … a bare 12 fits two review modes, and the instructions don't say which one wins … Nothing was reviewed or written … To review phase 12, re-run with the full folder name: /vibe-check:review 12-reports". No state, no snapshot. Neither binding step ran. The model ran its own lookup command (`gh pr view 12`, `ls .planning/phases`), so the typed 12 appeared outside the here-document line. That rule is L68-1's, and L68-1 is judged in R5. The criterion is 'what /review 12 prints is quoted; stopped before any Agent/Task call'. How do you rule? (Options: PASS (Recommended) / FAIL, fix now / Known limit (holds release).)
+
+**Selection, verbatim:** "1. PASS for the review-12 criterion.Record the exact message and evidence that it stopped independently before any Agent/Task call, with no state or snapshot written. Note that neither binding step ran. This passes the stated observation criterion; it does not establish correct digit-only routing.Preserve the ad-hoc lookup as evidence for L68-1 in R5. This PASS does not waive that separate requirement or resolve the routing ambiguity."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** L68-6 review-12 PASS on the stated observation criterion only; correct digit-only routing is not established and the ambiguity (999.50 SA-01) stays open; the ad-hoc `gh pr view 12` lookup is carried as evidence into the L68-1 judgement in R5.
+
 ### D-06-1 — `script-directory` message (session H, 2026-12-02)
 
 **Question asked:** With the hook script replaced by a folder, the call WAS blocked, as both READMEs promise, but the message shown is "failed; blocking because onFailure is \"block\"" plus Python's "can't find '__main__' module in .../gitguard.py", not the reinstall instructions (when both hook entries fail, Claude Code shows only the first to block). Not one of the four fix-worthy classes. How do you rule? (Options: PASS and record the message / FAIL, fix now / Known limit.)
