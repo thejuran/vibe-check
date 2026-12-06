@@ -243,6 +243,30 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** R1 attempt 1 recorded as not reached. Authorized once: pass 3 and pass 4 in repo A with bugs, security and language-python; then the edit, then Close out. If the deferral reopens again: stop and report, no further retry. A standing deferral must exist for R2 (L66-1) before R2 starts.
 
+### R3-RETRY — clean tree stopped R3 process 1 at Phase 0 (2026-12-06)
+
+**Question asked:** "R3 process 1 was an invalid run. In default mode a review stops at 'No changes to review' whenever the working tree is clean, before it looks at saved state, so the start question never appeared (nothing ran or was written). Can I add one small uncommitted edit in the R3 project and run process 1 again, then process 2? Neither should start reviewers."
+
+**Selection, verbatim:** "1. Yes, add an edit and rerun.Authorize one trivial uncommitted edit in the R3 copy, preserving the saved state being tested. Record the clean-tree attempt as invalid due to setup. Rerun process 1 with Stop, then process 2 non-interactively. Verify that neither starts reviewers and record any state changes against the planned expectations."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** the clean-tree attempt is recorded as an invalid run; one uncommitted comment line added in the R3 copy (saved state untouched); process 1 and process 2 ran once each.
+
+### CLEAN-TREE — committed work after the saved review is skipped on a clean tree (2026-12-06)
+
+**Question asked:** "A product behavior this surfaced, not one of the listed checks: after you commit your work, a plain /vibe-check:review says 'No changes to review' even when the saved review has never seen those commits. They're only picked up when there are also uncommitted changes, or after a fix-loop rerun. It's documented in the Phase 0 instructions, so it looks deliberate rather than new in 2.16. What should happen with it?" (options: note it in the backlog / treat it as a release blocker / it's intended, no action)
+
+**Selection, verbatim:** "1. Note it in the backlog.It’s a potentially confusing gap, but the evidence points to existing behavior rather than a 2.16.0 regression.Record a post-2.16.0 backlog item: a plain review on a clean working tree ignores commits not covered by saved review state. Include the reproduction and observed scope rules. Decide whether to review those commits or clearly explain that they remain unreviewed. No candidate change or release hold."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** ROADMAP backlog item 999.52. No candidate change; no release hold.
+
 ### R3-SETUP — the three-option question needs a feature branch (2026-12-06)
 
 **Question asked:** "R3 can't show L67-1's three-option start question in a copy of repo A. Repo A only has main, so there's no branch point to offer as a wider start, and the plugin correctly shows a two-option question with 'No wider start exists'. How should R3 be set up?" (options: feature branch, real pass / feature branch, edited state / run as planned on main)

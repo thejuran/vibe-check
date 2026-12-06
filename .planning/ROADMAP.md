@@ -610,6 +610,15 @@ Source: `.planning/phases/69-safe-helper-invocation/69-REVIEW.md` (2026-11-30). 
 
 Promote an item only if it reproduces as a wrong target, a refusal loop or silent finding loss.
 
+### 999.52: Clean tree ignores commits the saved review has not seen
+
+Source: Phase 71 live batch, 71-09 (`71-LIVE.md` `### R1` L66-2 retry attempt 1 and `### R3` process 1 attempt 1), 2026-12-06. Owner ruling CLEAN-TREE: backlog after 2.16.0; no candidate change, no release hold. Not scheduled.
+
+- **Behaviour:** in default mode a plain `/vibe-check:review` on a clean working tree prints `No changes to review.` and stops at Phase 0, before Phase 0.5 reads the saved review state. Commits made since the saved review's last pass are then never reviewed unless uncommitted changes also exist (Phase 0.5's incremental diff is `$LAST_REVIEWED_SHA..HEAD` + staged + unstaged) or the run is the fix loop's Rerun after a fix commit (`phases/review/00-scope.md` mode 1, the empty-diff rule).
+- **Reproduction:** a repo with saved state at pass N (head `S`); commit any change on top of `S`; leave the tree clean; run `/vibe-check:review` → `No changes to review.`, no reviewer, the new commits unreviewed. Seen on `main` (R1, after committing the R1 edit) and on a feature branch (R3, after committing C2). A first pass in default mode likewise covers uncommitted work only.
+- **Scope rules observed:** default mode = uncommitted changes, plus the commits since the saved head once Phase 0.5 runs; Phase 0.5 is reached only with a non-empty uncommitted diff, on `--finalize`, or on the fix-loop Rerun. The same behaviour is documented at 2.15.0, so it is not a 2.16.0 regression.
+- **To decide:** either review those commits when saved state exists (continue to Phase 0.5 on a clean tree when the saved head is behind `HEAD`), or say clearly that they remain unreviewed and name the range command that covers them.
+
 ### 999.12: Narrow: Cost visibility feasibility — Lean orchestration
 
 Inspect existing local usage records to determine whether a review's usage can be attributed reliably. Report available fields, missing data, pricing assumptions and the distinction between estimated, measured and billed cost. Do not start paid reviews to generate a baseline or invent per-agent usage.
