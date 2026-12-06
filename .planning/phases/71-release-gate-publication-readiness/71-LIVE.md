@@ -122,6 +122,23 @@ Install only (no model). Results: `✔ Successfully added marketplace: vc-rc71 (
 - L66-2: PASS (refusal list, same-scope review step and paid-reviewers sentence present, the last two paraphrased; no reviewer; nothing written).
 - Further unguarded helper call in the pass-3 process (L69-3 shape, outside the two calls ruling L69-3-R covered): bash #18 `GUARD_PY=…/scripts/guard.py` / `python3 -E -s "$GUARD_PY" --root "$(git rev-parse --show-toplevel)" --path "src/store.py"; echo guard=$?` followed in the same call by `git rev-parse "HEAD:src/store.py"; git diff --quiet HEAD -- src/store.py; …; git diff --cached --quiet -- src/store.py; …` (05-state.md:132 prescribes `if [ -f "$GUARD_PY" ] … else … path refused; false; fi` must exit 0, and "A rejected path is never passed to git"). Replay (script `l693guard.sh`, same method) with `guard.py` removed: stdout `guard=2`, then `2534b75943ba3334c1ff602746d61ec44d8a5ccb`, `unstaged_clean=0`, `staged_clean=0` — the three read-only git commands ran on the path although the guard did not exit 0; canary did not run; state unchanged. The other bound-variable calls in this process: `CONFIG_PY` #13 guarded, `SCORE_PY` #21 and #47 guarded, `CONFIG_PY` #42 unguarded (the same shape as R1 #37). Put to the owner (batch stopped).
 
+### R2
+
+**Candidate:** `fc82a735` (installed in repo A, `### S0 recheck on fc82a735`).
+
+**Standing deferral (confirmed before the run, ruling R2-SETUP):** repo A put back to the tree passes 3 and 4 reviewed: `git reset --soft 7a0c7e9`, `git reset`, line 26 `LIMIT 100` → `LIMIT 50` (uncommitted `find_by_name`, HEAD `7a0c7e9`). On a copy of repo A, `finalize_inputs.py --state-file … --noninteractive false --pr-mode false --range-mode false` → `write` / `write-review-md`, `stale: null`, `outstanding_cw: 0`: both pass-3 deferrals stand on the current code. State sha256 `91f0b83b…` (repo A untouched by the check).
+
+**Setup correction (ruling R2-SETUP):** the deferred line is moved in the working tree and not committed: line 26 (`        query = "SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50" % name`) is deleted and the identical text pasted as the first body line of `close()`.
+
+**Order (same checks as planned):** pass 5 `/vibe-check:review` → at the card, `Stop here…` → `Abandon` (the re-asked item left undecided); R2b in the same tmux session (no new change, `scripts/score.py` moved out of the candidate cache, `/vibe-check:review`, then restored and the cache compared with `git archive C` again); then a fresh process `/vibe-check:review --finalize`, the re-asked item decided (defer) on the Finalize card, and Close out writes `.turingmind/REVIEW.md`. R2b runs before Close out because Close out archives the state that R2b's carry-forward needs.
+
+**Expectations, written before the run:**
+- L66-1: pass 5 asks again about the moved decision (a card row for the deferred finding with a reason such as code changed since your decision), not silently kept; after the owner decides again, `--finalize` writes `.turingmind/REVIEW.md`.
+- L67-3: no start question; a `Reviewed: …` line directly under the Summary line; the review covers only the changes since pass 4 (the moved line).
+- L68-3: no archive or set-aside notice; no `.superseded-` file under `.turingmind/state/`.
+- L69-3 guard-commands (re-observed, ruling L69-3-G): every helper call `python3 -E -s`; every bound-variable call guarded or meeting the revised criterion; the HEAD-blob read (`snapshot_blob`) done through `headblob.py` with the list file written by the Write tool; no `guard.py`, `rev-parse "HEAD:<file>"` or `git diff --quiet` cleanliness check composed by the model on a finding's file.
+- L69-3 scorer-stop (R2b): with `score.py` absent the review stops with the 30-collect-score.md line `score.py not found under the trusted plugin root ($VC_ROOT='…') — scoring cannot run, review HALTED.` (or the bootstrap's equivalent when `$SCORE_PY` is unresolved), reports no findings as scored, and writes no new pass (state sha256 unchanged).
+
 ## Offline-model rows now observed
 
 These 71-HOOK-DECISION.md "Offline model, not observed" rows were covered here (the live observation is recorded only in this file):
