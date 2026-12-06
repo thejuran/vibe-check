@@ -4,13 +4,13 @@ vibe-check adds two code-review commands to Claude Code. Each review runs severa
 
 ## Install
 
-Claude Code 2.1.275 or later can install it in one step:
+vibe-check needs Claude Code 2.1.328 or later. Install it in one step:
 
 ```
 /plugin install vibe-check --marketplace thejuran/marketplace
 ```
 
-On any version you can add the marketplace first, then install:
+Or add the marketplace first, then install:
 
 ```
 /plugin marketplace add thejuran/marketplace
