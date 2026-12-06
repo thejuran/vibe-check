@@ -148,6 +148,10 @@ Install only (no model). Results: `✔ Successfully added marketplace: vc-rc71 (
 
 **Verdicts so far:** L67-3 PASS; L68-3 PASS; L69-3 guard-commands re-observed on `fc82a735`: PASS on the revised criterion (every bound-variable call guarded; the HEAD-blob read through `headblob.py`; no hand-composed guard or git read); L66-1: the re-ask part observed (rows #1 and #2) — Close out after the owner decides again not yet run; L69-3 scorer-stop: FAIL against the criterion as written (prescribed line not printed; the stop came before the carry-forward path) — the outcome it protects held (no reviewer, no report, no state write). Batch stopped for the owner (D-06); owner ruling L69-3-S revised the criterion to behaviour → PASS.
 
+**Close out after deciding again (L66-1), 2026-12-06:** before it, repo A was copied for R3 (`cp -R` to `~/.b3/live71-r3-1796255807`, see `### R3`). Fresh process: tmux `live71-R2f`, session id `f55c4132-9f4a-41c7-ac9c-91f025161c38`, transcript sha256 `56c894dd13b8ee64fb951149c1903f1bb378b0483e93008d509953510e8cacd9`, usage input 84, cache creation 224,416, cache read 4,754,097, output 27,214. `/vibe-check:review --finalize` → Finalize card `Finalize — 4 undecided finding(s) listed below (4 critical/warning, 0 needs-verification, 0 medium).` with rows #1 and #2 `… code next to it changed since your decision on pass 3 (was: deferred — …)`. Typed `defer 1,2,3,4 -- live check L66-1: decided again after the move`, reason tab the same text, `Submit answers`. Gate `{"action": "write", "reason": "no outstanding findings; finalization may proceed", …}`; printed `✓ Finalize: the review is closed as APPROVED.` and `Saved review history was moved aside to .turingmind/state/format-53/live71-a-1796255807-main.json.archived-2026-12-06.` `.turingmind/REVIEW.md` written (`# Code Review — live71-a-1796255807/main`, `**Passes:** 5 (0× deep-review, 5× review)`, `**Final verdict:** ✅ APPROVED`). 18 helper calls, all `python3 -E -s`; 1 bound-variable call, guarded; 0 Agent/Task calls. Closed with `/exit`.
+
+L66-1: PASS (the moved decision was asked again at pass 5 and not kept; Close out wrote REVIEW.md only after it was decided again).
+
 ## Offline-model rows now observed
 
 These 71-HOOK-DECISION.md "Offline model, not observed" rows were covered here (the live observation is recorded only in this file):
@@ -161,7 +165,7 @@ These 71-HOOK-DECISION.md "Offline model, not observed" rows were covered here (
 
 | Check | Sub-row | Session | Observed (short quote) | Verdict |
 |---|---|---|---|---|
-| L66-1 | - | R2 | re-ask observed on `fc82a735`: both moved deferrals back on the pass-5 card (`code next to it changed since your decision on pass 3 (was: deferred — …)`); Close out after deciding again not yet run (batch stopped) | PENDING |
+| L66-1 | - | R2 | pass 5 asked both moved deferrals again (`code next to it changed since your decision on pass 3 (was: deferred — …)`), not kept; after `defer 1,2,3,4 -- live check L66-1: …` on the Finalize card, Close out wrote `.turingmind/REVIEW.md` (`✅ APPROVED`) and archived the state (candidate `fc82a735`) | PASS |
 | L66-2 | - | R1 | retry (ruling L66-2-R): `Cannot finalize — 2 decision(s) were made on code that has changed since the review:` + both rows `(deferred; that line changed)`; same-scope step and paid-reviewers sentence paraphrased; 0 Agent/Task; no REVIEW.md; state sha256 unchanged. Attempt 1 not reached (deferral reopened, `"cause": "joined"`) | PASS |
 | L67-1 | - | R3 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
 | L67-2 | - | R3 | not yet run (71-09 / 71-10; held for the owner's usage go, ruling U-1) | PENDING |
