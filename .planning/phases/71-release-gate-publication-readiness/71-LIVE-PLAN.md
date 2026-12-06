@@ -243,6 +243,18 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** R1 attempt 1 recorded as not reached. Authorized once: pass 3 and pass 4 in repo A with bugs, security and language-python; then the edit, then Close out. If the deferral reopens again: stop and report, no further retry. A standing deferral must exist for R2 (L66-1) before R2 starts.
 
+### R3-SETUP — the three-option question needs a feature branch (2026-12-06)
+
+**Question asked:** "R3 can't show L67-1's three-option start question in a copy of repo A. Repo A only has main, so there's no branch point to offer as a wider start, and the plugin correctly shows a two-option question with 'No wider start exists'. How should R3 be set up?" (options: feature branch, real pass / feature branch, edited state / run as planned on main)
+
+**Selection, verbatim:** "Feature branch, real pass (Recommended)"
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** setup correction to the `## Sessions` row R3. In the R3 copy of repo A: a branch `feat` from `main` (`7a0c7e9`), the change committed there (C1), one real `/vibe-check:review` pass on `feat` (one paid round of three reviewers) so the saved state is genuine; then the private scope-trust note removed, one more commit (C2), and R3's two processes as planned. Criteria for L67-1 and L67-2 unchanged.
+
 ### L69-3-S — scorer stop came at startup in its own words (2026-12-06)
 
 **Question asked:** "L69-3 scorer-stop failed as written. With score.py removed, the review stopped at startup: no reviewer, no report, state unchanged. It explained in its own words rather than printing the prescribed 'score.py not found … review HALTED' line, and it never reached the scoring step where that line lives. How do you rule?" (options: revise to behavior / fix now / known limit, keep required)

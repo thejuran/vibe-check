@@ -152,6 +152,16 @@ Install only (no model). Results: `✔ Successfully added marketplace: vc-rc71 (
 
 L66-1: PASS (the moved decision was asked again at pass 5 and not kept; Close out wrote REVIEW.md only after it was decided again).
 
+### R3
+
+**Project:** `~/.b3/live71-r3-1796255807`, a `cp -R` of repo A taken after R2 pass 5 and before the L66-1 Close out (state then at pass 5, sha256 `d85da98d…`). In the copy: the private scope-trust note `.git/vibe-check/scope-trust/6da1e6c21e9aff3aab95cd6c513ca57f609dcf003d3b25e87a24738252045350.json` removed (the folder is now empty); the copied state renamed to the key this folder resolves to, `.turingmind/state/format-53/live71-r3-1796255807-main.json` (bytes unchanged). Setup correction (ruling R3-SETUP): branch `feat` from `main` (`7a0c7e9`), the working change committed as `4a1feb7 store: find_by_name and close changes` (C1). Candidate `fc82a735` installed at local scope (record gitCommitSha `fc82a735…`, projectPath the R3 copy; `vibe-check@thejuran` already disabled there through the copied local settings); provenance `diff -r` against `~/.b3/live71-export-fc82a735` empty. Project auto-memory folder absent.
+
+**Plan:** setup pass `/vibe-check:review` on `feat` (one paid round; `Stop here…` → `Abandon`) so `live71-r3-1796255807-feat.json` holds a genuine pass with `head_sha` C1; then the private note it records is removed (literal path) and one more commit (C2) added; then process 1 (`/vibe-check:review`, answer Stop) and process 2 (`TURINGMIND_NONINTERACTIVE=1`, `/vibe-check:review`).
+
+**Expectations, written before the run (from 05-state.md at the candidate):**
+- L67-1: before any Agent/Task call, one AskUserQuestion led by `vibe-check cannot confirm where this review last stopped: this review started before vibe-check could confirm its starting point, or its saved state came from another machine, a fresh clone or the repository itself.`, giving the saved commit (C1, first 7) and `starting there would skip {{n}} commit(s) touching {{m}} file(s)`, with the options `Review from the branch point with the main branch (7a0c7e9, {{files}} files changed since)`, `Use the saved commit anyway (C1)`, `Stop — review nothing`. Answering Stop prints `Stopped — nothing was reviewed and no state was written. To review a range you choose, run \`/vibe-check:review <commit>..HEAD\`.`; no Agent/Task call; state sha256 unchanged.
+- L67-2: with `TURINGMIND_NONINTERACTIVE=1`, the saved commit, the wider start and the skip counts are printed, then `Non-interactive mode — the saved starting point of this review is unconfirmed and no one can be asked, so nothing was reviewed and no reviewer was started. …`; no AskUserQuestion, no Agent/Task call, state sha256 unchanged.
+
 ## Offline-model rows now observed
 
 These 71-HOOK-DECISION.md "Offline model, not observed" rows were covered here (the live observation is recorded only in this file):
