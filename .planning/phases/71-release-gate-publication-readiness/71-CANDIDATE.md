@@ -1,14 +1,18 @@
 # Phase 71 release candidate
-candidate: b8a09096ee50c1aee2810eb25fd3c4f5671de67c
-parent: 9500f76c (test(71-09)), on top of cf3f66d7
+candidate: fc82a7356eba05294848fa7eef078677cfe0ac1c
+parent: f44d26b5 (test(71-09) headblob RED), on top of b8a09096
 version: 2.16.0
-plugins/vibe-check tree: 080efb545c0318f8a30c77d3d27829059dccc8c9
-suite_on_candidate: 5647 passed, 0 failed, 3 skipped (pytest -q -p no:cacheprovider -rs plugins/vibe-check/scripts .github/scripts docs/design/lean-v2.15/tools, repo root, macOS; 71-09 G1 re-run)
-ci: https://github.com/thejuran/vibe-check/actions/runs/47686321163 — offline (3.11) success, offline (3.14) success
+plugins/vibe-check tree: ea51df2e46f67c313b512117c38daffd98f4c5ed
+suite_on_candidate: 5667 passed, 0 failed, 3 skipped (pytest -q -p no:cacheprovider -rs plugins/vibe-check/scripts .github/scripts docs/design/lean-v2.15/tools, repo root, macOS; 71-09 G1 re-run, 71-REPLAY.md section 2c)
+ci: https://github.com/thejuran/vibe-check/actions/runs/47697525277 — offline (3.11) success, offline (3.14) success
 
 Later gates read C from the `candidate:` line above (`sed -n 's/^candidate: //p'`). After C only `.planning` files may change.
 
-## C (71-09 IN-07 ruling)
+## C (71-09 L69-3-G ruling)
+
+`fc82a7356eba05294848fa7eef078677cfe0ac1c` fix(71-09): path validation and the three HEAD reads behind one helper (headblob.py) at all four sites. Two commits on top of `b8a09096`: `f44d26b5` test (`test_headblob.py`, RED) and `fc82a735` fix (new `scripts/headblob.py`; `phases/review/05-state.md`, `20-dispatch.md`, `30-collect-score.md`, `50-fix-loop.md` call it; locks moved). Spec 71-GUARD-FIX.md; fix diff reviewed in 71-CANDIDATE-REVIEW.md fix round 6; offline gates in 71-REPLAY.md section 2c. The owner authorized this candidate's offline gates, CI, install recheck and the live L69-3 observation in R2 (71-LIVE-PLAN.md, ruling L69-3-G). R1 verdicts carried forward from `b8a09096` where the changed step is not a dependency: L69-SA01, L70-2 review-codex-line, L66-2.
+
+## Superseded: b8a09096 (71-09 IN-07 ruling)
 
 `b8a09096ee50c1aee2810eb25fd3c4f5671de67c` fix(71-09): plugin README install section states the 2.1.328 minimum, not 2.1.275 (IN-07 ruling). Two commits on top of `cf3f66d7`: `9500f76c` test (`install_version_problems`: the install section must state `vibe-check needs Claude Code 2.1.328 or later.`, name no other Claude Code version and not say "any version"; three mutants) and the fix (plugin README install section: `vibe-check needs Claude Code 2.1.328 or later. Install it in one step:` and `Or add the marketplace first, then install:`). Shipped change: two lines of the plugin README; no script, hook or manifest byte changed, and the root README is unchanged. The owner chose "Fix now, new candidate" (offline gates and CI) and then authorized the S0 install recheck (71-LIVE-PLAN.md, rulings IN-07 and S0-b8). Offline gates in 71-REPLAY.md section 2b; fix diff reviewed in 71-CANDIDATE-REVIEW.md fix round 5.
 

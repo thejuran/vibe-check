@@ -333,4 +333,21 @@ Security review: no security-relevant change. The diff changes documentation tex
 |---|---|---|---|
 | 5 | `cf3f66d7..b8a09096` | none | loop closed |
 
+## Fix round 6: review of the fix diff (L69-3-G, headblob.py)
+
+Owner ruling L69-3-G (71-LIVE-PLAN.md): put file-name validation and the three git reads behind one helper invocation; validation before any read; a missing helper runs none. Spec 71-GUARD-FIX.md. Implemented by a fresh agent in the main checkout (`f44d26b5` test, RED: 61 failed, 9 passed against the pre-fix tree; `fc82a735` fix). Diff reviewed: `git diff b8a09096..fc82a735 -- . ':(exclude).planning'` (10 files, +953 −33).
+
+Code review (inline, by the executing session): 0 critical, 0 warning, 2 info.
+- `headblob.py`: per name, `PATH_RE`, then a shape rule (no empty, `.` or `..` part unless the name starts `./` or `../`), then the guard command in-process (`finalize_inputs._guard_command_accepts`), and only then `rev-parse HEAD:<name>` and the two `diff --quiet` checks through `finalize_inputs._git` (argv lists, no shell, timeout); the repo root is read lazily after the first name passes the shape checks and is never a name. An empty root makes the guard refuse. Output `{name: {valid, blob, clean, head_blob}}`; exit 3 with one stderr line and empty stdout for an unreadable or malformed list; one boundary `except Exception` that writes the exception type only. `finalize_inputs.py` is unchanged.
+- The four sites share one fence: `if HEAD_BLOBS=$(python3 -E -s "$VC_ROOT/scripts/headblob.py" --paths-file "<paths-file>") && [ -n "$HEAD_BLOBS" ]; then … else printf 'HEAD_BLOBS={}\n'; echo "vibe-check: headblob.py failed — every HEAD blob is null" >&2; fi`, after a `mktemp` list-file fence; the list is written with the Write tool, so no name from the reviewed diff reaches a command line. A missing, empty or failing helper → `HEAD_BLOBS={}` → every file invalid; the prose says never to run `guard.py`, `rev-parse HEAD:<file>` or the cleanliness checks by hand. 20-dispatch.md's `fix_commit` `git log` now runs only for a file the step-1 call printed `"valid": true` for.
+- Tests: valid path (clean / unstaged / staged / absent at HEAD), rejected names (`a b.py`, `$(touch X).py`, `-x`, `../outside.py`, `src/../a.py`, absolute) with a recording `git` shim proving no git argv names them, missing / empty helper and empty `$VC_ROOT` running each site's fence under bash and zsh (no git run, every name null), malformed list, subfolder parity with `finalize_inputs.head_blobs`, and three helper mutants (read before validating, skip the guard, skip the shape rule) each tripping the rejected-name lock; five prose mutants trip the site lock.
+- IN-09 (info): live R1 showed the Write tool can refuse a just-created `mktemp` file until it is Read first (`Couldn't write file`). At these sites an unwritten list makes the helper exit 3 → `HEAD_BLOBS={}` → every blob null: fail closed, but that pass's blob-bound re-checks are lost. Not changed.
+- IN-10 (info): the `vc.XXXXXX` list files are not removed (as Close out's `BLOBFILE`); 50-fix-loop.md needs its list after the batch. Not changed.
+
+Security review: the change narrows what reviewed-diff text can reach. File names now go only through a JSON file into argv-list git calls after validation; no new shell interpolation, no new network or write path; the helper runs with `-E -s` like every other helper. No finding.
+
+| Round | Diff | Must-fix findings | Outcome |
+|---|---|---|---|
+| 6 | `b8a09096..fc82a735` | none | loop closed |
+
 Open owner stops: 0

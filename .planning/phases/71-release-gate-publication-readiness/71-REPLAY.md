@@ -132,7 +132,30 @@ The only shipped change since `cf3f66d7` is the plugin README's install section 
 | G5 | stdlib gate | `38 shipped .py files; third-party imports: none`, exit 0 | PASS |
 | G6 | validator, clean exports of `v2.15` and `b8a09096` | v2.15: `✘ Validation failed`, README_MISSING, ICON_MISSING, hosts not declared (as before); b8a09096: `Hosts: api.github.com (declared)`, `✔ These checks found nothing to report`, `✔ Validation passed` | PASS |
 | G7 | hook matrix | Python 3.14.5: `104 passed, 115 deselected, 162 subtests passed`; Python 3.11.14 venv (uv, pytest 9.0.3) first on PATH: `104 passed, 115 deselected, 162 subtests passed`; failing-ID sets equal and empty | PASS |
-| G12 | CI on b8a09096 | run 47686321163: offline (3.11) success, offline (3.14) success (each `5643 passed, 2 skipped, 5 deselected, 2 warnings, 10431 subtests passed`; skip guard matches the recorded 2 for each version; left-out list matches the recorded five) | PASS |
+| G12 | CI on b8a09096 (superseded by section 2c) | run 47686321163: offline (3.11) success, offline (3.14) success (each `5643 passed, 2 skipped, 5 deselected, 2 warnings, 10431 subtests passed`; skip guard matches the recorded 2 for each version; left-out list matches the recorded five) | PASS |
+
+## 2c. Gates re-run on fc82a735 (71-09, 2026-12-06; owner ruling L69-3-G)
+
+The shipped change since `b8a09096`: new helper `scripts/headblob.py` (path validation, then the HEAD blob and two cleanliness reads), and the four instruction sites that read a file's HEAD blob (`phases/review/05-state.md`, `20-dispatch.md`, `30-collect-score.md`, `50-fix-loop.md`) now call it instead of composing `guard.py` and the three git reads by hand; locks moved in `test_helper_invocation_safe.py`, `test_helper_consumers.py`, `test_carry_state.py`, `.github/scripts/test_stdlib_only.py`; new `test_headblob.py` (`f44d26b5` RED, `fc82a735` fix; spec 71-GUARD-FIX.md). `git diff --quiet fc82a735 HEAD -- . ':(exclude).planning'` held before every run (`TREE_OK`). G1 ran alone.
+
+| # | Gate | Result on fc82a735 | Verdict |
+|---|---|---|---|
+| G1 | full offline suite (same command) | `5667 passed, 3 skipped, 2 warnings, 10439 subtests passed in 1522.32s` — the 3 recorded macOS skips (`test_closeout_fresh.py:1638`, `:1630`, `test_scope_trust.py:1204`); +20 passed = `test_headblob.py` | PASS |
+| G2 | the 5 CI-left-out ids | `5 passed, 10 subtests passed` | PASS |
+| G3 | 66 `-k "DifferentialV215 or only_intended"` | `21 passed, 5152 deselected, 438 subtests passed` | PASS |
+| G3 | 66 `test_closeout_fresh.py` | `90 passed, 2 skipped, 613 subtests passed` | PASS |
+| G3 | 66 Finalize `-k only_intended` | `3 passed, 89 deselected, 397 subtests passed` | PASS |
+| G3 | 67 | `18 passed, 161 deselected, 9 subtests passed` | PASS |
+| G3 | 68 | `24 passed, 150 deselected, 25 subtests passed` | PASS |
+| G3 | 69 | `24 passed, 41 deselected, 261 subtests passed` (subtests 285 → 261: two prose guard commands removed, so the per-site candidate-side subtests shrink; passed count unchanged) | PASS |
+| G3 | 69 + hook `differ` | `13 passed, 100 deselected, 207 subtests passed` (231 → 207, same reason) | PASS |
+| G3 | 70 `listed_differences` | `3 passed, 110 deselected, 86 subtests passed` (102 → 86, same reason) | PASS |
+| G3 | 70 locks | `542 passed, 500 subtests passed` | PASS |
+| G4 | scorer replay vs d5acc19 | exit 0; runs compared 170, runs differing 0, runs differing (allowed) 0 | PASS |
+| G5 | stdlib gate | `39 shipped .py files; third-party imports: none`, exit 0 (+1: `headblob.py`) | PASS |
+| G6 | validator, clean exports of `v2.15` and `fc82a735` | v2.15: `✘ Validation failed`, README_MISSING, ICON_MISSING, hosts not declared (as before); fc82a735: `Hosts: api.github.com (declared)`, `✔ These checks found nothing to report`, `✔ Validation passed` | PASS |
+| G7 | hook matrix | Python 3.14.5: `104 passed, 115 deselected, 162 subtests passed`; Python 3.11.14 venv first on PATH: `104 passed, 115 deselected, 162 subtests passed`; failing-ID sets equal and empty | PASS |
+| G12 | CI on fc82a735 | run 47697525277: offline (3.11) success, offline (3.14) success (each `5663 passed, 2 skipped, 5 deselected, 2 warnings, 10458 subtests passed`; skip guard matches the recorded 2 for each version; left-out list matches the recorded five) | PASS |
 
 ## 3. Earlier differentials unchanged (Phases 66 to 70)
 
