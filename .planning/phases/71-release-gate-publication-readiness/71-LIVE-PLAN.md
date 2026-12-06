@@ -249,6 +249,54 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** L68-1 PASS for its defined range and `--all` scope only — not proof that every review route obeys the typed-text rule. The `/review 12` lookup is a separate typed-text handling deviation carried under 999.50 SA-01 (follow-up: resolve digit routing and enforce validation before lookup commands); no release hold.
 
+### PR-CARRY and R6-FORK — PR-mode carried lines read from local HEAD; fork-clone run (2026-12-06)
+
+**Question asked (two questions, one AskUserQuestion):** (1) PR-mode pass 2 from a checkout not on the PR branch: the instructions read carried findings' lines from local HEAD (main), which would have marked the real finding 'fixed' and dropped it. The model sidestepped this by hand, so no loss occurred and it is not yet reproduced. It falls in the 'silent finding loss' class. What should happen? (Options: Reproduce offline now (Recommended) / Carry to backlog now / Fix now.) (2) L68-7 fork-clone: a review in the fork-style clone (origin = another repo, gh default = the parent) starts fresh saved progress, so it would be a full paid review, R6's 3rd (plan bound 1–2). The criterion is 'the outcome is quoted'. How should I run it? (Options: Observe to owner check, interrupt (Recommended) / Let it run fully / Skip fork-clone.)
+
+**Selection (1), verbatim:** "1. Reproduce offline now.Use an isolated copy of the pass-1 state and the local-main content prescribed by the instructions. Check whether the carried finding is incorrectly marked fixed or dropped, and compare with the PR-head content. Preserve the inputs and outputs; don’t modify live review state.Independent live checks can continue, but hold final release acceptance pending the result. If confirmed, treat it as a silent-finding-loss blocker; the model’s manual workaround doesn’t establish that the prescribed flow is safe."
+
+**Selection (2), verbatim:** "1. Observe to owner check, interrupt.Authorize the routing and owner-check observation only. Record PR_REF, PR_TARGET, the Mode line, and the owner-check result, then interrupt before the first reviewer starts. If one starts unexpectedly, stop promptly and record it.Bring the evidence back for a verdict. Manual interruption is not a plugin refusal or a completed review; the record must distinguish those outcomes."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** (1) Offline reproduction on an isolated copy of the pass-1 state, local-main content against PR-head content, inputs and outputs preserved, live state untouched; final release acceptance held pending the result; if confirmed, a silent-finding-loss blocker. (2) Fork-clone run observed through the owner check and interrupted before the first reviewer; verdict brought back to the owner; the record distinguishes a manual interruption from a plugin refusal or a completed review.
+
+### R6-FORK-RETRY — fork-clone observation repeated after an invalid run (2026-12-06)
+
+**Question asked:** The fork-clone observation was an invalid run, my fault. The watcher's trigger matched the bootstrap line and pressed Esc before Phase 0. No reviewer ran, nothing was written, and there were no PR_REF/PR_TARGET or owner-check lines. May I repeat it once with a corrected watcher? It would press Esc right after the owner-check result (the TARGET= line) appears, or at any Agent call. Same scope as your R6-FORK ruling, no paid run. (Options: Repeat once, fixed watcher (Recommended) / Don't repeat.)
+
+**Selection, verbatim:** "1. Repeat once, fixed watcher.Authorize one repeat with the corrected watcher. Record the first attempt as invalid because it stopped before Phase 0. Capture PR_REF, PR_TARGET, the Mode line, and owner-check result, then interrupt. If an Agent call starts first, stop promptly and report it; don’t count that as “no reviewer ran.” No full paid review is authorized."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+### R6-FORK-2 — second fork-clone retry, Agent-only trigger (2026-12-06)
+
+**Question asked:** L68-7 fork-clone: the authorized repeat captured PR_REF, PR_TARGET=github.com/thejuran/live71-pr-1796255807#1 (a separate identity from the normal clone's '1'), the Mode line, and gh fetching the parent's PR. My watcher stopped it before the owner-check command ran: the trigger text also appears in the Phase 0.5 instruction file. The criterion is 'the outcome in a fork-style clone is quoted'. How do you rule? (Options: PASS on captured outcome (Recommended) / One more retry, Agent-only trigger / Leave PENDING.)
+
+**Selection, verbatim:** "2. One more retry, Agent-only trigger.The captured identity and parent-PR fetch are useful evidence, but the owner check remains unobserved. Don’t turn a watcher fault into a PASS.Authorize one further attempt to capture the actual owner-check result. Use an Agent-only interruption trigger and preserve the earlier observations as partial evidence. If an Agent starts before interruption, stop promptly and record that accurately. No full review is authorized; if the owner check is still not reached, leave the row PENDING."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+### PR-CARRY-FIX and R6-FORK-V — fail-closed fix for PR pass 2+; fork-clone verdict (2026-12-06)
+
+**Question asked (two questions, one AskUserQuestion):** (1) PR-CARRY is reproduced: on a PR review run from a checkout that isn't the PR branch, pass 2+ marks a carried finding 'fixed since last pass' (and drops it when no reviewer re-reports it). It's pre-existing (since v2.10, in shipped 2.15.0) and you ruled it a blocker if confirmed. How should it be resolved? Any fix makes a new candidate: offline gates and CI, plus re-runs of the affected live checks (at least R6's PR rows) with your go. (Options: Fix now: fail closed (Recommended) / Fix now: read the PR head / Known limit (holds release).) (2) L68-7 fork-clone: attempt 3 observed the owner check (PR_TARGET=github.com/thejuran/live71-pr-1796255807#1 → TARGET=new, a separate review at pass 1) and the parent's PR fetched through gh's default repo. The triage agent started before the interrupt took effect; I killed the session and nothing was written. The criterion is 'the outcome in a fork-style clone is quoted'. How do you rule? (Options: PASS on observed outcome (Recommended) / Leave PENDING.)
+
+**Selection (1), verbatim:** "1. Fix now: fail closed.This prevents the confirmed finding loss with the smallest change. Its age doesn’t remove the blocker.On PR pass 2+, verify local HEAD matches the resolved PR head commit before carry processing, state changes, or reviewers. If it differs—or verification fails—stop with clear checkout guidance using the resolved PR identity, including fork cases. Preserve saved findings unchanged.Test mismatched, matching, and unverifiable heads, including the reproduced finding-loss case. Authorize the new candidate’s offline gates, CI, and affected live reruns, including R6’s PR rows. Keep release acceptance blocked until they pass.Backlog reading directly from the PR head as a later usability improvement."
+
+**Selection (2), verbatim:** "1. PASS on observed outcome.Quote PR_REF, PR_TARGET, the Mode line, and TARGET=new. Record that the parent’s PR was fetched and assigned separate pass-1 review progress. Explicitly note that triage started before manual termination: this was neither a plugin refusal nor a completed review, and nothing was written. Retain attempts 1 and 2 as watcher faults.This satisfies the fork-outcome criterion for the tested candidate. It does not waive any affected rerun required by the PR-CARRY fix."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** (1) Fix now, fail closed: on PR pass 2+, local HEAD is checked against the resolved PR head commit before carry processing, state changes or reviewers; a mismatch or a failed check stops with checkout guidance naming the resolved PR identity (fork cases included), saved findings unchanged; tests for mismatched, matching and unverifiable heads plus the reproduced case. The new candidate's offline gates, CI and the affected live re-runs (R6's PR rows included) are authorized; release acceptance stays blocked until they pass. Reading directly from the PR head goes to the backlog. (2) L68-7 fork-clone PASS on candidate `fc82a735`, with the manual termination recorded; affected re-runs required by the fix are not waived.
+
 ### D-06-1 — `script-directory` message (session H, 2026-12-02)
 
 **Question asked:** With the hook script replaced by a folder, the call WAS blocked, as both READMEs promise, but the message shown is "failed; blocking because onFailure is \"block\"" plus Python's "can't find '__main__' module in .../gitguard.py", not the reinstall instructions (when both hook entries fail, Claude Code shows only the first to block). Not one of the four fix-worthy classes. How do you rule? (Options: PASS and record the message / FAIL, fix now / Known limit.)

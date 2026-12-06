@@ -619,6 +619,13 @@ Source: Phase 71 live batch, 71-09 (`71-LIVE.md` `### R1` L66-2 retry attempt 1 
 - **Scope rules observed:** default mode = uncommitted changes, plus the commits since the saved head once Phase 0.5 runs; Phase 0.5 is reached only with a non-empty uncommitted diff, on `--finalize`, or on the fix-loop Rerun. The same behaviour is documented at 2.15.0, so it is not a 2.16.0 regression.
 - **To decide:** either review those commits when saved state exists (continue to Phase 0.5 on a clean tree when the saved head is behind `HEAD`), or say clearly that they remain unreviewed and name the range command that covers them.
 
+### 999.53: PR review reads carried lines from the PR head (usability, after the fail-closed fix)
+
+Source: Phase 71 live batch, 71-10 (`71-LIVE.md` `### R6` process 2 and `### PR-CARRY offline reproduction`), 2026-12-06. Owner ruling PR-CARRY-FIX: the release fix fails closed (PR pass 2+ stops unless local HEAD is the PR head commit); reading directly from the PR head is this later usability item. Not scheduled.
+
+- **Behaviour today:** 30-collect-score.md step 0 and the HEAD-blob reads (`headblob.py`) read the local `HEAD`; on a PR review whose checkout is not the PR branch, a carried finding's line is read from the wrong commit (reproduced: marked `fixed since last pass`; dropped when no reviewer re-reports it). Pre-existing since v2.10.
+- **Improvement:** on the PR route, read carried lines and HEAD blobs from the resolved PR head commit, so pass 2+ works without `gh pr checkout`.
+
 ### 999.12: Narrow: Cost visibility feasibility — Lean orchestration
 
 Inspect existing local usage records to determine whether a review's usage can be attributed reliably. Report available fields, missing data, pricing assumptions and the distinction between estimated, measured and billed cost. Do not start paid reviews to generate a baseline or invent per-agent usage.
