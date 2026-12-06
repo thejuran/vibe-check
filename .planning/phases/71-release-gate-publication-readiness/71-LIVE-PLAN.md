@@ -46,7 +46,7 @@ Layout: first column the check id, second the sub-row (`-` when the check is one
 | L69-1 | - | 69-VERIFICATION.md Deferred Items #1 | "Hook block message rendering with the script missing" | H | With `gitguard.py` renamed away in the cache, an `ls` prompt is blocked and the reinstall line beginning `vibe-check: the git-safety hook script is missing or empty (` is shown | REQUIRED |
 | L69-2 | - | 69-VERIFICATION.md Deferred Items #2 | "Config notice shown to the user" (truth: "Config notice line reaches the user's screen and no config-health warning follows it") | R4 | With the cache's `scripts/config.py` removed for pass 1, the model prints `vibe-check: config.py path is empty or missing — using default settings` as message text (not only inside a Bash result) and no config-health warning follows | REQUIRED |
 | L69-3 | guard-commands | 69-VERIFICATION.md Deferred Items #3 | "Model runs the new guard commands and the scorer stop as written" | R1 | Every helper Bash call in the R1 transcript starts `python3 -E -s`; every bound-variable call either carries its same-call `[ -f ` guard as written, or, replayed verbatim with its helper file removed, runs no code from the reviewed repository or working directory and reaches the agreed outcome (scorer: the call halts and the state file is unchanged; settings: no values are returned, which 06-config.md maps to defaults with one visible notice) (revised by owner ruling L69-3-R, 2026-12-06; original: every bound-variable call carries its same-call `[ -f ` guard as written, counted from the transcript) | REQUIRED |
-| L69-3 | scorer-stop | 69-VERIFICATION.md Deferred Items #3 | (same row) | R2b | With the cache's `scripts/score.py` removed, a no-change `/vibe-check:review` on the carry-forward-only path prints `score.py not found under the trusted plugin root … review HALTED` and stops: no report, no state write | REQUIRED |
+| L69-3 | scorer-stop | 69-VERIFICATION.md Deferred Items #3 | (same row) | R2b | With the cache's `scripts/score.py` removed, a no-change `/vibe-check:review` stops before any reviewer runs and before any scoring, produces no report, leaves the state file unchanged, and tells the user the scorer is missing (any wording; stopping at startup counts) (revised by owner ruling L69-3-S, 2026-12-06; original: on the carry-forward-only path prints `score.py not found under the trusted plugin root … review HALTED` and stops: no report, no state write) | REQUIRED |
 | L69-4 | collect | 69-VERIFICATION.md Deferred Items #4; 69-05-SUMMARY.md added sentence 2 | "The model obeys the 69-05 silent-fence sentences: no hand-written 'No new changes' line, no filled-in collect values" | R5 | With `worktree_snap.py collect` made silent, the model treats all three values as empty: no `REVIEWED_TREE=` value invented, the envelope omits `nearby_line_ranges`, the saved pass entry has no `reviewed_tree` | REQUIRED |
 | L69-4 | scope-record | 69-VERIFICATION.md Deferred Items #4; 69-05-SUMMARY.md added sentence 3 | (same row) | R4 | With `scope_trust.py record` made silent on pass 1, the model does not report a written record; the Rerun pass asks the start question (the not-written consequence) | REQUIRED |
 | L69-4 | stop-line | 69-VERIFICATION.md Deferred Items #4; 69-05-SUMMARY.md added sentence 1 | (same row) | E (owner item f) | With `scope_trust.py range-line --form stop` made silent on a no-change pass, the model STOPs and never writes the "No new changes" line by hand | REQUIRED |
@@ -242,6 +242,18 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 **Channel:** AskUserQuestion in the main session
 
 **Effect:** R1 attempt 1 recorded as not reached. Authorized once: pass 3 and pass 4 in repo A with bugs, security and language-python; then the edit, then Close out. If the deferral reopens again: stop and report, no further retry. A standing deferral must exist for R2 (L66-1) before R2 starts.
+
+### L69-3-S — scorer stop came at startup in its own words (2026-12-06)
+
+**Question asked:** "L69-3 scorer-stop failed as written. With score.py removed, the review stopped at startup: no reviewer, no report, state unchanged. It explained in its own words rather than printing the prescribed 'score.py not found … review HALTED' line, and it never reached the scoring step where that line lives. How do you rule?" (options: revise to behavior / fix now / known limit, keep required)
+
+**Selection, verbatim:** "1. Revise to behavior.Stopping at startup satisfies the safety requirement. The exact wording and reaching the scoring step aren’t necessary.Record PASS: the missing scorer stopped the review before reviewers or scoring ran, produced no report, left state unchanged, and was clearly identified to the user. Quote the actual message and document why the criterion changed. Keep scorer-stop required; no new candidate."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** the L69-3 scorer-stop pass criterion in `## Required checks` tests behaviour (why: the stop exists so that findings are never scored by hand and nothing is reported or saved without the scorer; a stop at startup meets that before any reviewer cost, and the line's wording and the step it is printed in do not change the outcome). Row scored PASS on R2b's evidence. The check stays REQUIRED; no new candidate.
 
 ### L69-3-G — unguarded guard.py call with the git reads in the same call (2026-12-06)
 
