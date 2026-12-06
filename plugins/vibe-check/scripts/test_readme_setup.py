@@ -86,6 +86,11 @@ PYTHON_MISSING_SENTENCE = (
 # `icon` is not read by Claude Code). It is the first Required item in both
 # setup sections, so the parity lock keeps the two READMEs equal.
 MIN_SUPPORTED_ITEM = "- Claude Code 2.1.328 or later, installed and signed in."
+# The plugin README's install section states the same minimum and names no
+# lower Claude Code version (IN-07 owner ruling, 71-09): "2.1.275 or later can
+# install it in one step" read as enough to run the plugin.
+INSTALL_HEADING = "## Install"
+INSTALL_MIN_SENTENCE = "vibe-check needs Claude Code 2.1.328 or later."
 MIN_CLAUDE_CODE_SENTENCE = (
     "This blocking needs Claude Code 2.1.295 or later. The plugin's network "
     "disclosure needs Claude Code 2.1.328 or later.")
@@ -629,6 +634,21 @@ def plugin_hook_paragraph(text):
     return ""
 
 
+def install_version_problems(install):
+    """The install section states `INSTALL_MIN_SENTENCE`, names no other
+    Claude Code version and does not say "any version" (IN-07)."""
+    problems = []
+    if INSTALL_MIN_SENTENCE not in _collapse(install):
+        problems.append("install section does not state the minimum Claude "
+                        "Code version")
+    for version in re.findall(r"Claude Code (\d+\.\d+\.\d+)", install):
+        if version != "2.1.328":
+            problems.append("install section names Claude Code %s" % version)
+    if "any version" in install.lower():
+        problems.append("install section says any version")
+    return problems
+
+
 def plugin_readme_problems(text):
     problems = []
     if prose_word_count(text) < 40:
@@ -643,6 +663,7 @@ def plugin_readme_problems(text):
         problems.append("license section missing")
     if "/plugin install vibe-check" not in text:
         problems.append("no marketplace install line")
+    problems.extend(install_version_problems(section(text, INSTALL_HEADING)))
     runs = section(text, RUNS_HEADING)
     if not runs.strip():
         problems.append("no section on what it runs, sends and fetches")
@@ -1137,6 +1158,30 @@ class PluginReadme(_Live):
         self.assertIn(
             "unqualified claim that the hook never affects the main session",
             plugin_readme_problems(mutated))
+
+    def test_install_minimum_removed_mutant(self):
+        text = self.plugin()
+        mutated = _replace_once(self, text, INSTALL_MIN_SENTENCE + " ", "")
+        self.assertIn("install section does not state the minimum Claude "
+                      "Code version", plugin_readme_problems(mutated))
+
+    def test_install_old_one_step_line_mutant(self):
+        text = self.plugin()
+        mutated = _replace_once(
+            self, text, INSTALL_MIN_SENTENCE + " Install it in one step:",
+            "Claude Code 2.1.275 or later can install it in one step:")
+        problems = plugin_readme_problems(mutated)
+        self.assertIn("install section names Claude Code 2.1.275", problems)
+        self.assertIn("install section does not state the minimum Claude "
+                      "Code version", problems)
+
+    def test_install_any_version_mutant(self):
+        text = self.plugin()
+        mutated = _replace_once(
+            self, text, "Or add the marketplace first",
+            "On any version you can add the marketplace first")
+        self.assertIn("install section says any version",
+                      plugin_readme_problems(mutated))
 
     def test_blocking_consequence_removed_mutant(self):
         text = self.plugin()
