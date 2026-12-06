@@ -317,4 +317,20 @@ Security review: no security-relevant change. The diff changes documentation tex
 |---|---|---|---|
 | 4 | `0842472a..cf3f66d7` | none | loop closed |
 
+## IN-07 owner ruling (71-09, 2026-12-06)
+
+Asked in the main session with AskUserQuestion: "IN-07: the plugin README now says the minimum is Claude Code 2.1.328, but the line next to it still says '2.1.275 or later can install it in one step'. A reader could take that to mean 2.1.275 is enough. What should happen?" (options: fix now, new candidate / leave as is / defer to backlog). Selection, verbatim: "Fix now, new candidate (Recommended)". The option stated that the offline gates and CI run again before any live session.
+
+## Fix round 5: review of the fix diff (IN-07)
+
+Diff reviewed: `git diff cf3f66d7..b8a09096 -- . ':(exclude).planning'`: `plugins/vibe-check/README.md` (two lines of the install section) and `plugins/vibe-check/scripts/test_readme_setup.py` (`INSTALL_HEADING`, `INSTALL_MIN_SENTENCE`, `install_version_problems` called from `plugin_readme_problems`, three mutants).
+
+Code review (inline, by the executing session; the diff is two README lines plus one test check): 0 critical, 0 warning, 0 info. The RED commit `9500f76c` failed the live plugin-README test and the three new mutants (and the two tests that run `plugin_readme_problems` on the live text); after the fix `test_readme_setup.py` 93 passed. The new sentence states the same minimum as the setup section's first Required item, so the README no longer offers two Claude Code versions without saying which one is required. The one-step command itself needs 2.1.275, which is below the stated minimum, so the instruction stays true. The root README has no install section with a version and is unchanged; the setup-section parity lock is unaffected. `git grep "2\.1\.275\|any version"` outside `.planning` and the test file finds nothing shipped.
+
+Security review: no security-relevant change. The diff changes documentation text and a test only; no shipped runtime code, hook, manifest or script changed.
+
+| Round | Diff | Must-fix findings | Outcome |
+|---|---|---|---|
+| 5 | `cf3f66d7..b8a09096` | none | loop closed |
+
 Open owner stops: 0

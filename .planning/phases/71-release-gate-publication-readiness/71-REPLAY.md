@@ -111,6 +111,29 @@ The only shipped change since `0842472a` is one README line in each README (`- C
 | G7 | hook matrix | Python 3.14.5: `104 passed, 115 deselected, 162 subtests passed`; Python 3.11.14 venv first on PATH: `104 passed, 115 deselected, 162 subtests passed`; failing-ID sets equal and empty | PASS |
 | G12 | CI on cf3f66d7 | run 47005514284: offline (3.11) success, offline (3.14) success (each `5640 passed, 2 skipped, 5 deselected, 10431 subtests passed`; skip guard matches the recorded 2 for each version; left-out list matches the recorded five) | PASS |
 
+## 2b. Gates re-run on b8a09096 (71-09, 2026-12-06)
+
+The only shipped change since `cf3f66d7` is the plugin README's install section (`Claude Code 2.1.275 or later can install it in one step:` → `vibe-check needs Claude Code 2.1.328 or later. Install it in one step:`; `On any version you can add the marketplace first, then install:` → `Or add the marketplace first, then install:`) plus its lock in `test_readme_setup.py` (`9500f76c` RED, `b8a09096` fix; owner ruling IN-07). `git diff --quiet b8a09096 HEAD -- . ':(exclude).planning'` held before every run (`TREE_OK`). G1 ran alone; nothing else wrote into the repository while it ran.
+
+| # | Gate | Result on b8a09096 | Verdict |
+|---|---|---|---|
+| G1 | full offline suite (same command) | `5647 passed, 3 skipped, 2 warnings, 10412 subtests passed in 1043.28s` — skips: `test_closeout_fresh.py:1638`, `test_closeout_fresh.py:1630`, `test_scope_trust.py:1204` (the 3 recorded macOS skips); +3 passed = the three new install-section mutants | PASS |
+| G2 | the 5 CI-left-out ids | `5 passed, 10 subtests passed` | PASS |
+| G3 | 66 `-k "DifferentialV215 or only_intended"` | `21 passed, 5132 deselected, 438 subtests passed` | PASS |
+| G3 | 66 `test_closeout_fresh.py` | `90 passed, 2 skipped, 613 subtests passed` | PASS |
+| G3 | 66 Finalize `-k only_intended` | `3 passed, 89 deselected, 397 subtests passed` | PASS |
+| G3 | 67 | `18 passed, 161 deselected, 9 subtests passed` | PASS |
+| G3 | 68 | `24 passed, 150 deselected, 25 subtests passed` | PASS |
+| G3 | 69 | `24 passed, 41 deselected, 285 subtests passed` | PASS |
+| G3 | 69 + hook `differ` | `13 passed, 100 deselected, 231 subtests passed` | PASS |
+| G3 | 70 `listed_differences` | `3 passed, 110 deselected, 102 subtests passed` | PASS |
+| G3 | 70 locks | `542 passed, 500 subtests passed` (539 at `cf3f66d7`; +3 = the new mutants in `test_readme_setup.py`) | PASS |
+| G4 | scorer replay vs d5acc19 | exit 0; runs compared 170, runs differing 0, runs differing (allowed) 0 | PASS |
+| G5 | stdlib gate | `38 shipped .py files; third-party imports: none`, exit 0 | PASS |
+| G6 | validator, clean exports of `v2.15` and `b8a09096` | v2.15: `✘ Validation failed`, README_MISSING, ICON_MISSING, hosts not declared (as before); b8a09096: `Hosts: api.github.com (declared)`, `✔ These checks found nothing to report`, `✔ Validation passed` | PASS |
+| G7 | hook matrix | Python 3.14.5: `104 passed, 115 deselected, 162 subtests passed`; Python 3.11.14 venv (uv, pytest 9.0.3) first on PATH: `104 passed, 115 deselected, 162 subtests passed`; failing-ID sets equal and empty | PASS |
+| G12 | CI on b8a09096 | run 47686321163: offline (3.11) success, offline (3.14) success (each `5643 passed, 2 skipped, 5 deselected, 2 warnings, 10431 subtests passed`; skip guard matches the recorded 2 for each version; left-out list matches the recorded five) | PASS |
+
 ## 3. Earlier differentials unchanged (Phases 66 to 70)
 
 Run from `plugins/vibe-check/scripts` on C.

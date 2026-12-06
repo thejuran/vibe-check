@@ -207,6 +207,42 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** 71-09 and 71-10 do not start until the owner confirms in the main session that a weekly reset has been used.
 
+### U-1 go — weekly reset used (2026-12-06)
+
+**Question asked:** "Your ruling U-1 holds the paid review sessions in 71-09 (R1–R3) and 71-10 (R4–R6, X, E) until you confirm a weekly usage reset has been used. Have you used one, and can these sessions start now?"
+
+**Selection, verbatim:** "Yes, reset used — start"
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`)
+
+**Effect:** the U-1 hold is lifted; 71-09 and 71-10 may run.
+
+### IN-07 — install line names 2.1.275 (2026-12-06)
+
+**Question asked:** see 71-CANDIDATE-REVIEW.md, "IN-07 owner ruling".
+
+**Selection, verbatim:** "Fix now, new candidate (Recommended)"
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** new candidate `b8a09096ee50c1aee2810eb25fd3c4f5671de67c` (plugin README install section only). Offline gates G1 to G7 re-run on it (71-REPLAY.md section 2b) and CI run 47686321163. Sessions H and P are not repeated: no hook, script or manifest byte changed between `cf3f66d7` and `b8a09096` (`git diff --stat cf3f66d7 b8a09096 -- plugins/vibe-check/hooks plugins/vibe-check/scripts plugins/vibe-check/.claude-plugin` lists only `test_readme_setup.py`, which the hook does not load).
+
+### S0-b8 — install recheck on b8a09096 (2026-12-06)
+
+**Question asked:** "IN-07 makes a new candidate (b8a09096). The install check (L70-1, session S0) passed on the old candidate cf3f66d7. Can I repeat it on b8a09096 the same way the SA-01 fix did? …"
+
+**Selection, verbatim:** "Yes, recheck S0 (Recommended)"
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** S0 / L70-1 is rechecked once on `b8a09096` (71-LIVE.md `### S0 recheck on b8a09096`).
+
 ### SA-01 — older Claude Code and the new fields (carried from 71-07; 2026-12-02)
 
 **Question asked:** 2.16.0 adds three settings that only newer Claude Code understands (hook "onFailure" needs 2.1.295+, manifest "network" needs 2.1.328+, plus "icon"). Today the READMEs only say that blocking needs 2.1.295+. Nobody has checked what an older Claude Code does with these settings. If it rejects them, the plugin or its safety hook may silently not load. Related: on older Claude Code a hook that times out lets the call through. How do you want to handle it? (Options: accept as is / state a minimum version / observe an older install.)

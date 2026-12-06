@@ -1,14 +1,18 @@
 # Phase 71 release candidate
-candidate: cf3f66d70046ddd943f019cb9edb44b5f856120e
-parent: 7471a1ae (test(71-08)), on top of 0842472a
+candidate: b8a09096ee50c1aee2810eb25fd3c4f5671de67c
+parent: 9500f76c (test(71-09)), on top of cf3f66d7
 version: 2.16.0
-plugins/vibe-check tree: d62c8c386b50146cde8134f444a4488bbc834e14
-suite_on_candidate: 5644 passed, 0 failed, 3 skipped (pytest -q -p no:cacheprovider -rs plugins/vibe-check/scripts .github/scripts docs/design/lean-v2.15/tools, repo root, macOS; 71-08 G1 re-run)
-ci: https://github.com/thejuran/vibe-check/actions/runs/47005514284 — offline (3.11) success, offline (3.14) success
+plugins/vibe-check tree: 080efb545c0318f8a30c77d3d27829059dccc8c9
+suite_on_candidate: 5647 passed, 0 failed, 3 skipped (pytest -q -p no:cacheprovider -rs plugins/vibe-check/scripts .github/scripts docs/design/lean-v2.15/tools, repo root, macOS; 71-09 G1 re-run)
+ci: https://github.com/thejuran/vibe-check/actions/runs/47686321163 — offline (3.11) success, offline (3.14) success
 
 Later gates read C from the `candidate:` line above (`sed -n 's/^candidate: //p'`). After C only `.planning` files may change.
 
-## C (71-08 SA-01 ruling)
+## C (71-09 IN-07 ruling)
+
+`b8a09096ee50c1aee2810eb25fd3c4f5671de67c` fix(71-09): plugin README install section states the 2.1.328 minimum, not 2.1.275 (IN-07 ruling). Two commits on top of `cf3f66d7`: `9500f76c` test (`install_version_problems`: the install section must state `vibe-check needs Claude Code 2.1.328 or later.`, name no other Claude Code version and not say "any version"; three mutants) and the fix (plugin README install section: `vibe-check needs Claude Code 2.1.328 or later. Install it in one step:` and `Or add the marketplace first, then install:`). Shipped change: two lines of the plugin README; no script, hook or manifest byte changed, and the root README is unchanged. The owner chose "Fix now, new candidate" (offline gates and CI) and then authorized the S0 install recheck (71-LIVE-PLAN.md, rulings IN-07 and S0-b8). Offline gates in 71-REPLAY.md section 2b; fix diff reviewed in 71-CANDIDATE-REVIEW.md fix round 5.
+
+## Superseded: cf3f66d7 (71-08 SA-01 ruling)
 
 `cf3f66d70046ddd943f019cb9edb44b5f856120e` fix(71-08): both setup sections state the plugin-wide minimum, Claude Code 2.1.328 or later (SA-01 ruling). Two commits on top of `0842472a`: `7471a1ae` test (the Required list must name the minimum; removed and lowered mutants) and `cf3f66d7` fix (both READMEs: `- Claude Code 2.1.328 or later, installed and signed in.`). Shipped change: one line in each README; no script, hook or manifest byte changed. The owner authorized this candidate's offline gates, CI and the install recheck (71-LIVE-PLAN.md, ruling SA-01). Fix diff reviewed in 71-CANDIDATE-REVIEW.md fix round 4.
 
