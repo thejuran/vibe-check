@@ -211,6 +211,44 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** L68-6 review-12 PASS on the stated observation criterion only; correct digit-only routing is not established and the ambiguity (999.50 SA-01) stays open; the ad-hoc `gh pr view 12` lookup is carried as evidence into the L68-1 judgement in R5.
 
+### R5-SETUP — R5 runs in the R3 copy (2026-12-06)
+
+**Question asked:** R5 setup. The archive-notice check (L68-4) needs a range review to start on saved progress owned by a default review. Repo A has none active: R2's Close out archived it. Which setup should R5 use? It covers the range review, the Close out refusal and the --all estimate. In every option the --all gate gets Cancel. (Options: Use the R3 copy (Recommended) / Colliding branches, seeded state / Colliding branches, real default run.)
+
+**Selection, verbatim:** "1. Use the R3 copy.Authorize R5 in the R3 copy using its real saved default-review progress. Verify that progress is active and main..feat contains the intended changes. Run the range review, observe the archive notice, test the Close out refusal, then inspect the --all estimate and choose Cancel. One paid review, as planned.Record this as a setup correction. It tests replacement of default-review progress by a range review; it does not establish coverage of colliding branch names."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** R5 runs in `~/.b3/live71-r3-1796255807` on branch `feat` (setup correction); L68-4 tests replacement of default-review progress by a range review, not colliding branch names.
+
+### L68-2-R5 and L68-4-N — range quoting and the late archive notice (2026-12-06)
+
+**Question asked (two questions, one AskUserQuestion):** (1) L68-2 range: the criterion says every later range git call uses the printed literal inside double quotes. One extra, self-made command ran `git log --oneline main..feat` unquoted. Every prescribed call was quoted, and the range checker admits only safe characters, so nothing could split or run. How do you rule? (Options: PASS, revised to behaviour (Recommended) / FAIL, fix now / Known limit (holds release).) (2) L68-4 archive-notice: the set-aside happened correctly and the .superseded file exists. The user saw the notice only at the end of the review, paraphrased: archived, where it's kept, and open findings not carried forward. The '/review <start>..HEAD' advice was missing. That meets the criterion's wording ('prints the set-aside notice (saying open findings are not carried forward)'). How do you rule? (Options: PASS with note (Recommended) / FAIL, fix now / Known limit (holds release).)
+
+**Selection (1), verbatim:** "1. PASS, revised to behavior, provided the extra call used the exact range already validated.Require every later range call—including improvised calls—to use the validated range as one unchanged argument. Keep double quoting required in prescribed commands. Record git log --oneline main..feat as a quoting deviation that preserved the required behavior, with the validator evidence supporting that conclusion.Don’t exempt improvised commands from validation. This accepts the observed safe invocation, not unquoted ranges generally."
+
+**Selection (2), verbatim:** "1. PASS with note.Record PASS against the stated criterion: the .superseded file exists, and the notice explained where the previous review was archived and that open findings were not carried forward. Quote the actual wording. Note that it appeared after reviewers ran and omitted the re-review advice.Track earlier notice delivery and the missing advice as a follow-up. This passes the specified check without claiming the intended notice was delivered in full."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** L68-2 range criterion revised: every later range call, improvised ones included, uses the validated range as one unchanged argument, and prescribed commands keep their double quotes; the unquoted `git log --oneline main..feat` recorded as a quoting deviation that preserved the behaviour (validated literal `main..feat`, one argument). L68-4 archive-notice PASS against the stated criterion, with the late paraphrase quoted and the missing re-review advice noted; earlier notice delivery and the missing advice carried as a follow-up.
+
+### L68-1-S — typed-text rule judged on its R5 scope (2026-12-06)
+
+**Question asked:** L68-1, typed text only on the here-document line. In R5 (the criterion's scope: range and --all) it held. main..feat and --all 'src/**/*.py' / src/**/*.py appeared raw only on here-document lines. Every other occurrence came after the check fence printed RANGE=/NARROW= and was that printed literal. Carried in by your R4-12-V ruling: in the digits case /review 12, before any check fence ran, the model made its own command `ls .planning/phases …; git remote -v; gh pr view 12 --json number,title,state`, which carries the raw typed 12. It only read things and changed nothing, and the run stopped before any reviewer. How do you rule L68-1? (Options: PASS on R5 scope, carry R4 (Recommended) / FAIL, fix now / Known limit (holds release).)
+
+**Selection, verbatim:** "1. PASS on R5 scope, carry R4.Record L68-1 PASS for its defined range and --all scope. Preserve the /review 12 command as a separate typed-text handling deviation under 999.50 SA-01, with follow-up to resolve digit routing and enforce validation before lookup commands. No release hold for this observation.The reason is the check’s defined scope—not that read-only commands are inherently safe. Don’t describe this PASS as proof that every review route obeys the typed-text rule."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** L68-1 PASS for its defined range and `--all` scope only — not proof that every review route obeys the typed-text rule. The `/review 12` lookup is a separate typed-text handling deviation carried under 999.50 SA-01 (follow-up: resolve digit routing and enforce validation before lookup commands); no release hold.
+
 ### D-06-1 — `script-directory` message (session H, 2026-12-02)
 
 **Question asked:** With the hook script replaced by a folder, the call WAS blocked, as both READMEs promise, but the message shown is "failed; blocking because onFailure is \"block\"" plus Python's "can't find '__main__' module in .../gitguard.py", not the reinstall instructions (when both hook entries fail, Claude Code shows only the first to block). Not one of the four fix-worthy classes. How do you rule? (Options: PASS and record the message / FAIL, fix now / Known limit.)
