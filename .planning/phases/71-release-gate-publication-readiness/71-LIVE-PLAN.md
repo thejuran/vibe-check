@@ -243,6 +243,18 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** R1 attempt 1 recorded as not reached. Authorized once: pass 3 and pass 4 in repo A with bugs, security and language-python; then the edit, then Close out. If the deferral reopens again: stop and report, no further retry. A standing deferral must exist for R2 (L66-1) before R2 starts.
 
+### L69-3-G — unguarded guard.py call with the git reads in the same call (2026-12-06)
+
+**Question asked:** "A third unguarded helper call showed up in the L66-2 retry. The guard.py check, which makes sure a file name taken from reviewed code is safe before git reads it, ran in the same command as the git reads. With guard.py missing, all three reads still ran (read-only; nothing changed; no repo code ran). Under your revised L69-3 criterion that's a FAIL. How do you rule?" (options: fix now / known limit, keep required / reclassify as known limit)
+
+**Selection, verbatim:** "1. Fix now.The missing guard allowed the reads to proceed, so this violates the required behavior even though the observed reads caused no harm.Put filename validation and the three Git reads behind one helper invocation. Validation must succeed before any read; a missing helper must run none. Test missing-helper and rejected-name cases, plus the valid path.Authorize the new candidate’s offline gates, CI, install recheck, and live L69-3 observation in R2. Carry forward R1 verdicts only where the changed step is not a dependency, recording their original candidate. Keep L69-3 required and the release held until it passes."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session
+
+**Effect:** fix specified in 71-GUARD-FIX.md. The shared "read a file's HEAD blob the way Phase 0.5 reads `head_blob`" step (05-state.md `head_blob`, 20-dispatch.md `snapshot_blob`, 30-collect-score.md `head_blobs`, 50-fix-loop.md `$PRE_BLOBS`/`$PRE_CLEAN`/`$POST_BLOBS`/`$POST_CLEAN`) moves behind one helper invocation, so the call site the model ran (20-dispatch.md, defined by 05-state.md) and every site defined the same way are covered. New candidate: offline gates, CI, S0 install recheck, L69-3 re-observed live in R2. R1 verdicts carried forward where the changed step is not a dependency (L69-SA01, L70-2 review-codex-line, L66-2; candidate `b8a09096`), L69-3 stays FAIL until R2.
+
 ### R1-P3 — pass 3 hit "nothing to review" (2026-12-06)
 
 **Question asked:** "(Asked again: your last answer to this came through as a row of dashes.) The L66-2 retry's pass 3 never ran: on main the default review only covers uncommitted changes, and R1's edit was committed, so it stopped at 'nothing to review' with no reviewer started and nothing written. Can I un-commit R1's edit in throwaway repo A (git reset --soft to the reviewed base, keeping the code) and start pass 3 again? Then I defer, pass 4 reruns, I commit an edit to the deferred line, and run Close out." (The first asking returned only a line of dashes, which was not taken as an answer.)
