@@ -129,6 +129,15 @@ OLD_PROSE_GUARD_FILES = ("phases/shared/90-finalize.md",
                          "phases/review/50-fix-loop.md",
                          "phases/deep-review/01d-coverage.md",
                          "agents/codex-adversarial.md")
+# The prose guard commands still in the live files. 71-09 (ruling L69-3-G)
+# moved the 05-state.md and 50-fix-loop.md ones into scripts/headblob.py,
+# which validates a name before any git read; test_headblob.py locks that
+# helper and its four fences. The 2.15.0 reproductions above still run all
+# five old commands.
+LIVE_PROSE_GUARD_FILES = tuple(
+    rel for rel in OLD_PROSE_GUARD_FILES
+    if rel not in ("phases/review/05-state.md",
+                   "phases/review/50-fix-loop.md"))
 IN_REPO_PATH = "src/a.txt"
 
 # Marker names, one per planted module.
@@ -889,7 +898,8 @@ EXPECTED_COUNTS = {
     "phases/review/05-state.md": 11,
     "phases/review/06-config.md": 2,
     "phases/review/10-triage.md": 2,
-    "phases/review/30-collect-score.md": 8,
+    "phases/review/20-dispatch.md": 1,
+    "phases/review/30-collect-score.md": 9,
     "phases/review/40-render-all.md": 3,
     "phases/review/40-render.md": 1,
     "phases/review/45-persist.md": 2,
@@ -899,8 +909,8 @@ EXPECTED_COUNTS = {
 
 # The same calls by operand class. OTHER must stay 0.
 EXPECTED_TARGETS = {
-    "VC_ROOT": 79,
-    "GUARD_PY": 9,
+    "VC_ROOT": 83,
+    "GUARD_PY": 7,
     "CONFIG_PY": 2,
     "SCORE_PY": 1,
     "HOOK": 1,
@@ -912,10 +922,8 @@ EXPECTED_PROSE_CALLS = [
     ("agents/codex-adversarial.md", "$GUARD_PY"),
     ("phases/deep-review/01d-coverage.md", "$GUARD_PY"),
     ("phases/deep-review/2c-codex-kickoff.md", "codex_gate.py"),
-    ("phases/review/05-state.md", "$GUARD_PY"),
     ("phases/review/06-config.md", "$CONFIG_PY"),
     ("phases/review/40-render-all.md", "chunks.py"),
-    ("phases/review/50-fix-loop.md", "$GUARD_PY"),
     ("phases/shared/90-finalize.md", "$GUARD_PY"),
     ("phases/shared/90-finalize.md", "finalize_gate.py"),
 ]
@@ -1918,7 +1926,7 @@ SCORE_ENVELOPE = '{"findings": []}'
 CONFIG_SHAPE_REL = "phases/review/06-config.md"
 
 # One runnable site per bound-variable call (the 06-config.md inline shape
-# description is the twelfth call; it is not a command, so only the static
+# description is the tenth call; it is not a command, so only the static
 # lock covers it). `refusal` is the site's own refusal text and the stream it
 # goes to, for the fences that already had one in 2.15.0.
 BoundSite = namedtuple("BoundSite",
@@ -1939,7 +1947,7 @@ RUNNABLE_BOUND_SITES = (
 ) + tuple(
     BoundSite("prose-guard:" + rel, rel, "$GUARD_PY", "guard-prose",
               '"$GUARD_PY" --root', OLD_GUARD_PROSE, None)
-    for rel in OLD_PROSE_GUARD_FILES
+    for rel in LIVE_PROSE_GUARD_FILES
 ) + (
     BoundSite("config", "phases/review/06-config.md", "$CONFIG_PY", "config",
               'python3 -E -s "$CONFIG_PY"', OLD_CONFIG_LINE, None),
@@ -2327,8 +2335,8 @@ class BoundVarBehavior(unittest.TestCase):
                                                      planted, root, shell))
 
     def test_matrix_shape(self):
-        self.assertEqual(len(RUNNABLE_BOUND_SITES), 11)
-        self.assertEqual(len({s.id for s in RUNNABLE_BOUND_SITES}), 11)
+        self.assertEqual(len(RUNNABLE_BOUND_SITES), 9)
+        self.assertEqual(len({s.id for s in RUNNABLE_BOUND_SITES}), 9)
         self.assertEqual(len(BOUND_STATES) * len(SHELLS), 8)
 
     def test_unusable_path_runs_nothing(self):
@@ -2584,13 +2592,13 @@ class BoundVarDifferential(unittest.TestCase):
 
     def test_covers_every_runnable_bound_site(self):
         calls = bound_calls(all_calls())
-        self.assertEqual(len(calls), 12)
+        self.assertEqual(len(calls), 10)
         shape = [c for c in calls
                  if (c.rel, c.kind) == (CONFIG_SHAPE_REL, "prose")]
         self.assertEqual(len(shape), 1)
         runnable = {(c.rel, c.unit) for c in calls if c not in shape}
         sites = {(s.rel, bound_live_unit(s)) for s in RUNNABLE_BOUND_SITES}
-        self.assertEqual(len(RUNNABLE_BOUND_SITES), 11)
+        self.assertEqual(len(RUNNABLE_BOUND_SITES), 9)
         self.assertEqual(runnable - sites, set())
         self.assertEqual(sites - runnable, set())
         self.assertEqual(set(CHANGED_SINCE_V215)

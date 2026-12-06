@@ -281,9 +281,9 @@ def fence_key(call, calls=None):
 
 # The inventory by class. A new, moved or reclassified call changes a number.
 EXPECTED_CLASSES = {
-    "if": 51,
+    "if": 55,
     "case-rc": 13,
-    "bound": 12,
+    "bound": 10,
     "prose": 3,
     "none": 12,
 }
@@ -463,6 +463,10 @@ STATEPATH_ANSWER = {"statepath.py":
                     '{"current_path": ".turingmind/state/all.json", '
                     '"reason": ""}'}
 PHASE_ANSWER = {"scope_bind.py": ".planning/phases/01-x"}
+# The HEAD-blob read (headblob.py, 71-09): one fence in each of four files.
+PATHS_FILL = (("<paths-file>", "paths.json"),)
+HEADBLOB_HALT = "headblob.py failed"
+HEADBLOB_DONE = "HEAD_BLOBS="
 
 
 def _row(rel, script, index, substitutions=(), env=None, halt=None,
@@ -520,12 +524,18 @@ BRANCH_ROWS = [
          WIDER_FILL + (("<saved|wider>", "saved"),), halt="Review halted"),
     _row(STATE, "carry_state.py", 0, halt="I'm uncertain"),
     _row(STATE, "carry_state.py", 1, halt="I'm uncertain"),
+    _row(STATE, "headblob.py", 0, PATHS_FILL, halt=HEADBLOB_HALT,
+         done=HEADBLOB_DONE),
+    _row("phases/review/20-dispatch.md", "headblob.py", 0, PATHS_FILL,
+         halt=HEADBLOB_HALT, done=HEADBLOB_DONE),
     _row(STATE, "gitsnap.py", 0, halt="could not be taken",
          done="git-safety snapshot taken"),
     _row("phases/review/10-triage.md", "gitsnap.py", 0,
          halt="could not be taken", done="git-safety snapshot taken"),
     _row("phases/review/30-collect-score.md", "gitsnap.py", 0,
          halt="pass halted"),
+    _row("phases/review/30-collect-score.md", "headblob.py", 0, PATHS_FILL,
+         halt=HEADBLOB_HALT, done=HEADBLOB_DONE),
     _row("phases/review/30-collect-score.md", "diff_ranges.py", 0,
          (("<range source>", "git diff --no-color HEAD"),),
          halt="Review halted"),
@@ -547,6 +557,8 @@ BRANCH_ROWS = [
     _row(LOOP, "fixstage.py", 0, halt="could not run",
          done="fix preflight passed"),
     _row(LOOP, "batch_card.py", 7, halt="batch_card.py refused"),
+    _row(LOOP, "headblob.py", 0, PATHS_FILL, halt=HEADBLOB_HALT,
+         done=HEADBLOB_DONE),
     _row(LOOP, "carry_state.py", 1, halt="carry_state.py refused"),
     _row(LOOP, "fixstage.py", 1, halt="could not run",
          done="fix preflight passed"),
