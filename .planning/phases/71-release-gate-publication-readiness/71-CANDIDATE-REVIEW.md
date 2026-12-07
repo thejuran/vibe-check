@@ -369,3 +369,25 @@ Security review: the change adds no shell interpolation of untrusted text (gh ou
 | 7 | `fc82a735..1a3cf2bf` | none | loop closed |
 
 Open owner stops: 0
+
+## Fix round 8: review of the fix diff (X-LINE, codex_line.py)
+
+Owner ruling X-LINE (71-LIVE-PLAN.md): generate the Codex outcome line from the saved Codex status and the scored results inside a required command. Spec 71-XLINE-FIX.md. Implemented inline in the main session (`26c7da11` test, RED: 28 failed, 5 passed against the pre-fix tree; `902b1758` fix). Diff reviewed: `git diff 1a3cf2bf..902b1758 -- . ':(exclude).planning'` (11 files, +735 −15).
+
+Code review (inline, by the executing session): 0 critical, 0 warning, 4 info.
+- `codex_line.py`: stdlib only (argparse, json, os, sys + sibling `codex_gate.SLUGS`); argparse errors raise instead of printing usage; `--command review` → `CODEX_LINE=` (empty), exit 0; joined reads stdin only then, requires a JSON object with a `findings` list of objects (else exit 2, stdout empty, one stderr line, no traceback); N = rows whose `attribution` holds `codex-adversarial`, M = those also holding another lane; skipped accepts `SLUGS` minus `timeout`; failed accepts `cap|exit|no-result|unreadable` → the four fixed texts; off → the off line; `--mode on` prefixes `⚠ ` to skipped/failed/off only; output written as UTF-8 bytes (C locale tested).
+- `30-collect-score.md` step 4: the call runs inside the existing score fence after `SCORE_EXIT=$?`, only when it is 0, piped from `$SCORED`, with `|| :` so a missing helper or a refused input never changes `$SCORE_EXIT`, `$SCORED` or the fence's exit status (tested under bash and zsh, helper removed and empty `$VC_ROOT`; a mutant dropping `|| :` makes the fence exit non-zero). Substitution rules name only printed literals (`CODEX_COLLECT=`, `CODEX_FAIL=`, `__CODEX_UNTRANSLATABLE__`, the skip slug, `CODEX_OFF`) and `$CONFIG_CODEX`.
+- `40-render.md`: `{{CODEX_LINE}}` directly under both `{{RANGE_LINE}}` lines; empty value (`/review`) omits the line; no `CODEX_LINE=` on a deep review → the fixed text `Codex: status line could not be generated`, never a hand-written outcome. `30-codex-collect.md` step 5 keeps the four forms as the helper's definition and says never print or compose the line by hand; `commands/deep-review.md` no longer prints the off line itself.
+- Locks: inventory +1 `$VC_ROOT` call (30-collect-score.md 10, VC_ROOT 85), consumer class `none` 13 / 12 fences with a new `codex-line` degrade ruling and its safety test, stdlib 41; the 69-04 bound-variable differential against 2.15.0 now cuts the Codex-line block from the live score fence and compares the `$SCORE_PY` call only (the block is an intended addition with its own locks in `test_codex_line.py`).
+- IN-14 (info): a deviation from the spec text — a skipped line refuses the `timeout` slug (spec: every `SLUGS` value), because 30-codex-collect.md step 5 says a skipped pass never prints `timeout`; a launched pass that timed out is `failed` with `cap`/`exit`/`no-result`.
+- IN-15 (info): on pass 2+ N counts every scored row with `codex-adversarial` in its attribution, carried rows included (the old prose said "Codex findings surviving Phase-3 filtering", which carried rows also are). Not changed.
+- IN-16 (info): the placement moved from "print at the end of Phase 3" to the report under the range line (spec design); still exactly one line per deep review.
+- IN-17 (info): the RED commit's fence lock matched the scorer line exactly, but that line ends with a `# python3 … scripts/score.py` note; the lock was relaxed to a prefix match in the fix commit (test-only).
+
+Security review: the helper reads only stdin and fixed argv words, runs no subprocess, writes nothing; the fence adds no new interpolation of untrusted text (every substituted value is a fixed word or a printed literal from a fixed set, inside double quotes, re-validated by the helper); the rendered line is inert display text from a fixed template plus two integers or a sealed slug. No finding.
+
+| Round | Diff | Must-fix findings | Outcome |
+|---|---|---|---|
+| 8 | `1a3cf2bf..902b1758` | none | loop closed |
+
+Open owner stops: 0
