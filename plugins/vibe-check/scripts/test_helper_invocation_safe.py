@@ -891,7 +891,7 @@ EXPECTED_COUNTS = {
     "phases/deep-review/2c-codex-kickoff.md": 2,
     "phases/deep-review/30-codex-collect.md": 1,
     "phases/review/00-scope-all.md": 3,
-    "phases/review/00-scope.md": 7,
+    "phases/review/00-scope.md": 8,
     "phases/review/02-chunk-plan.md": 1,
     "phases/review/03-estimate-gate.md": 1,
     "phases/review/05-state-all.md": 2,
@@ -909,7 +909,7 @@ EXPECTED_COUNTS = {
 
 # The same calls by operand class. OTHER must stay 0.
 EXPECTED_TARGETS = {
-    "VC_ROOT": 83,
+    "VC_ROOT": 84,
     "GUARD_PY": 7,
     "CONFIG_PY": 2,
     "SCORE_PY": 1,

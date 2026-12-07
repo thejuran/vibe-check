@@ -281,7 +281,7 @@ def fence_key(call, calls=None):
 
 # The inventory by class. A new, moved or reclassified call changes a number.
 EXPECTED_CLASSES = {
-    "if": 55,
+    "if": 56,
     "case-rc": 13,
     "bound": 10,
     "prose": 3,
@@ -503,6 +503,10 @@ BRANCH_ROWS = [
          (("<PR reference as typed>", "1"),)),
     _row("phases/review/00-scope.md", "scope_bind.py", 1,
          (("<range as typed>", "HEAD~1..HEAD"),)),
+    _row("phases/review/00-scope.md", "prhead.py", 0,
+         (("<pr-ref>", "1"), ("<pr-target>", "1")), halt="Review halted",
+         done="PR_HEAD_CHECK=match",
+         stub={"prhead.py": "PR_HEAD_CHECK=match"}),
     _row("phases/review/00-scope.md", "scope_bind.py", 2,
          (("<arg>", "1"),), halt="Review halted", done="PHASE_DIR=",
          stub=PHASE_ANSWER),
@@ -777,9 +781,11 @@ GIT_SAFETY_HALT = "pass halted"
 
 NO_BRANCH_FENCES = [
     NoBranchFence((SCOPE, "worktree_snap.py", 0), SNAP_LITERALS, ()),
+    # The PR-head fence starts with prhead.py since 71-10 (ruling
+    # PR-CARRY-FIX); its snapshot call is still the no-branch one.
+    NoBranchFence((SCOPE, "prhead.py", 0), SNAP_LITERALS,
+                  (("<pr-ref>", "1"), ("<pr-target>", "1"))),
     NoBranchFence((SCOPE, "worktree_snap.py", 1), SNAP_LITERALS,
-                  (("<pr-ref>", "1"),)),
-    NoBranchFence((SCOPE, "worktree_snap.py", 2), SNAP_LITERALS,
                   (("<range>", "HEAD"),)),
     NoBranchFence(("phases/review/00-scope-all.md", "worktree_snap.py", 0),
                   SNAP_LITERALS, ()),

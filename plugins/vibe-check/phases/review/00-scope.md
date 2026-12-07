@@ -64,15 +64,16 @@ ALL SIX downstream scope-parsing sites classify/validate/derive scope from `$SCO
 VC_TYPED_PR_c41d
    python3 -E -s "$VC_ROOT/scripts/scope_bind.py" pr --text "$VC_TYPED" --remote "$(git remote get-url origin 2>/dev/null)" || exit 1
    ```
-   Then, in its own Bash call BEFORE the diff below, bind the PR head the reviewers will read and snapshot it:
+   Then, in its own Bash call BEFORE the diff below, bind the PR head the reviewers will read, check that this checkout is that commit, and snapshot it. `"<pr-target>"` is the literal printed after `PR_TARGET=` by the check fence above:
    ```bash
    GREPO=$(git rev-parse --show-toplevel)
    PR_HEAD=$(gh pr view "<pr-ref>" --json headRefOid --jq .headRefOid) || PR_HEAD=
    case "$PR_HEAD" in *[!0-9a-f]*) PR_HEAD= ;; esac
    [ "${#PR_HEAD}" -eq 40 ] || [ "${#PR_HEAD}" -eq 64 ] || PR_HEAD=
+   python3 -E -s "$VC_ROOT/scripts/prhead.py" --root "$GREPO" --pr-head "$PR_HEAD" --ref "<pr-ref>" --target "<pr-target>" || exit 1
    python3 -E -s "$VC_ROOT/scripts/worktree_snap.py" take --root "$GREPO" --pr-head "$PR_HEAD"
    ```
-   The head is kept only when it is a 40- or 64-hex commit id (anything else — an error message, a crafted `$(...)` — is dropped where it is bound, never passed on). It prints `REVIEWED_SNAPSHOT=<nonce>` (empty on failure, never an error); carry that printed literal to Phase 3's `worktree_snap.py collect --before` (a shell variable does not survive into a separate Bash call). Phase 3 records the pass as reviewed only if the code is still exactly what was snapshotted here; anything that moves after this point (an edit, a commit, a push) records nothing, so the next pass re-asks (999.28). Skip it on `--finalize` (`FINALIZE_MODE=1`). Then:
+   **The PR-head check runs on every PR review pass** (pass 1 included): a PR review runs only on the pull request's head commit, because findings saved by an earlier pass are rechecked against the checked-out code, and from any other commit a real finding would be reported as fixed. It passes only when it prints `PR_HEAD_CHECK=match`. On a non-zero exit — HEAD is a different commit, the head could not be read, or the helper could not run — print the fence's message as message text and STOP: no snapshot, no diff, no Phase 0.5, no saved-progress read or write, no reviewer. Saved progress is unchanged. If the fence prints neither `PR_HEAD_CHECK=match` nor a 'Review halted' message, STOP too: never continue as if the check had passed. The check is on the commit only (the checkout need not be on the pull request's branch), and saved progress stays tied to the current branch. The head is kept only when it is a 40- or 64-hex commit id (anything else — an error message, a crafted `$(...)` — is dropped where it is bound, never passed on). It prints `REVIEWED_SNAPSHOT=<nonce>` (empty on failure, never an error); carry that printed literal to Phase 3's `worktree_snap.py collect --before` (a shell variable does not survive into a separate Bash call). Phase 3 records the pass as reviewed only if the code is still exactly what was snapshotted here; anything that moves after this point (an edit, a commit, a push) records nothing, so the next pass re-asks (999.28). Skip it on `--finalize` (`FINALIZE_MODE=1`). Then:
    ```bash
    gh pr diff "<pr-ref>" --patch
    gh pr view "<pr-ref>" --json title,body,author,headRefName

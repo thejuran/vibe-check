@@ -18,8 +18,8 @@ WHAT IS PROVEN HERE.
                   short commit ids when known and `gh pr checkout "<ref>"`;
                   a bad --ref or --target exits 2 before any git command
                   runs (recording git shim).
-  Mutants         a helper that skips the head validation, or compares by
-                  prefix, trips a Helper lock.
+  Mutants         a helper that skips the head validation, or compares the
+                  short ids only, trips a Helper lock.
   Fence           the exact 00-scope.md PR-head fence under bash and zsh with
                   a fake `gh`: a mismatched head stops before the snapshot
                   (no `REVIEWED_SNAPSHOT=` line); a matching head prints both
@@ -73,6 +73,7 @@ PR_HEAD_BIND = ('PR_HEAD=$(gh pr view "<pr-ref>" --json headRefOid '
                 '--jq .headRefOid) || PR_HEAD=')
 MATCH_LINE = "PR_HEAD_CHECK=match"
 HALTED = "Review halted"
+UNREADABLE = "could not read the head commit"
 
 FAKE_GH = """#!/bin/sh
 # Stand-in for `gh` (no network): `pr view` prints $FAKE_PR_DIR/head, or
@@ -170,8 +171,6 @@ def run_helper(argv, cwd, env=None):
 
 def run_source(source, argv, cwd):
     """Run a (mutated) copy of prhead.py placed next to its siblings."""
-    folder = os.path.join(SCRIPTS_DIR, "__pycache__")
-    os.makedirs(folder, exist_ok=True)
     fd, path = tempfile.mkstemp(prefix="prhead_mutant_", suffix=".py",
                                 dir=SCRIPTS_DIR)
     try:
@@ -211,6 +210,11 @@ def helper_problems(run, repo, main_sha, pr_sha):
         rc, out, err = run(args(repo, head), repo)
         if rc != 1 or out or HALTED not in err:
             problems.append("%s: %r %r %r" % (label, rc, out, err))
+        # Only a well-formed head can be compared; anything else is reported
+        # as unreadable, never as a different commit.
+        unreadable = label not in ("different", "sha256-length")
+        if unreadable != (UNREADABLE in err):
+            problems.append("%s: wrong reason %r" % (label, err))
     return problems
 
 
@@ -302,7 +306,7 @@ class Mutants(unittest.TestCase):
 
     def test_prefix_compare_trips(self):
         self._trips("if local == pr_head:",
-                    "if local.startswith(pr_head):")
+                    "if local[:SHORT] == pr_head[:SHORT]:")
 
 
 # --- Fence ----------------------------------------------------------------
