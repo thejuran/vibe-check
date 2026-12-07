@@ -899,7 +899,7 @@ EXPECTED_COUNTS = {
     "phases/review/06-config.md": 2,
     "phases/review/10-triage.md": 2,
     "phases/review/20-dispatch.md": 1,
-    "phases/review/30-collect-score.md": 9,
+    "phases/review/30-collect-score.md": 10,
     "phases/review/40-render-all.md": 3,
     "phases/review/40-render.md": 1,
     "phases/review/45-persist.md": 2,
@@ -909,7 +909,7 @@ EXPECTED_COUNTS = {
 
 # The same calls by operand class. OTHER must stay 0.
 EXPECTED_TARGETS = {
-    "VC_ROOT": 84,
+    "VC_ROOT": 85,
     "GUARD_PY": 7,
     "CONFIG_PY": 2,
     "SCORE_PY": 1,
@@ -2066,6 +2066,10 @@ def _bound_target(site, inside):
     return IN_REPO_PATH if inside else OUTSIDE_PATH
 
 
+# The guard line that opens the score fence's Codex-line block.
+CODEX_LINE_BLOCK_OPEN = 'if [ "$SCORE_EXIT" -eq 0 ]; then'
+
+
 def bound_script(site, unit, inside=True):
     """`unit` with the placeholders its prose names filled, plus the probe
     line the consumer's next step reads."""
@@ -2078,6 +2082,15 @@ def bound_script(site, unit, inside=True):
         body += ("\nprintf 'CONFIG_EXIT=%s\\nCONFIG_JSON=%s\\n' "
                  "\"$CONFIG_EXIT\" \"$CONFIG_JSON\"")
     elif site.cls == "score":
+        # The Codex-line block after `SCORE_EXIT=$?` (71-10, ruling X-LINE)
+        # is an intended addition with its own locks in test_codex_line.py;
+        # this differential compares the `$SCORE_PY` call only, so the block
+        # is cut from the live side (absent from 2.15.0's).
+        start = body.find(CODEX_LINE_BLOCK_OPEN)
+        if start != -1:
+            close = re.compile(r"^[ \t]*fi[ \t]*$", re.M).search(body, start)
+            start = body.rfind("\n", 0, start)
+            body = body[:max(start, 0)] + body[close.end():]
         body += ("\nprintf 'SCORE_EXIT=%s\\nSCORED=%s\\n' "
                  "\"$SCORE_EXIT\" \"$SCORED\"")
     return body

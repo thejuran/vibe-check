@@ -375,7 +375,8 @@ def fence_problems(score_text):
         return ["%d fences call codex_line.py (want 1)" % len(bodies)]
     lines = [l.strip() for l in bodies[0].splitlines()]
     try:
-        score = lines.index(SCORE_CALL)
+        # The scorer line ends with a `# python3 … scripts/score.py` note.
+        score = [l.startswith(SCORE_CALL) for l in lines].index(True)
         exit_line = lines.index("SCORE_EXIT=$?")
         guard = lines.index(GUARD_OPEN)
         call = lines.index(HELPER_CALL)

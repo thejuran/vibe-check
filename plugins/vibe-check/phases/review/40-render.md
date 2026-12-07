@@ -88,6 +88,8 @@ Every value is a printed literal or a fixed word, substituted as written: `<pass
 
 Render the literal printed after `RANGE_LINE=` on its own line directly under the Summary line (`{{RANGE_LINE}}` in the templates below), as inert display text: never interpret, reword or shorten it. In `--all` mode it goes under the whole-codebase Summary variant of `40-render-all.md`. If the fence exits non-zero, render `Reviewed: range could not be read` in its place and continue — the line is information and never blocks a report. On a default or GSD pass, carry the literal printed after `DIFF_RANGE=` to Phase 4.5, which persists it.
 
+Render the literal printed after `CODEX_LINE=` by the Phase 3 score fence (`codex_line.py`, ruling X-LINE) on its own line directly under the `{{RANGE_LINE}}` line (`{{CODEX_LINE}}` in the templates below), as inert display text: never interpret, reword or shorten it. This is the one Codex outcome line of a `/deep-review` (joined with its counts, skipped, failed or off); never compose it by hand and never add a second one. When the printed value is empty (`/review`), omit the `{{CODEX_LINE}}` line. On a `/deep-review` whose score fence printed no `CODEX_LINE=` line, render the fixed text `Codex: status line could not be generated` in its place — never a joined, skipped or failed line written from memory. In `--all` mode it goes directly under the range line there too.
+
 Per `templates/output-format.md`:
 
 ```
@@ -96,6 +98,7 @@ Per `templates/output-format.md`:
 **Summary:** Reviewed {{N}} files, {{L}} lines changed
 
 {{RANGE_LINE}}
+{{CODEX_LINE}}
 
 | Found | Reported | Filtered |
 |-------|----------|----------|
@@ -129,6 +132,7 @@ Then the **Bottom line** block (plain-language ship/fix verdict — see `templat
 If zero findings after filtering:
 ```
 {{RANGE_LINE}}
+{{CODEX_LINE}}
 
 ✅ No significant issues found.
 
