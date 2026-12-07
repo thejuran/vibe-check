@@ -554,6 +554,17 @@ def prose_problems(text):
             problems.append("prose after the fence lacks %r" % needle)
     if not re.search(r"every PR review pass", text):
         problems.append("prose does not say the check runs on every pass")
+    # The check's own paragraph must carry the STOP sentence (FIX7 WR-01):
+    # later paragraphs also say STOP, so the search is limited to it.
+    lead = text.find(CHECK_PARAGRAPH_LEAD)
+    if lead == -1:
+        problems.append("the PR-head check paragraph is missing")
+    else:
+        end = text.find("\n", lead)
+        paragraph = text[lead:end if end != -1 else len(text)]
+        if STOP_SENTENCE not in paragraph:
+            problems.append("the PR-head check paragraph lacks its STOP "
+                            "sentence")
     return problems
 
 

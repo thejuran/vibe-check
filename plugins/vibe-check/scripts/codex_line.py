@@ -5,12 +5,21 @@ USAGE (the score fence of phases/review/30-collect-score.md, step 4).
     printf '%s' "$SCORED" | python3 -E -s codex_line.py
         --command <review|deep-review> --outcome <joined|skipped|failed|off>
         --detail <text> --mode <auto|on|off>
+        --envelope /dev/fd/3 3<<<"$FINDINGS_ENVELOPE_JSON"
 
     exit 0  stdout one line `CODEX_LINE=<text>`:
               joined   `✓ Codex joined — N findings (M cross-confirmed)`
-                       N = scored rows (`findings[]` on stdin) whose
-                       `attribution` holds `codex-adversarial`; M = those
-                       that also hold another lane. `--detail` empty.
+                       N = scored rows (`findings[]` on stdin) holding a
+                       member that is one of THIS pass's Codex findings:
+                       a member record equal to score.py's projection of
+                       an `agent: codex-adversarial` entry of the
+                       envelope's `findings[]` (`--envelope`, the object
+                       the scorer read). A Codex member carried from an
+                       earlier pass arrives in `carryforward`, never in
+                       `findings[]`, so it never counts (ruling REV-678,
+                       71-FIX8-REVIEW.md WR-01). M = those of the N rows
+                       whose `attribution` also holds another lane.
+                       `--detail` empty; `--envelope` required.
               skipped  `⊘ Codex skipped: <slug>`, the slug one of
                        codex_gate.SLUGS except the collection-time
                        `timeout` (a skipped pass was never launched).
@@ -21,8 +30,9 @@ USAGE (the score fence of phases/review/30-collect-score.md, step 4).
             (D-12); joined never changes. `--command review` prints
             `CODEX_LINE=` with nothing after it, whatever else it gets:
             /review never runs Codex and shows no Codex line.
-         2  anything else (unknown outcome, detail or mode; stdin on joined
-            not a JSON object with a `findings` list of objects): stdout
+         2  anything else (unknown outcome, detail or mode; on joined: stdin
+            or the envelope missing, unreadable, or not a JSON object with
+            a `findings` list of objects): stdout
             empty, one stderr line, no traceback. The helper never invents
             an outcome; the report then shows a fixed "could not be
             generated" text instead.
@@ -33,9 +43,10 @@ prose alone does not make the line appear. The score fence runs on every
 review and holds the scored rows, so the line is computed there and the
 report renders the printed literal.
 
-I/O: stdlib imports exactly {argparse, json, os, sys}, plus the sibling
-`codex_gate` (SLUGS). Reads stdin only on joined; writes UTF-8 bytes so the
-glyphs survive any locale.
+I/O: stdlib imports exactly {argparse, json, os, sys}, plus the siblings
+`codex_gate` (SLUGS) and `score` (its member projection, imported on joined
+only). Reads stdin and the envelope only on joined; writes UTF-8 bytes so
+the glyphs survive any locale.
 """
 
 import argparse
@@ -76,23 +87,55 @@ def _parse(argv):
     parser = _Parser(add_help=False)
     for name in ("--command", "--outcome", "--detail", "--mode"):
         parser.add_argument(name, required=True)
+    parser.add_argument("--envelope")
     return parser.parse_args(argv)
 
 
-def _counts(raw):
-    """(N, M) from the scored JSON bytes."""
+def _json_object_with_findings(raw, what):
     try:
         doc = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
-        raise Refused("stdin is not JSON")
+        raise Refused("%s is not JSON" % what)
     if not isinstance(doc, dict) or not isinstance(doc.get("findings"), list):
-        raise Refused("stdin has no findings list")
-    n = m = 0
+        raise Refused("%s has no findings list" % what)
     for row in doc["findings"]:
         if not isinstance(row, dict):
-            raise Refused("a findings row is not an object")
+            raise Refused("a %s findings row is not an object" % what)
+    return doc
+
+
+def _fresh_codex_keys(path):
+    """This pass's Codex findings, as score.py's member records."""
+    if not path:
+        raise Refused("joined needs --envelope")
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        raise Refused("the envelope cannot be read")
+    doc = _json_object_with_findings(raw, "the envelope")
+    import score  # sibling; its projection is the member record's own
+    return {json.dumps(score._member_ref(f), sort_keys=True)
+            for f in doc["findings"] if f.get("agent") == CODEX}
+
+
+def _counts(raw, fresh):
+    """(N, M) from the scored JSON bytes and this pass's Codex records."""
+    doc = _json_object_with_findings(raw, "stdin")
+
+    def fresh_codex(row):
+        members = row.get("members")
+        return isinstance(members, list) and any(
+            isinstance(mem, dict) and mem.get("agent") == CODEX
+            and json.dumps(mem, sort_keys=True) in fresh
+            for mem in members)
+
+    n = m = 0
+    for row in doc["findings"]:
         lanes = row.get("attribution")
-        if not isinstance(lanes, list) or CODEX not in lanes:
+        if not isinstance(lanes, list):
+            lanes = []
+        if not fresh_codex(row):
             continue
         n += 1
         if any(lane != CODEX for lane in lanes):
@@ -112,7 +155,8 @@ def line(args, read_stdin):
     if outcome == "joined":
         if detail:
             raise Refused("joined takes no --detail")
-        n, m = _counts(read_stdin())
+        fresh = _fresh_codex_keys(args.envelope)
+        n, m = _counts(read_stdin(), fresh)
         return "✓ Codex joined — %d findings (%d cross-confirmed)" % (n, m)
     if outcome == "skipped":
         if detail not in SKIP_SLUGS:
