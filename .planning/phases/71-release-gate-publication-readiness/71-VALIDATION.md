@@ -50,7 +50,7 @@ Filled by the planner/executor per plan. Requirement → test map from 71-RESEAR
 | GATE-07 | stdlib-only runtime, shipped `.py` count | unit | `pytest .github/scripts/test_stdlib_only.py` | ✅ | ✅ green on C 0842472a: `21 passed`; gate prints `38 shipped .py files; third-party imports: none` |
 | GATE-07 | scorer replay vs 2.15.0 | tool | `python3 plugins/vibe-check/scripts/replay.py diff --base rev:d5acc19 --scorer path:$PWD/plugins/vibe-check/scripts/score.py --out <scratch>/diff.md` | ✅ | ✅ green on C 0842472a: 170 compared, 0 differing |
 | GATE-07 | validator: ICON_MISSING + "Hosts not declared" on v2.15 export, absent on candidate | CLI gate | `claude plugin validate --profile directory` on `git archive` exports | n/a | ✅ green on C 0842472a: v2.15 ICON_MISSING + hosts not declared; C success, `Hosts: api.github.com (declared)` |
-| GATE-08 | every required live row PASS; offline/live/portal sections separate | manual (live, tmux) | 71-LIVE.md verdicts | n/a | ⬜ pending |
+| GATE-08 | every required live row PASS; offline/live/portal sections separate | manual (live, tmux) | 71-LIVE.md verdicts | n/a | ✅ green on C 902b1758: `REQUIRED: 47 of 47 PASS; pending 0; failed 0` (recomputed from the checks table 2026-12-06); 2 rows OFFLINE-ONLY by owner ruling 2026-12-02; offline, live and portal in separate sections of 71-RELEASE-RECORD.md |
 | GATE-09 | release PR head has exactly the two required checks, none outside pass; `git diff --quiet C origin/main -- . ':(exclude).planning'`; tag on origin/main, release Latest, plugin.json 2.16.0 on main, installed sha == origin/main, "portal not submitted" in the record on origin/main | tool | close runbook fences and 71-12 Task 3 verify (post-publish) | n/a | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
@@ -80,11 +80,11 @@ Filled by the planner/executor per plan. Requirement → test map from 71-RESEAR
 
 ## Validation Sign-Off
 
-- [ ] All tasks have `<automated>` verify or Wave 0 dependencies
-- [ ] Sampling continuity: no 3 consecutive tasks without automated verify
-- [ ] Wave 0 covers all MISSING references
-- [ ] No watch-mode flags
-- [ ] Feedback latency < 1600s
-- [ ] `nyquist_compliant: true` set in frontmatter
+- [x] All tasks have `<automated>` verify or Wave 0 dependencies
+- [x] Sampling continuity: no 3 consecutive tasks without automated verify
+- [x] Wave 0 covers all MISSING references
+- [x] No watch-mode flags
+- [ ] Feedback latency < 1600s — not met: the full suite on C 902b1758 took 2111.93 s (71-REPLAY.md section 2e)
+- [ ] `nyquist_compliant: true` set in frontmatter — left false (71-11): every task has an automated verify, but not every earlier plan's SUMMARY records that its verify ran, so it is not claimed
 
-**Approval:** pending
+**Approval:** pending (GATE-09 is confirmed by the close runbook; 71-12)

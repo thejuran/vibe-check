@@ -1,0 +1,70 @@
+# vibe-check 2.16.0 — release sign-off
+
+Status: AWAITING OWNER
+
+Candidate: 902b1758 (version 2.16.0). Nothing outside planning files has changed since the checks ran. Nothing has been published.
+
+**What ships:** a resumed review asks before it skips anything, and every report says what it covered; saved progress belongs to exactly one review and is never silently reused by another; the helpers and the git-safety hook start up more safely; packaging and wording are tidied (a listing icon, the declared network host, Codex labels, no dollar estimate). Reviewers, scoring and scores are unchanged.
+
+## Automated checks (on 902b1758)
+
+| Check | What it shows | Result |
+|---|---|---|
+| All automated tests on this Mac | 5,702 pass; the 3 skips are the known Mac folder-name tests | PASS |
+| Tests GitHub's run leaves out | The 5 left-out tests pass here | PASS |
+| Earlier phases' comparisons with 2.15.0 | Every phase still at or above its recorded count | PASS |
+| Past reviews re-scored the same as 2.15.0 | 170 archived runs, 0 differences; scorer byte-identical | PASS |
+| No third-party code shipped | 41 shipped Python files use only the standard library | PASS |
+| Claude Code accepts the plugin | Local validation passes with nothing to report, the network host declared | PASS |
+| Git-safety hook cases | 104 pass on Python 3.11 and on 3.14 | PASS |
+| GitHub's automatic test run | Green on this candidate on Python 3.11 and 3.14; runs again on the release pull request and must be green before merge | PASS (again at close) |
+
+Every fix since 2.15.0 was first shown to fail on 2.15.0 and then shown fixed on this candidate. Every difference from 2.15.0 is on the intended list; unexpected differences: none.
+
+## Live checks (real Claude Code sessions)
+
+Every required live check passed: 47 of 47, none pending, none failed. Two rows are covered by tests only, by your ruling on 2026-12-02: the "Codex failed" line (it needs a Codex run that starts and then fails) and the "plugin root empty" hook case (Claude Code sets the plugin root, so it cannot be produced live). No check was ruled not required. Six checks passed on a narrower or revised criterion you ruled on; the release record lists them and claims nothing beyond them. Two fixes came out of the live checks (pull-request reviews run only on the pull request's head; the Codex outcome line is generated, not written by the model), each re-tested offline and live.
+
+## Independent checks (filled in before you are asked)
+
+Phase verification: pending (runbook step 1b)
+Milestone audit: pending (runbook step 1c)
+
+## What users will notice
+
+- A resumed review that cannot confirm where it left off asks you where to start before any reviewer runs; scripted runs stop instead.
+- Each report names what it reviewed on a `Reviewed:` line.
+- An ambiguous phase name, a malformed range or a pull request reviewed from the wrong commit stops the review with a clear message.
+- Saved progress from another review is archived (never deleted), and Close out never closes another review's progress.
+- The git-safety hook blocks Bash, edit and agent calls when its scripts are broken, the hook times out (10 seconds) or Python 3 is missing.
+- The Codex outcome line of a deep review is always shown; the cost estimate has no dollar range.
+
+## Limits users can hit
+
+- Python 3 missing from PATH blocks those calls in every session until Python is installed or the plugin is disabled.
+- If both hook scripts are empty files, calls are not blocked.
+- Reviews left in progress by 2.15.0 restart at pass 1 the first time; their open findings do not carry over.
+- `/review 12` in a GSD project is still read as a pull-request number.
+- Needs Claude Code 2.1.328 or later.
+- Five smaller limits seen in the live checks are listed in the release notes only.
+
+## Hook trade-off you already ruled on
+
+- Python missing now blocks every matched call in every session until it is fixed (your choice for the documented hook form, 2026-12-01).
+- One old protection was given up: if Claude Code ever passed the hook an unexpanded plugin path, the hook would run a script from the repository, as 2.15.0 did (accepted 2026-12-01; not in the user-facing notes).
+
+## Dependencies
+
+Dependabot alerts are turned off on this repository, so the alerts list could not be read; there are no open Dependabot pull requests; the shipped scripts use only Python's standard library. No setting was changed.
+
+## Not part of this release
+
+No portal submission: Claude developer-portal submission was not performed and needs your separate authorization. The portal's own checks (validation, name availability, security scan and policy review, the icon's first save) have not been run. The claim is "ready to submit; portal checks not yet run".
+
+## Tag and title
+
+Tag `v2.16`, title `v2.16 — Publication readiness`, tag message `vibe-check 2.16.0 — publication readiness` (confirm or change).
+
+## Decision
+
+Full record: 71-RELEASE-RECORD.md · notes: 71-RELEASE-NOTES.md · live checks: 71-LIVE.md · close steps: 71-CLOSE-RUNBOOK.md
