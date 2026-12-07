@@ -3,13 +3,14 @@ gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
 status: executing
-last_updated: "2026-12-07T02:20:00.000Z"
-last_activity: 2026-12-06 -- 71-10 in progress on candidate 1a3cf2bf: R6 re-runs PASS; session X: L70-5 + disclosure PASS, outcome line FAIL (Codex joined but no `✓ Codex joined` line) -> owner ruling X-LINE fix now; spec 71-XLINE-FIX.md written (codex_line.py called from the scorer fence, CODEX_LINE= rendered under RANGE_LINE); next: RED test, fix, gates, CI, S0, one paid X re-run, then E and the verdict (Task 3), delete throwaway repo
+last_updated: "2026-12-07T03:40:00.000Z"
+last_activity: 2026-12-06 -- 71-10 complete: live batch REQUIRED 47 of 47 PASS; pending 0; failed 0 on candidate 902b1758 (X-LINE fix: codex_line.py; X2 PASS; E retry on the GSD route PASS); throwaway GitHub repo deleted, test install removed, owner's 2.15.0 unchanged; next: 71-11 (release record)
+stopped_at: 71-10 complete (c7477b44); next plan 71-11
 progress:
   total_phases: 6
   completed_phases: 5
   total_plans: 57
-  completed_plans: 55
+  completed_plans: 56
   percent: 85
 ---
 
@@ -25,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 ## Current Position
 
 Phase: 71 (release-gate-publication-readiness) — EXECUTING
-Plan: 10 of 12 (71-10 in progress on candidate 1a3cf2bf: R4–R6 done on fc82a735; R6 re-runs PASS; X outcome-line FAIL → X-LINE fix (spec written), then X re-run and E)
+Plan: 11 of 12 (71-10 complete: live batch REQUIRED 47 of 47 PASS on candidate 902b1758; next 71-11)
 Status: Executing Phase 71
-Last activity: 2026-12-06 -- 71-10 in progress on candidate 1a3cf2bf: R6 re-runs PASS; session X: L70-5 + disclosure PASS, outcome line FAIL (Codex joined but no `✓ Codex joined` line) -> owner ruling X-LINE fix now; spec 71-XLINE-FIX.md written (codex_line.py called from the scorer fence, CODEX_LINE= rendered under RANGE_LINE); next: RED test, fix, gates, CI, S0, one paid X re-run, then E and the verdict (Task 3), delete throwaway repo
+Last activity: 2026-12-06 -- 71-10 complete: live batch REQUIRED 47 of 47 PASS; pending 0; failed 0 on candidate 902b1758 (X-LINE fix: codex_line.py; X2 PASS; E retry on the GSD route PASS); throwaway GitHub repo deleted, test install removed, owner's 2.15.0 unchanged; next: 71-11 (release record)
 
 ## Operator Next Steps
 
@@ -95,6 +96,8 @@ Carried from earlier:
 - [v2.12 archived roadmap](milestones/v2.12-ROADMAP.md): shipped scope and incomplete measurement.
 
 ## Session Continuity
+
+2026-12-06: 71-10 complete (c7477b44, pushed). X-LINE fix candidate 902b1758 (RED 26c7da11): codex_line.py in the score fence, CODEX_LINE= rendered under RANGE_LINE; fix round 8, gates 2e (G1 5702/3 skips), CI 47730304767, S0 recheck; X2 PASS; E attempt 1 not reached on a plain review, retry on the GSD route PASS (ruling L69-4-R). 71-LIVE.md verdict REQUIRED: 47 of 47 PASS; pending 0; failed 0 (2 owner-ruled offline-only). Clean-up done; backlog 999.55. Next: /bm:execute-phase 71 --interactive (71-11).
 
 2026-11-30: 69-05 complete (8795c53e, 1fe20a75, 0f1ce15e). Consumer classes pinned; stopped-vs-done proven per branching fence; silent fences walked with rulings and a sentence lock; three sentences added (+478 bytes). Next: 69-06.
 
