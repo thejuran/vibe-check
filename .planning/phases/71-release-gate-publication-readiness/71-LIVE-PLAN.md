@@ -336,6 +336,18 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** PRC-1 head-keeps PASS on `1a3cf2bf` (finding preservation, not identity stability); backlog 999.54 (lead-switch identity, `new` vs `persisted`; lost decision continuity a suspected consequence to verify offline). No release hold.
 
+### L69-4-R — session E did not reach the stop line (2026-12-06)
+
+**Question asked:** "Session E did not reach its check (L69-4 stop-line …). Pass 1 came back clean (0 findings). On pass 2 the model correctly kept reviewing, because the instructions count the already-reviewed uncommitted change as part of what's new. A plain /review can't reach this check: with a clean tree it stops earlier with "No changes to review". A GSD-phase review can reach it, since it covers committed phase work. No reviewers ran on pass 2 (I stopped it in Phase 1). Reaching the check needs one more small paid run … How do you rule?" (options: Retry once via GSD (Recommended) / Offline-only, record deviation / Known limit (holds release))
+
+**Selection, verbatim:** "1. Retry once via GSD.Authorize one small paid pass 1 in a fresh GSD repo with a tiny committed phase change, followed by pass 2 with no new commit and the stop-line helper silenced. Verify that pass 2 stops without the model inventing “No new changes since pass N.”Record the original attempt as not reached due to setup. If pass 1 produces findings or the retry still cannot reach the check, stop and report rather than adding more runs. Keep L69-4 required and rule from the observed evidence."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`)
+
+**Effect:** Session E retried once on the GSD route in a fresh repo; attempt 1 recorded as not reached (setup). Stop and report if pass 1 has findings or the check is still not reached. L69-4 stays required.
+
 ### X-LINE — Codex outcome line missing in session X (2026-12-06)
 
 **Question asked:** Session X (deep review, candidate 1a3cf2bf) FAILED one required check: L70-2 deep-review-outcome-line. Codex really ran and joined: the companion exited 0, the saved pass says joined with 2 findings, both findings show "Codex cross-confirmed", and the disclosure line printed (L70-5 and the disclosure row PASS). But the one required status line `✓ Codex joined — 2 findings (2 cross-confirmed)` was never printed. The model read the instruction file that requires it and skipped it, writing "Codex returned 2 findings." instead. The rendering row depends on the same line. How do you rule? (Options: Fix now: print it from a fence (Recommended) / Re-run X once, same candidate / Reclassify, record deviation / Known limit (holds release).)
