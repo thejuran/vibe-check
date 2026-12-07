@@ -623,8 +623,16 @@ Source: Phase 71 live batch, 71-09 (`71-LIVE.md` `### R1` L66-2 retry attempt 1 
 
 Source: Phase 71 live batch, 71-10 (`71-LIVE.md` `### R6` process 2 and `### PR-CARRY offline reproduction`), 2026-12-06. Owner ruling PR-CARRY-FIX: the release fix fails closed (PR pass 2+ stops unless local HEAD is the PR head commit); reading directly from the PR head is this later usability item. Not scheduled.
 
-- **Behaviour today:** 30-collect-score.md step 0 and the HEAD-blob reads (`headblob.py`) read the local `HEAD`; on a PR review whose checkout is not the PR branch, a carried finding's line is read from the wrong commit (reproduced: marked `fixed since last pass`; dropped when no reviewer re-reports it). Pre-existing since v2.10.
+- **Behaviour today:** 30-collect-score.md step 0 and the HEAD-blob reads (`headblob.py`) read the local `HEAD`; on a PR review whose checkout is not the PR branch, a carried finding's line is read from the wrong commit (reproduced: marked `fixed since last pass`; dropped when no reviewer re-reports it). Pre-existing since v2.10. Since candidate `1a3cf2bf` (ruling PR-CARRY-SCOPE) every PR review pass stops unless HEAD is the PR head commit.
 - **Improvement:** on the PR route, read carried lines and HEAD blobs from the resolved PR head commit, so pass 2+ works without `gh pr checkout`.
+
+### 999.54: Carried finding relabelled `new` after a lead switch (identity stability)
+
+Source: Phase 71 live batch, 71-10 (`71-LIVE.md` `### R6 re-runs on 1a3cf2bf`, session R6i), 2026-12-06. Owner ruling PRC-1-HK: PRC-1 head-keeps PASS (finding preservation), this item tracks identity stability. No release hold. Not scheduled.
+
+- **Observed:** on PR pass 2 on the PR head, the scorer printed `fixed_since_last: []` and kept `notes.py:13` open (Critical 100), but a different reviewer's copy (security) led the finding instead of pass 1's lead (language-python, `217975f1…`); the new lead `1d2b2c3b…` holds the pass-1 record as a member, so the finding is labelled `new`, not `persisted`, and the summary reads "0 still present, 1 new".
+- **Suspected consequence (to verify offline):** an owner decision (for example a deferral) keyed to the old lead's id may not carry to the new lead, so the owner would be asked again. Not observed: no prior decision was present in R6i.
+- **To decide:** whether carried identity should follow the carried record through a lead switch (persisted status and decisions kept), after an offline reproduction with a decided carried lead.
 
 ### 999.12: Narrow: Cost visibility feasibility — Lean orchestration
 

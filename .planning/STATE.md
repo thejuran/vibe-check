@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
 status: executing
-last_updated: "2026-12-07T01:10:00.000Z"
-last_activity: 2026-12-06 -- 71-10 in progress: PR-CARRY fix landed (ruling PR-CARRY-SCOPE: every PR pass) as candidate 1a3cf2bf; offline gates G1-G7 PASS, CI 47722611138 green, S0 recheck PASS; next: R6 PR re-runs on 1a3cf2bf (mismatched-checkout stop pass 1 + resumed, then pass 1 + resumed on the PR head), then X, E and the verdict (Task 3)
+last_updated: "2026-12-07T01:40:00.000Z"
+last_activity: 2026-12-06 -- 71-10 in progress on candidate 1a3cf2bf: PR-CARRY fix gated (G1-G7, CI 47722611138, S0); R6 re-runs R6f-R6i (ruling R6-RERUN) all PASS incl. new PRC-1 stop-pass1/stop-resumed/head-keeps (ruling PRC-1-HK, backlog 999.54); next: X (deep review with the owner's Codex sign-in), E, then the verdict (Task 3) and deleting the throwaway repo
 progress:
   total_phases: 6
   completed_phases: 5
@@ -25,9 +25,9 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 ## Current Position
 
 Phase: 71 (release-gate-publication-readiness) — EXECUTING
-Plan: 10 of 12 (71-10 in progress on candidate 1a3cf2bf: R4–R6 done on fc82a735; PR-CARRY fix gated; R6 PR re-runs next, then X and E)
+Plan: 10 of 12 (71-10 in progress on candidate 1a3cf2bf: R4–R6 done on fc82a735; PR-CARRY fix gated; R6 re-runs PASS; X and E next)
 Status: Executing Phase 71
-Last activity: 2026-12-06 -- 71-10 in progress: PR-CARRY fix landed (ruling PR-CARRY-SCOPE: every PR pass) as candidate 1a3cf2bf; offline gates G1-G7 PASS, CI 47722611138 green, S0 recheck PASS; next: R6 PR re-runs on 1a3cf2bf (mismatched-checkout stop pass 1 + resumed, then pass 1 + resumed on the PR head), then X, E and the verdict (Task 3)
+Last activity: 2026-12-06 -- 71-10 in progress on candidate 1a3cf2bf: PR-CARRY fix gated (G1-G7, CI 47722611138, S0); R6 re-runs R6f-R6i (ruling R6-RERUN) all PASS incl. new PRC-1 stop-pass1/stop-resumed/head-keeps (ruling PRC-1-HK, backlog 999.54); next: X (deep review with the owner's Codex sign-in), E, then the verdict (Task 3) and deleting the throwaway repo
 
 ## Operator Next Steps
 

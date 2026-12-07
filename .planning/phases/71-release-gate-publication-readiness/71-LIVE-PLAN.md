@@ -40,6 +40,9 @@ Layout: first column the check id, second the sub-row (`-` when the check is one
 | L68-7 | by-number | 68-HUMAN-UAT.md test 7 | "One review; record the fork-clone outcome." | R6 | `/vibe-check:review <n>` on the small PR runs one review; `PR_REF=` / `PR_TARGET=` printed | REQUIRED |
 | L68-7 | by-address-resumes | 68-HUMAN-UAT.md test 7 | (same row) | R6 | The same PR by web address resumes the same saved progress (same state file, no set-aside notice) | REQUIRED |
 | L68-7 | fork-clone | 68-HUMAN-UAT.md test 7 | (same row) | R6 | The outcome in a fork-style clone (origin is a different repository) is quoted | REQUIRED |
+| PRC-1 | stop-pass1 | rulings PR-CARRY-FIX / PR-CARRY-SCOPE | "Test both first-pass and resumed-review cases, and include this behavior in the affected live reruns." | R6 | A PR review with no saved progress, from a checkout that is not the PR head commit, stops in Phase 0 before any reviewer; nothing written | REQUIRED |
+| PRC-1 | stop-resumed | (same rulings) | (same) | R6 | A PR review with saved progress, from a checkout that is not the PR head commit, stops in Phase 0 before any reviewer; the saved state byte-identical | REQUIRED |
+| PRC-1 | head-keeps | (same rulings) | "Preserve saved findings unchanged." | R6 | On the PR head commit, a resumed pass does not report the carried finding as fixed (`fixed_since_last` empty; the finding stays open) | REQUIRED |
 | L68-8 | rerun-reentry | 68-HUMAN-UAT.md test 8 | "Close out and Rerun re-entries carry --finalize / --close-out-after-rerun into the typed-arguments line." | R4 | The Rerun-with-close-out re-entry's typed-arguments here-document line carries `--close-out-after-rerun` and Phase 0 prints `CLOSE_OUT_AFTER_RERUN=1` | REQUIRED |
 | L68-8 | closeout-reentry | 68-HUMAN-UAT.md test 8 | (same row) | R4 | The Close out re-entry's typed-arguments line carries `--finalize` and Phase 0 prints `FINALIZE_MODE=1` | REQUIRED |
 | L69-SA01 | - | 69-HUMAN-UAT.md test 3; ROADMAP 999.51 | "Owner ruling on SA-01 (06-config fence never prints CONFIG_JSON/CONFIG_EXIT; pre-existing, outside HELP-01/02) … owner chose Phase 71 live check" | R1 | Record whether `CONFIG_JSON` reaches the model (quoted transcript lines) and whether the `.vibe-check.toml` setting (`min_confidence`) takes effect in the rendered report (a finding below the threshold is filtered, or the config is named in the report) | REQUIRED |
@@ -308,6 +311,30 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 **Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`)
 
 **Effect:** The check (71-PRCARRY-FIX.md, `scripts/prhead.py`) runs in 00-scope.md's PR-head fence on every PR review pass, before the snapshot, the diff, Phase 0.5 and any reviewer; `--finalize` does not run it. Wording: the requirement is the PR's head commit; saved progress stays tied to the current branch. Tests cover pass 1 and a resumed pass; the affected live re-runs include this behaviour.
+
+### R6-RERUN — R6 re-runs on candidate 1a3cf2bf (2026-12-06)
+
+**Question asked:** R6 re-runs on the new candidate 1a3cf2bf (the PR-CARRY fix). Proposed: (1) In the normal clone, still on main with passes 1–2 saved: `/review 1`. Expect the new stop before any reviewer; saved state byte-identical (resumed-pass case). Cheap, no reviewers. (2) In the fork-style clone, no saved progress: `/review <PR address>`. Expect the stop at pass 1, with fork-style checkout guidance. Cheap. (3) In the normal clone, `gh pr checkout 1`, then `/review 1`: a full pass 1 on the PR head (re-runs L68-7 by-number and L68-2 pr-ref/pr-target). Paid. (4) A fresh process with `/review <PR address>`: resumes pass 2 (re-runs by-address-resumes), and the path-traversal finding should stay open, not be marked fixed. Paid. Note: (3) starts a new save slot on the PR's branch; the main-branch progress stays saved and unchanged. How should I run them? (Options: All four (Recommended) / Stops only (1)+(2).)
+
+**Selection, verbatim:** "All four (Recommended)"
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`)
+
+**Effect:** Sessions R6f (resumed stop), R6g (fork-clone pass-1 stop), R6h (pass 1 on the PR head), R6i (pass 2 by address) on `1a3cf2bf`; check rows PRC-1 stop-pass1 / stop-resumed / head-keeps added.
+
+### PRC-1-HK — carried finding kept open but relabelled `new` (2026-12-06)
+
+**Question asked:** PRC-1 head-keeps (R6i, pass 2 on the PR head, candidate 1a3cf2bf): the scorer printed `fixed_since_last: []`. The path-traversal finding stayed open, now Critical 100. But it's labelled "new", not "persisted". This pass the security reviewer's copy led the finding, not language-python's, so its ID changed. The pass-1 record was folded into the new lead as a member, and the summary reads "0 still present, 1 new". Practical effect: a decision you'd made on the old ID (like a deferral) wouldn't carry over, so you'd be asked again. That's noisy but conservative. Nothing was dropped or reported fixed. It's scorer lead-selection behaviour, untouched by this fix, and it's not one of the four classes that justify new work. How do you rule? (Options: PASS, label to backlog (Recommended) / Reproduce offline first / FAIL, fix now.)
+
+**Selection, verbatim:** "1. PASS, label to backlog.Record PRC-1 PASS on candidate 1a3cf2bf: fixed_since_last: [], the finding remained open, and the pass-1 record was retained as a member. Track the lead-switch identity and “new” versus “persisted” labeling under 999.54, without a release hold.Record lost decision continuity as a suspected consequence to verify offline, unless a prior decision was actually present and observed not to carry. This passes finding preservation, not identity stability."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`)
+
+**Effect:** PRC-1 head-keeps PASS on `1a3cf2bf` (finding preservation, not identity stability); backlog 999.54 (lead-switch identity, `new` vs `persisted`; lost decision continuity a suspected consequence to verify offline). No release hold.
 
 ### D-06-1 — `script-directory` message (session H, 2026-12-02)
 
