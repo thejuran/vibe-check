@@ -21,9 +21,9 @@ Source: 71-REPLAY.md. Gates last re-run on C in section 2e (2026-12-06, owner ru
 | G7 | hook matrix on Python 3.14.5 and on a Python 3.11.14 venv | `104 passed` on both; failing-ID sets equal and empty | PASS |
 | G12 | CI on C | run 47730304767: `offline (3.11)` success, `offline (3.14)` success. Re-checked on the release pull request head at close (runbook step 4) | PASS (on C); re-check at close |
 
-Repairs (71-REPLAY.md section 4): 63 rows across Phases 66 to 71. 49 are repairs, each with a reproduction that shows the 2.15.0 defect (by running the literal `d5acc19` files, or by an old-text mutant where the repair is wording) and a regression test that passes on C. The other 14 are marked `n/a` with their reason (controls, or rows that are not a repair of 2.15.0 behaviour, such as the version bump). Unchanged-code controls pass on both sides.
+Repairs (71-REPLAY.md section 4): 66 rows across Phases 66 to 71. 52 are repairs, each with a reproduction that shows the 2.15.0 defect (by running the literal `d5acc19` files, or by an old-text check where the repair is wording or instruction text) and a regression test that passes on C. Rows 71.14 to 71.16 (the three fixes made during the live batch: `headblob.py`, `prhead.py`, `codex_line.py`) were added on 2026-12-07, after the phase verification found them missing. Row 71.15 reproduces the PR-head defect by running d5acc19's own scorer; rows 71.14 and 71.16 reproduce on the d5acc19 instruction text, while the live misses they fix were observed on earlier 2.16 candidates, not on 2.15.0. The other 14 are marked `n/a` with their reason (controls, or rows that are not a repair of 2.15.0 behaviour, such as the version bump). Unchanged-code controls pass on both sides.
 
-Every difference from 2.15.0 is on the intended-difference list in 71-REPLAY.md section 5, which ends `unexplained differences: none`; each list is enforced in both directions by its test. Investigation-only leads closed without a forced failure are in section 6. There is no `## Gate failures` section.
+Every difference from 2.15.0 is on the intended-difference list in 71-REPLAY.md section 5 (the three live-batch behaviour changes added there on 2026-12-07), which ends `unexplained differences: none`; each list is enforced in both directions by its test. Investigation-only leads closed without a forced failure are in section 6. There is no `## Gate failures` section.
 
 ## Live (GATE-08)
 
@@ -31,9 +31,9 @@ Source: 71-LIVE.md (`Status: COMPLETE — all required PASS`).
 
 Approval: the owner approved the whole queued live batch on 2026-12-01 (D-01), bounded to one run per check with a stop-and-ask before any re-run, retry or unlisted check (D-02). The D-22 rulings were taken on 2026-12-02 (items a to f: private throwaway repository for the pull-request check; `root-empty` and `codex-failed-line` offline-only; `both-directories`, `both-empty` and `hook-timeout` added; one extra small run, session E). In-batch rulings, each the owner's own AskUserQuestion selection, are recorded in 71-LIVE-PLAN.md `## Owner rulings during the batch` (2026-12-02: D-06-1, U-1, SA-01; 2026-12-06: U-1 go, R1-P3, R2-SETUP, R3-SETUP, R3-RETRY, CLEAN-TREE, L66-2-R, L69-3-R, L69-3-S, L69-3-G, IN-07, S0-b8, R4-01, R4-12, R4-12-V, R5-SETUP, L68-2-R5, L68-4-N, L68-1-S, PR-CARRY, R6-FORK, R6-FORK-RETRY, R6-FORK-2, PR-CARRY-FIX, R6-FORK-V, PR-CARRY-SCOPE, R6-RERUN, PRC-1-HK, L69-4-R, X-LINE).
 
-Effective outcome: `REQUIRED: 47 of 47 PASS; pending 0; failed 0`
+Effective outcome: `REQUIRED: 50 of 50 PASS; pending 0; failed 0`
 
-Recomputed from the `## Checks` table by the 71-10 Task 3 script on 2026-12-06 before this record was written; it printed the same line. Owner-ruled rows, not counted: `L70-2/codex-failed-line` and `L70-3/root-empty`, both `OFFLINE-ONLY (owner ruling 2026-12-02)`. NOT-REQUIRED by owner ruling: none.
+Recomputed from the `## Checks` table by the 71-10 Task 3 script on 2026-12-06 before this record was written; it printed `47 of 47`, because its row filter read only `L<nn>-` ids and skipped the three required `PRC-1` rows (found by the phase verification, 2026-12-07). The filter was widened in 71-CLOSE-RUNBOOK.md step 1a and the line re-stated as 50 of 50; the three `PRC-1` rows read PASS. Owner-ruled rows, not counted: `L70-2/codex-failed-line` and `L70-3/root-empty`, both `OFFLINE-ONLY (owner ruling 2026-12-02)`. NOT-REQUIRED by owner ruling: none.
 
 | Check | Sub-rows | Verdict | Session(s) |
 |---|---|---|---|

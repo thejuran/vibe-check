@@ -348,6 +348,26 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** Session E retried once on the GSD route in a fresh repo; attempt 1 recorded as not reached (setup). Stop and report if pass 1 has findings or the check is still not reached. L69-4 stays required.
 
+### REV-678 — independent review of fix rounds 6 to 8 (71-12, 2026-12-07)
+
+**Context:** The phase verification (71-12 Task 1) found fix rounds 6 to 8 reviewed only inline; the owner chose "Yes, review them". Three independent `bm-code-reviewer` runs wrote 71-FIX6-REVIEW.md (headblob: 0 critical, 0 warning, 5 info, SA-01), 71-FIX7-REVIEW.md (prhead: 0 critical, 2 warning, 3 info, SA-01/SA-02) and 71-FIX8-REVIEW.md (codex_line: 0 critical, 1 warning, 4 info).
+
+**Questions asked (AskUserQuestion, four at once):**
+1. "Item 1: on pass 2 or later of a deep review, the Codex line can count carried-over findings as Codex's, e.g. 'Codex joined — 1 findings' when Codex found none. What should 2.16.0 do?" (Fix now (Recommended) / Known limit)
+2. "Item 2: a PR review on the pull request's head commit but with uncommitted local edits can still mark a real finding as fixed on a later pass. What should 2.16.0 do?" (Known limit (Recommended) / Fix now: require clean tree)
+3. "Item 3: two git lookups on file names (fix-commit lookups in dispatch and in Close out) are still written as instructions for the model to carry out. They only read and the names are checked first. What should 2.16.0 do?" (Carry to backlog (Recommended) / Fix now)
+4. "If any item above is fixed now, a new candidate is made anyway. Should the test that can't fail on the PR 'STOP' sentence, plus the one-line wording fixes, ride along?" (Ride along if fixing / All to backlog)
+
+**Selections, verbatim:** 1: "Fix now (Recommended)"; 2: "Known limit (Recommended)"; 3: "Carry to backlog (Recommended)"; 4: "Ride along if fixing"
+
+**Option text shown for 1 (the authorization):** "A small helper change, test-first. It makes a new candidate: offline gates, CI and a plugin-install recheck, plus one paid deep review with Codex covering pass 1 and pass 2. Delays the release by that run."
+
+**Date:** 2026-12-07
+
+**Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`, plan 71-12)
+
+**Effect:** (1) FIX8 WR-01 fixed test-first (71-XLINE2-FIX.md): the joined counts cover only this pass's Codex findings. New candidate: offline gates, CI, S0 recheck and one paid deep review with Codex on pass 1 and pass 2 authorized; L70-2 outcome-line and rendering held until they pass on the new candidate. (2) FIX7 WR-02 is a known limit in the release notes and in the backlog next to the "read from the PR head" item (999.53). (3) FIX6 SA-01 carried to the backlog. (4) FIX7 WR-01 (STOP-sentence lock) and the stale wording lines (FIX8 IN-02, FIX7 IN-02, FIX6 IN-03) ride along in the same candidate; every other info item and FIX7 SA-01/SA-02 go to the backlog. Backlog numbering: 999.52 was already used by ruling CLEAN-TREE (71-09), so the Phase 71 carried code-review items go to the next free number in step 1e (999.56), with WR-02 also noted under 999.53. The question text said "backlog 999.52"; the intent (carried to the backlog) is unchanged.
+
 ### X-LINE — Codex outcome line missing in session X (2026-12-06)
 
 **Question asked:** Session X (deep review, candidate 1a3cf2bf) FAILED one required check: L70-2 deep-review-outcome-line. Codex really ran and joined: the companion exited 0, the saved pass says joined with 2 findings, both findings show "Codex cross-confirmed", and the disclosure line printed (L70-5 and the disclosure row PASS). But the one required status line `✓ Codex joined — 2 findings (2 cross-confirmed)` was never printed. The model read the instruction file that requires it and skipped it, writing "Codex returned 2 findings." instead. The rendering row depends on the same line. How do you rule? (Options: Fix now: print it from a fence (Recommended) / Re-run X once, same candidate / Reclassify, record deviation / Known limit (holds release).)

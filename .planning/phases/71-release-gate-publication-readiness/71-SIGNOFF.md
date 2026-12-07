@@ -19,11 +19,11 @@ Candidate: 902b1758 (version 2.16.0). Nothing outside planning files has changed
 | Git-safety hook cases | 104 pass on Python 3.11 and on 3.14 | PASS |
 | GitHub's automatic test run | Green on this candidate on Python 3.11 and 3.14; runs again on the release pull request and must be green before merge | PASS (again at close) |
 
-Every fix since 2.15.0 was first shown to fail on 2.15.0 and then shown fixed on this candidate. Every difference from 2.15.0 is on the intended list; unexpected differences: none.
+Every fix since 2.15.0 has a reproduction on 2.15.0 and a test that passes on this candidate. For three of them (the safe file-read helper, pull-request reviews running only on the pull request's head, and the generated Codex line) the reproduction on 2.15.0 is in its own code or instruction text; the live failures they fix were seen on earlier 2.16 candidates. Those three rows were added to the record on 2026-12-07, after the independent verification found them missing. Every difference from 2.15.0 is on the intended list; unexpected differences: none.
 
 ## Live checks (real Claude Code sessions)
 
-Every required live check passed: 47 of 47, none pending, none failed. Two rows are covered by tests only, by your ruling on 2026-12-02: the "Codex failed" line (it needs a Codex run that starts and then fails) and the "plugin root empty" hook case (Claude Code sets the plugin root, so it cannot be produced live). No check was ruled not required. Six checks passed on a narrower or revised criterion you ruled on; the release record lists them and claims nothing beyond them. Two fixes came out of the live checks (pull-request reviews run only on the pull request's head; the Codex outcome line is generated, not written by the model), each re-tested offline and live.
+Every required live check passed: 50 of 50, none pending, none failed (the earlier count of 47 left out the three required pull-request-head rows, which passed). Two rows are covered by tests only, by your ruling on 2026-12-02: the "Codex failed" line (it needs a Codex run that starts and then fails) and the "plugin root empty" hook case (Claude Code sets the plugin root, so it cannot be produced live). No check was ruled not required. Six checks passed on a narrower or revised criterion you ruled on; the release record lists them and claims nothing beyond them. Three fixes came out of the live checks (file reads go through one checked helper; pull-request reviews run only on the pull request's head; the Codex outcome line is generated, not written by the model), each re-tested offline and live.
 
 ## Independent checks (filled in before you are asked)
 

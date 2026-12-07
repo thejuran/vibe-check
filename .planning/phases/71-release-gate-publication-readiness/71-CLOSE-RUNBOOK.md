@@ -47,7 +47,7 @@ C=$(sed -n 's/^candidate: //p' "$D/71-CANDIDATE.md")
 python3 -I - "$D/71-LIVE.md" "$D/71-LIVE-PLAN.md" <<'PY' || { echo "LIVE VERDICT DOES NOT READ pending 0; failed 0 OR DISAGREES WITH THE TABLE — STOPPING"; exit 1; }
 import re, sys
 IDS = ("L66-1 L66-2 L67-1 L67-2 L67-3 L68-1 L68-2 L68-3 L68-4 L68-5 L68-6 L68-7 L68-8 "
-       "L69-SA01 L69-1 L69-2 L69-3 L69-4 L69-5 L70-1 L70-2 L70-3 L70-4 L70-5").split()
+       "L69-SA01 L69-1 L69-2 L69-3 L69-4 L69-5 L70-1 L70-2 L70-3 L70-4 L70-5 PRC-1").split()
 RULED = re.compile(r"^(OFFLINE-ONLY|NOT-REQUIRED) \(owner ruling \d{4}-\d{2}-\d{2}\)$")
 def rows(path, heading):
     text = open(path, encoding="utf-8").read()
@@ -57,7 +57,7 @@ def rows(path, heading):
     out = []
     for line in m.group(1).splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if line.lstrip().startswith("|") and cells and re.fullmatch(r"L\d\d-[A-Z0-9]+", cells[0]):
+        if line.lstrip().startswith("|") and cells and re.fullmatch(r"(?:L\d\d|PRC)-[A-Z0-9]+", cells[0]):
             out.append(cells)
     return text, out
 live_text, live = rows(sys.argv[1], "Checks")
@@ -305,7 +305,7 @@ BODY=$(mktemp "${TMPDIR:-/tmp}/pr71.XXXXXX")
   printf -- '- Scorer replay against 2.15.0: 170 runs, 0 differences; score.py unchanged\n'
   printf -- '- Every repair reproduced on 2.15.0 and held by a regression test; every difference from 2.15.0 is on the intended list (unexplained differences: none)\n'
   printf -- '- Hook matrix on Python 3.11 and 3.14: 104 passed on both; local plugin validation passes with api.github.com declared\n'
-  printf -- '- Live batch on the candidate: 47 of 47 required checks PASS; pending 0; failed 0 (2 rows offline-only by owner ruling)\n'
+  printf -- '- Live batch on the candidate: 50 of 50 required checks PASS; pending 0; failed 0 (2 rows offline-only by owner ruling)\n'
   printf -- '- Standard-library-only runtime; Dependabot alerts disabled for this repository, no open Dependabot pull request\n'
   printf -- '- Owner sign-off after phase verification and the milestone audit\n'
   printf '\nClaude developer-portal submission was not performed. It needs separate owner authorization.\n'

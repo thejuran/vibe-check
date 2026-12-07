@@ -11,7 +11,7 @@ Same behaviour as 2.15.0 except:
 - vibe-check's helper scripts and its git-safety hook ignore Python startup settings (`PYTHONPATH`, `PYTHONSTARTUP`, the other `PYTHON*` variables and per-user site-packages), so a reviewed repository cannot inject Python start-up code into them. Helper calls with an empty or missing path are refused.
 - If a review cannot find its own config reader, it says so in one line and runs with default settings.
 - The git-safety hook runs as two small checks that verify each other's script. Bash, file-edit and agent calls are blocked when either script is missing, is an empty file or is a directory, when the plugin folder is missing, when the hook takes longer than 10 seconds, or when `python3` is not on your PATH, until you reinstall the plugin or install Python 3.
-- A Codex pass that started but did not finish is reported as `✗ Codex failed` with what happened, never as skipped. The one Codex outcome line of a `/deep-review` is now generated from the scored findings and shown directly under the `Reviewed:` line; before, it could be missing. The Codex lane is labelled "Codex (configured default)", and Codex's inline steps now work on Python 3.11.
+- A Codex pass that started but did not finish is reported as `✗ Codex failed` with what happened, never as skipped. The one Codex outcome line of a `/deep-review` is now generated from the scored findings and shown directly under the `Reviewed:` line; before, it could be missing. Its counts cover only the findings Codex reported on this pass. The Codex lane is labelled "Codex (configured default)", and Codex's inline steps now work on Python 3.11.
 - The `--all` estimate no longer shows a dollar range; the dispatch counts and the time band stay.
 - vibe-check needs Claude Code 2.1.328 or later. The tested Python versions are 3.11 and 3.14.
 
@@ -29,7 +29,8 @@ Known limits:
 - On a later pass of a pull-request review, a finding that is still present can be labelled new instead of still present when a different reviewer reports it this time. The finding stays open. (This limit is listed only in these notes.)
 - A plain `/review` on a clean working tree says there is nothing to review, even when commits were made since the last review; those commits are reviewed only together with uncommitted changes. Run `/review <start>..HEAD` to cover them. This is unchanged from 2.15.0. (This limit is listed only in these notes.)
 - Running a plain `/review` again on uncommitted changes that were already reviewed runs the reviewers again instead of saying nothing changed. (This limit is listed only in these notes.)
+- A pull-request review checks that the checked-out commit is the pull request's head, but not that the working tree is clean. On a later pass with uncommitted edits to a file that has a saved finding, that finding can be reported as fixed. Commit or stash local edits before re-reviewing a pull request. (This limit is listed only in these notes.)
 
-Each fix was reproduced on 2.15.0 and verified on 2.16.0 by offline tests and in a real Claude Code session.
+Each fix has a reproduction against 2.15.0 and was verified on 2.16.0 by offline tests and in a real Claude Code session.
 
 Full list in the README.
