@@ -1,14 +1,18 @@
 # Phase 71 release candidate
-candidate: fc82a7356eba05294848fa7eef078677cfe0ac1c
-parent: f44d26b5 (test(71-09) headblob RED), on top of b8a09096
+candidate: 1a3cf2bfac682e2c2f62dd1b8b82dabf9d4e0f79
+parent: cb67fa46 (test(71-10) prhead RED), on top of fc82a735
 version: 2.16.0
-plugins/vibe-check tree: ea51df2e46f67c313b512117c38daffd98f4c5ed
-suite_on_candidate: 5667 passed, 0 failed, 3 skipped (pytest -q -p no:cacheprovider -rs plugins/vibe-check/scripts .github/scripts docs/design/lean-v2.15/tools, repo root, macOS; 71-09 G1 re-run, 71-REPLAY.md section 2c)
-ci: https://github.com/thejuran/vibe-check/actions/runs/47697525277 — offline (3.11) success, offline (3.14) success
+plugins/vibe-check tree: 7b4db5a88da53137b9602734461bc49919f38eba
+suite_on_candidate: 5686 passed, 0 failed, 3 skipped (same command, run in two parts: plugins/vibe-check/scripts + .github/scripts 5329 passed / 3 skipped, docs/design/lean-v2.15/tools 357 passed; 71-REPLAY.md section 2d)
+ci: https://github.com/thejuran/vibe-check/actions/runs/47722611138 — offline (3.11) success, offline (3.14) success
 
 Later gates read C from the `candidate:` line above (`sed -n 's/^candidate: //p'`). After C only `.planning` files may change.
 
-## C (71-09 L69-3-G ruling)
+## C (71-10 PR-CARRY-FIX and PR-CARRY-SCOPE rulings)
+
+`1a3cf2bfac682e2c2f62dd1b8b82dabf9d4e0f79` fix(71-10): a PR review runs only on the PR's head commit (prhead.py in the PR-head fence, every pass, fail closed). Two commits on top of `fc82a735`: `cb67fa46` test (`test_prhead.py` + `fixtures/prcarry/` from the live reproduction, RED: 26 failed, 3 passed) and `1a3cf2bf` fix (new `scripts/prhead.py`; `phases/review/00-scope.md` PR-head fence runs it before `worktree_snap.py take`; root README bullet; locks moved). Spec 71-PRCARRY-FIX.md; fix diff reviewed in 71-CANDIDATE-REVIEW.md fix round 7; offline gates in 71-REPLAY.md section 2d. The owner authorized this candidate's offline gates, CI and the affected live re-runs including R6's PR rows (71-LIVE-PLAN.md, rulings PR-CARRY-FIX and PR-CARRY-SCOPE). Verdicts from earlier sessions are carried forward where the changed step (PR mode, Phase 0) is not a dependency; the R6 PR rows are re-run.
+
+## Superseded: fc82a735 (71-09 L69-3-G ruling)
 
 `fc82a7356eba05294848fa7eef078677cfe0ac1c` fix(71-09): path validation and the three HEAD reads behind one helper (headblob.py) at all four sites. Two commits on top of `b8a09096`: `f44d26b5` test (`test_headblob.py`, RED) and `fc82a735` fix (new `scripts/headblob.py`; `phases/review/05-state.md`, `20-dispatch.md`, `30-collect-score.md`, `50-fix-loop.md` call it; locks moved). Spec 71-GUARD-FIX.md; fix diff reviewed in 71-CANDIDATE-REVIEW.md fix round 6; offline gates in 71-REPLAY.md section 2c. The owner authorized this candidate's offline gates, CI, install recheck and the live L69-3 observation in R2 (71-LIVE-PLAN.md, ruling L69-3-G). R1 verdicts carried forward from `b8a09096` where the changed step is not a dependency: L69-SA01, L70-2 review-codex-line, L66-2.
 

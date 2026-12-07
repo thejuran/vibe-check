@@ -157,6 +157,31 @@ The shipped change since `b8a09096`: new helper `scripts/headblob.py` (path vali
 | G7 | hook matrix | Python 3.14.5: `104 passed, 115 deselected, 162 subtests passed`; Python 3.11.14 venv first on PATH: `104 passed, 115 deselected, 162 subtests passed`; failing-ID sets equal and empty | PASS |
 | G12 | CI on fc82a735 | run 47697525277: offline (3.11) success, offline (3.14) success (each `5663 passed, 2 skipped, 5 deselected, 2 warnings, 10458 subtests passed`; skip guard matches the recorded 2 for each version; left-out list matches the recorded five) | PASS |
 
+## 2d. Gates re-run on 1a3cf2bf (71-10, 2026-12-06; owner rulings PR-CARRY-FIX and PR-CARRY-SCOPE)
+
+Candidate `1a3cf2bfac682e2c2f62dd1b8b82dabf9d4e0f79`, plugins tree `7b4db5a8`. Same commands as section 2; G1 ran in two parts (the plugin and `.github` folders, then `docs/design/lean-v2.15/tools`).
+
+| # | Gate | Result on 1a3cf2bf | Verdict |
+|---|---|---|---|
+| G1 | full offline suite | `5329 passed, 3 skipped, 2 warnings, 10289 subtests passed in 1283.81s` (plugin + `.github`) and `357 passed, 202 subtests passed` (tools) = 5686 passed, 3 skipped — the 3 recorded macOS skips; +19 passed = `test_prhead.py` | PASS |
+| G2 | the 5 CI-left-out ids | `5 passed, 10 subtests passed` | PASS |
+| G3 | 66 `-k "DifferentialV215 or only_intended"` | `21 passed, 5171 deselected, 438 subtests passed` | PASS |
+| G3 | 66 `test_closeout_fresh.py` | `90 passed, 2 skipped, 613 subtests passed` | PASS |
+| G3 | 66 Finalize `-k only_intended` | `3 passed, 89 deselected, 397 subtests passed` | PASS |
+| G3 | 67 | `18 passed, 161 deselected, 9 subtests passed` | PASS |
+| G3 | 68 | `24 passed, 150 deselected, 25 subtests passed` | PASS |
+| G3 | 69 | `24 passed, 41 deselected, 261 subtests passed` | PASS |
+| G3 | 69 + hook `differ` | `13 passed, 100 deselected, 207 subtests passed` | PASS |
+| G3 | 70 `listed_differences` | `3 passed, 110 deselected, 86 subtests passed` | PASS |
+| G3 | 70 locks | `542 passed, 500 subtests passed` | PASS |
+| G4 | scorer replay vs d5acc19 | exit 0; runs compared 170, runs differing 0, runs differing (allowed) 0 | PASS |
+| G5 | stdlib gate | `40 shipped .py files; third-party imports: none`, exit 0 (+1: `prhead.py`) | PASS |
+| G6 | validator, clean export of `1a3cf2bf` | `Hosts: api.github.com (declared)`, `✔ These checks found nothing to report`, `✔ Validation passed`; `--json` success true, no error, warning or finding | PASS |
+| G7 | hook matrix | Python 3.14.5: `104 passed, 115 deselected, 162 subtests passed`; Python 3.11.14 venv (uv, pytest 9.0.3) first on PATH: `104 passed, 115 deselected, 162 subtests passed`; failing-ID sets equal and empty | PASS |
+| G12 | CI on 1a3cf2bf | run 47722611138: offline (3.11) success, offline (3.14) success (each `5682 passed, 2 skipped, 5 deselected, 2 warnings, 10510 subtests passed`; skip guard matches the recorded 2 for each version) | PASS |
+
+Intended behaviour change (not a 2.15.0 differential row): a PR review now stops in Phase 0 unless HEAD is the PR head commit; three `test_worktree_snap.py` PR tests that assumed a foreign or unreadable PR head let the pass continue now assert that stop (71-CANDIDATE-REVIEW.md fix round 7).
+
 ## 3. Earlier differentials unchanged (Phases 66 to 70)
 
 Run from `plugins/vibe-check/scripts` on C.

@@ -297,6 +297,18 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** (1) Fix now, fail closed: on PR pass 2+, local HEAD is checked against the resolved PR head commit before carry processing, state changes or reviewers; a mismatch or a failed check stops with checkout guidance naming the resolved PR identity (fork cases included), saved findings unchanged; tests for mismatched, matching and unverifiable heads plus the reproduced case. The new candidate's offline gates, CI and the affected live re-runs (R6's PR rows included) are authorized; release acceptance stays blocked until they pass. Reading directly from the PR head goes to the backlog. (2) L68-7 fork-clone PASS on candidate `fc82a735`, with the manual termination recorded; affected re-runs required by the fix are not waived.
 
+### PR-CARRY-SCOPE — the PR-head check runs on every PR pass (2026-12-06)
+
+**Question asked:** PR-CARRY-FIX design: a PR review's saved progress is filed under the branch you run it from. Under your ruling (check on pass 2+ only), pass 1 of PR #1 from main runs fine. Pass 2 from main then stops: "check out the PR head". After `gh pr checkout`, you're on the PR's branch, which is a different save slot, so the review restarts at pass 1 there. The main-branch progress stays saved and unchanged, but in practice it can't be continued: main's HEAD will never equal the PR head. The result is one wasted paid pass. Which scope should the fail-closed check have? (Options: Every PR pass (Recommended) / Pass 2+ only, as ruled.)
+
+**Selection, verbatim:** "1. Every PR pass.Preventing an unusable paid first pass justifies expanding the check.Require local HEAD to match the resolved PR head on every PR review pass, before reviewers or state changes. On mismatch or failed verification, stop with checkout guidance and preserve existing progress. Keep --finalize unchanged. Test both first-pass and resumed-review cases, and include this behavior in the affected live reruns.One wording correction: matching commits does not guarantee the checkout is on the PR’s branch. Describe this as requiring the PR-head commit; saved progress remains tied to the current branch."
+
+**Date:** 2026-12-06
+
+**Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`)
+
+**Effect:** The check (71-PRCARRY-FIX.md, `scripts/prhead.py`) runs in 00-scope.md's PR-head fence on every PR review pass, before the snapshot, the diff, Phase 0.5 and any reviewer; `--finalize` does not run it. Wording: the requirement is the PR's head commit; saved progress stays tied to the current branch. Tests cover pass 1 and a resumed pass; the affected live re-runs include this behaviour.
+
 ### D-06-1 — `script-directory` message (session H, 2026-12-02)
 
 **Question asked:** With the hook script replaced by a folder, the call WAS blocked, as both READMEs promise, but the message shown is "failed; blocking because onFailure is \"block\"" plus Python's "can't find '__main__' module in .../gitguard.py", not the reinstall instructions (when both hook entries fail, Claude Code shows only the first to block). Not one of the four fix-worthy classes. How do you rule? (Options: PASS and record the message / FAIL, fix now / Known limit.)

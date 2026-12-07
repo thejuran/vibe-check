@@ -350,4 +350,22 @@ Security review: the change narrows what reviewed-diff text can reach. File name
 |---|---|---|---|
 | 6 | `b8a09096..fc82a735` | none | loop closed |
 
+## Fix round 7: review of the fix diff (PR-CARRY-FIX / PR-CARRY-SCOPE, prhead.py)
+
+Owner rulings PR-CARRY-FIX and PR-CARRY-SCOPE (71-LIVE-PLAN.md): a PR review runs only on the PR's head commit, checked on every PR review pass before the snapshot, diff, saved-progress read or write and any reviewer; `--finalize` unchanged. Spec 71-PRCARRY-FIX.md. Implemented inline in the main session (`cb67fa46` test, RED: 26 failed, 3 passed against the pre-fix tree; `1a3cf2bf` fix). Diff reviewed: `git diff fc82a735..1a3cf2bf -- . ':(exclude).planning'` (12 files, +1002 −23).
+
+Code review (inline, by the executing session): 0 critical, 0 warning, 3 info.
+- `prhead.py`: `--ref` / `--target` must pass `scope_bind.valid_pr_ref` / `valid_pr_target` (exit 2, one line, nothing echoed, no git call); `--pr-head` must fully match 40 or 64 lowercase hex, else exit 1 "could not read the head commit"; local HEAD via `finalize_inputs._git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])` (argv list, no shell, timeout), failure or an empty `--root` → exit 1 "could not read this checkout's commit"; equal → `PR_HEAD_CHECK=match`, exit 0; different → exit 1 naming the PR (`scope_bind.display`), both 12-character ids and `gh pr checkout "<ref>"` (fork-capable). Every exit 1 says nothing was reviewed or written and saved progress is unchanged; the wording requires the head commit, never the branch, and says saved progress stays tied to the branch (owner wording correction).
+- `00-scope.md`: the check is one line in the existing PR-head fence (already skipped on `--finalize`), after `PR_HEAD` is bound and sanitised and before `worktree_snap.py take`, with `|| exit 1`; a missing helper or empty `$VC_ROOT` fails at `python3`'s `can't open file` and stops. The prose says STOP on a non-zero exit or on no `PR_HEAD_CHECK=match` line. Only this one instruction fence calls the helper (locked).
+- Tests: helper answers incl. 64-hex vs 40-hex, `$(...)`, upper-case, prefixes; bad ref/target with a recording git shim (no git call); two helper mutants (validation skipped; short-id compare) each trip; the fence under bash and zsh with a fake `gh` (mismatch, match, fork reference, gh failing/garbage/crafted, helper removed, empty root); the live PR-CARRY inputs (fixtures/prcarry, sha256 equal to the `~/.b3` copies): pass 1 and a resumed pass from `main` stop with the state byte-identical, from the PR head the carried finding is `persisted` while the same envelope read from `main` reports it fixed; three prose mutants trip. Lock updates: inventory counts (+1 `$VC_ROOT` call, `if` 55→56), the consumer branching table and no-branch keys, stdlib count 40; three `test_worktree_snap.py` PR tests that assumed a foreign or unreadable PR head let the pass continue now assert the Phase 0 stop and keep their collect-time checks (`skip_take`); `test_scope_bind_prose.py`'s check-fence-removed mutant now trips on the executed `$(...)` marker, since prhead.py also refuses the unchecked reference after `gh` already ran.
+- IN-11 (info): the two helper mutants were masked by each other in the RED commit (validation hid the prefix mutant); the tightened lock (unreadable-vs-different reason, short-id mutant) went in with the fix commit, not the RED commit.
+- IN-12 (info): `2c-codex-kickoff.md`'s `HEAD_IS_PR` is now always true on a PR review that reached Phase 2c; kept (defence in depth, no behaviour change).
+- IN-13 (info): a race between the check's `gh pr view` and the later `gh pr diff` (a push in between) is pre-existing; `worktree_snap.py collect` already records nothing when the PR head moved (999.28). Not changed.
+
+Security review: the change adds no shell interpolation of untrusted text (gh output reaches the helper only as an argv element after the existing hex sanitising, and is re-validated); git runs as an argv list; no new network call beyond the existing `gh pr view`, no write path. It removes a silent-finding-loss path. No finding.
+
+| Round | Diff | Must-fix findings | Outcome |
+|---|---|---|---|
+| 7 | `fc82a735..1a3cf2bf` | none | loop closed |
+
 Open owner stops: 0
