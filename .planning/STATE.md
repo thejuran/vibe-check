@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
 status: executing
-last_updated: "2026-12-07T03:40:00.000Z"
-last_activity: 2026-12-06 -- 71-10 complete: live batch REQUIRED 47 of 47 PASS; pending 0; failed 0 on candidate 902b1758 (X-LINE fix: codex_line.py; X2 PASS; E retry on the GSD route PASS); throwaway GitHub repo deleted, test install removed, owner's 2.15.0 unchanged; next: 71-11 (release record)
-stopped_at: 71-10 complete (c7477b44); next plan 71-11
+last_updated: "2026-12-07T05:30:00.000Z"
+last_activity: 2026-12-06 -- 71-11 complete: release record (offline, live, portal separate; not submitted; ready to submit, portal checks not yet run), release notes, close runbook (1a-1e on the branch, then 2-10), sign-off page AWAITING OWNER; next: 71-12 (runbook from step 1a; owner go or no-go after verification and audit)
+stopped_at: 71-11 complete (9d5c5376); next plan 71-12
 progress:
   total_phases: 6
   completed_phases: 5
-  total_plans: 57
-  completed_plans: 56
-  percent: 85
+  total_plans: 58
+  completed_plans: 57
+  percent: 98
 ---
 
 # Project State
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 ## Current Position
 
 Phase: 71 (release-gate-publication-readiness) — EXECUTING
-Plan: 11 of 12 (71-10 complete: live batch REQUIRED 47 of 47 PASS on candidate 902b1758; next 71-11)
+Plan: 12 of 12 (71-11 complete: release record, notes, runbook, sign-off page; next 71-12, the close runbook from step 1a)
 Status: Executing Phase 71
-Last activity: 2026-12-06 -- 71-10 complete: live batch REQUIRED 47 of 47 PASS; pending 0; failed 0 on candidate 902b1758 (X-LINE fix: codex_line.py; X2 PASS; E retry on the GSD route PASS); throwaway GitHub repo deleted, test install removed, owner's 2.15.0 unchanged; next: 71-11 (release record)
+Last activity: 2026-12-06 -- 71-11 complete: release record, release notes, close runbook and sign-off page written; nothing verified, tagged or published; next: 71-12
 
 ## Operator Next Steps
 
