@@ -522,6 +522,12 @@ class Reproduced(_FenceCase):
 
 # --- Prose ----------------------------------------------------------------
 
+CHECK_PARAGRAPH_LEAD = "**The PR-head check runs on every PR review pass**"
+STOP_SENTENCE = ("print the fence's message as message text and STOP: no "
+                 "snapshot, no diff, no Phase 0.5, no saved-progress read or "
+                 "write, no reviewer.")
+
+
 def _scope_text():
     return tccv.read_rel(SCOPE_MD)
 
@@ -588,6 +594,21 @@ class Prose(unittest.TestCase):
                 else:
                     self.assertIn(old, text)
                     mutant = text.replace(old, new, 1)
+                self.assertNotEqual(prose_problems(mutant), [])
+
+    def test_stop_sentence_mutant_trips(self):
+        """71-FIX7-REVIEW.md WR-01: `|| exit 1` only skips the snapshot; the
+        STOP sentence of the check's own paragraph keeps the model from the
+        diff, Phase 0.5 and the reviewers. Weakening it there must trip even
+        though later paragraphs also say STOP."""
+        text = _scope_text()
+        i = text.index(CHECK_PARAGRAPH_LEAD)
+        j = text.index(STOP_SENTENCE, i)
+        for label, new in (("continue", STOP_SENTENCE.replace("STOP",
+                                                               "continue")),
+                           ("removed", "")):
+            with self.subTest(mutant=label):
+                mutant = text[:j] + new + text[j + len(STOP_SENTENCE):]
                 self.assertNotEqual(prose_problems(mutant), [])
 
 

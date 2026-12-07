@@ -8,16 +8,20 @@ cross-confirmation counts." Session X (candidate 1a3cf2bf) joined Codex with
 
 WHAT IS PROVEN HERE.
 
-  Helper    joined counts N (rows whose `attribution` holds
-            `codex-adversarial`) and M (those that also hold another lane)
-            from the scored JSON on stdin; skipped prints the gate's slug;
+  Helper    joined counts N (scored rows holding a member that is one of
+            this pass's Codex findings, read from the scorer's envelope
+            given by `--envelope`) and M (those whose `attribution` also
+            holds another lane) — a Codex member carried from an earlier
+            pass never counts (ruling REV-678 item 1, 71-XLINE2-FIX.md); skipped prints the gate's slug;
             failed prints one of the four fixed texts; off prints the off
             line; `--mode on` adds `⚠ ` to the skipped, failed and off forms
             only; `--command review` prints an empty `CODEX_LINE=` for every
             outcome. Anything invalid exits non-zero with stdout empty, one
             stderr line and no traceback.
-  Evidence  the scored rows of session X give
-            `✓ Codex joined — 2 findings (2 cross-confirmed)`.
+  Evidence  the scored rows of session X2 (members included) with their
+            pass-1 envelope give `✓ Codex joined — 2 findings
+            (2 cross-confirmed)`; pass-2 rows built by score.py itself give
+            0 for a carried Codex row.
   Fence     the exact score fence of 30-collect-score.md under bash and zsh
             with a stub scorer: one `CODEX_LINE=` line; the helper removed or
             an empty `$VC_ROOT` prints no `CODEX_LINE=` line while the fence
@@ -48,6 +52,7 @@ import test_cross_call_vars as tccv  # noqa: E402  (fence extraction)
 PLUGIN_ROOT = tccv.PLUGIN_ROOT
 HELPER = os.path.join(SCRIPTS_DIR, "codex_line.py")
 X_SCORED = os.path.join(SCRIPTS_DIR, "fixtures", "xline", "scored-x.json")
+X_ENVELOPE = os.path.join(SCRIPTS_DIR, "fixtures", "xline", "envelope-x.json")
 CALL_TIMEOUT = 60
 BASH = "/bin/bash"
 ZSH = "/bin/zsh"
@@ -61,7 +66,8 @@ FENCE_NEEDLE = '"$VC_ROOT/scripts/codex_line.py"'
 HELPER_CALL = ('printf \'%s\' "$SCORED" | python3 -E -s '
                '"$VC_ROOT/scripts/codex_line.py" --command '
                '"<review|deep-review>" --outcome "<codex-outcome>" '
-               '--detail "<codex-detail>" --mode "<codex-mode>" || :')
+               '--detail "<codex-detail>" --mode "<codex-mode>" '
+               '--envelope /dev/fd/3 3<<<"$FINDINGS_ENVELOPE_JSON" || :')
 GUARD_OPEN = 'if [ "$SCORE_EXIT" -eq 0 ]; then'
 SCORE_CALL = ('SCORED=$(printf \'%s\' "$FINDINGS_ENVELOPE_JSON" | '
               'python3 -E -s "$SCORE_PY")')
@@ -107,17 +113,67 @@ def run_helper(argv, stdin=b"", source=None):
             proc.stderr.decode("utf-8", "replace"))
 
 
-def argv(outcome, detail="", mode="auto", command="deep-review"):
-    return ["--command", command, "--outcome", outcome, "--detail", detail,
-            "--mode", mode]
+def argv(outcome, detail="", mode="auto", command="deep-review",
+         envelope=None):
+    out = ["--command", command, "--outcome", outcome, "--detail", detail,
+           "--mode", mode]
+    return out + (["--envelope", envelope] if envelope is not None else [])
 
 
-def scored(*attributions):
-    rows = [{"file": "a.py", "line": i + 1, "band": "warning",
-             "orchestrator_score": 85, "stable_hash": "h%d" % i,
-             "attribution": list(a)} for i, a in enumerate(attributions)]
-    return json.dumps({"scored_by_script": True, "findings": rows,
-                       "filtered": []}).encode("utf-8")
+def rows_and_envelope(*rows):
+    """(scored bytes, envelope object). Each row is a list of member lanes;
+    a lane written `~lane` is a member carried from an earlier pass (in the
+    row, absent from this pass's envelope `findings[]`)."""
+    out, fresh = [], []
+    for i, lanes in enumerate(rows):
+        members = []
+        for lane in lanes:
+            agent = lane.lstrip("~")
+            m = {"file": "a.py", "line": i + 1, "agent": agent,
+                 "title": "t%d %s" % (i, agent)}
+            members.append(m)
+            if not lane.startswith("~"):
+                fresh.append(dict(m))
+        attribution = []
+        for m in members:
+            if m["agent"] not in attribution:
+                attribution.append(m["agent"])
+        out.append({"file": "a.py", "line": i + 1, "band": "warning",
+                    "orchestrator_score": 85, "stable_hash": "h%d" % i,
+                    "attribution": attribution, "members": members})
+    scored_bytes = json.dumps({"scored_by_script": True, "findings": out,
+                               "filtered": []}).encode("utf-8")
+    envelope = {"command": "deep-review", "codex": {"status": "joined"},
+                "carryforward": [], "findings": fresh}
+    return scored_bytes, envelope
+
+
+def scored(*rows):
+    return rows_and_envelope(*rows)[0]
+
+
+def score_pass2(fresh, carry_lanes=(CODEX,)):
+    """Real score.py rows for a pass 2: one carried row (members of the
+    given lanes at src/a.py:10, raised on pass 1 by score.py itself) plus
+    the `fresh` findings of this pass. Returns (scored bytes, envelope)."""
+    import score
+    import test_score as ts
+    base = {"command": "deep-review", "all_mode": False,
+            "changed_line_ranges": {"src/a.py": [[1, 20]]},
+            "reviewed_union": ["src/a.py"],
+            "file_line_totals": {"src/a.py": 40},
+            "codex": {"status": "joined"}}
+    first = [ts.make_finding(id="p1-%d" % i, agent=lane,
+                             category="adversarial" if lane == CODEX
+                             else "bug", title="pass-1 %s" % lane)
+             for i, lane in enumerate(carry_lanes)]
+    row = score.run(dict(base, pass_number=1, carryforward=[],
+                         findings=first))["findings"][0]
+    row["canonical_line_content"] = "x = 1"
+    envelope = dict(base, pass_number=2, carryforward=[row],
+                    findings=list(fresh))
+    result = score.run(json.loads(json.dumps(envelope)))
+    return json.dumps(result).encode("utf-8"), envelope
 
 
 def line_of(out):
@@ -131,6 +187,22 @@ def helper_problems(run):
     """Every way `run(argv, stdin) -> (rc, out, err)` departs from the
     pinned behaviour; [] when it holds. Shared by Helper and Mutants."""
     problems = []
+    tmp = tempfile.mkdtemp(prefix="codex-line-env-")
+
+    def env_path(envelope, name):
+        path = os.path.join(tmp, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            if isinstance(envelope, bytes):
+                fh.write(envelope.decode("utf-8", "replace"))
+            else:
+                json.dump(envelope, fh)
+        return path
+
+    def joined(label, rows_env, want, mode="auto"):
+        stdin, envelope = rows_env
+        expect(label, argv("joined", mode=mode,
+                           envelope=env_path(envelope, label + ".json")),
+               stdin, want)
 
     def expect(label, args, stdin, want):
         rc, out, err = run(args, stdin)
@@ -148,20 +220,34 @@ def helper_problems(run):
             problems.append("%s not refused: %r %r %r" % (label, rc, out,
                                                           err))
 
-    expect("joined-both", argv("joined"),
-           scored(["bugs", CODEX], [CODEX, "security", "impact"]),
+    joined("joined-both",
+           rows_and_envelope(["bugs", CODEX], [CODEX, "security", "impact"]),
            "✓ Codex joined — 2 findings (2 cross-confirmed)")
-    expect("joined-codex-only", argv("joined"),
-           scored([CODEX], ["bugs", CODEX]),
+    joined("joined-codex-only", rows_and_envelope([CODEX], ["bugs", CODEX]),
            "✓ Codex joined — 2 findings (1 cross-confirmed)")
-    expect("joined-none", argv("joined"), scored(),
+    joined("joined-none", rows_and_envelope(),
            "✓ Codex joined — 0 findings (0 cross-confirmed)")
-    expect("joined-others-ignored", argv("joined"),
-           scored(["bugs"], ["bugs", "security"], [CODEX]),
+    joined("joined-others-ignored",
+           rows_and_envelope(["bugs"], ["bugs", "security"], [CODEX]),
            "✓ Codex joined — 1 findings (0 cross-confirmed)")
-    expect("joined-on-unchanged", argv("joined", mode="on"),
-           scored(["bugs", CODEX]),
+    joined("joined-on-unchanged", rows_and_envelope(["bugs", CODEX]),
+           "✓ Codex joined — 1 findings (1 cross-confirmed)", mode="on")
+    # Carried Codex members never count (REV-678 item 1).
+    joined("joined-carried-codex-only", rows_and_envelope(["~" + CODEX]),
+           "✓ Codex joined — 0 findings (0 cross-confirmed)")
+    joined("joined-carried-codex-fresh-bugs",
+           rows_and_envelope(["bugs", "~" + CODEX]),
+           "✓ Codex joined — 0 findings (0 cross-confirmed)")
+    joined("joined-fresh-and-carried-codex",
+           rows_and_envelope([CODEX, "~" + CODEX], ["~" + CODEX, "~bugs"]),
+           "✓ Codex joined — 1 findings (0 cross-confirmed)")
+    joined("joined-fresh-codex-carried-bugs",
+           rows_and_envelope([CODEX, "~bugs"]),
            "✓ Codex joined — 1 findings (1 cross-confirmed)")
+    joined("joined-row-without-members",
+           (json.dumps({"findings": [{"attribution": [CODEX, "bugs"]}]})
+            .encode("utf-8"), rows_and_envelope([CODEX])[1]),
+           "✓ Codex joined — 0 findings (0 cross-confirmed)")
     for slug in SKIP_SLUGS:
         expect("skipped-" + slug, argv("skipped", slug), b"",
                "⊘ Codex skipped: " + slug)
@@ -187,15 +273,32 @@ def helper_problems(run):
     refuse("skipped-timeout", argv("skipped", "timeout"))
     refuse("skipped-empty", argv("skipped", ""))
     refuse("failed-unknown", argv("failed", "timeout"))
-    refuse("joined-detail", argv("joined", "cap"), scored())
+    refuse("joined-detail", argv("joined", "cap",
+                                 envelope=env_path({"findings": []}, "d")),
+           scored())
+    good = env_path({"findings": []}, "good.json")
+    refuse("joined-no-envelope", argv("joined"), scored())
+    refuse("joined-envelope-missing-file",
+           argv("joined", envelope=os.path.join(tmp, "absent.json")),
+           scored())
+    for name, body in (("env-not-json", b"{not json"), ("env-list", b"[]"),
+                       ("env-no-findings", b'{"carryforward": []}'),
+                       ("env-findings-not-list", b'{"findings": {}}')):
+        refuse("joined-" + name,
+               argv("joined", envelope=env_path(body, name)), scored())
     refuse("off-detail", argv("off", "x"))
-    refuse("joined-not-json", argv("joined"), b"{not json")
-    refuse("joined-not-object", argv("joined"), b"[]")
-    refuse("joined-no-findings", argv("joined"), b'{"scored_by_script": true}')
-    refuse("joined-findings-not-list", argv("joined"), b'{"findings": {}}')
-    refuse("joined-row-not-object", argv("joined"), b'{"findings": [1]}')
-    refuse("joined-bad-utf8", argv("joined"), b'{"findings": []}\xff')
+    refuse("joined-not-json", argv("joined", envelope=good), b"{not json")
+    refuse("joined-not-object", argv("joined", envelope=good), b"[]")
+    refuse("joined-no-findings", argv("joined", envelope=good),
+           b'{"scored_by_script": true}')
+    refuse("joined-findings-not-list", argv("joined", envelope=good),
+           b'{"findings": {}}')
+    refuse("joined-row-not-object", argv("joined", envelope=good),
+           b'{"findings": [1]}')
+    refuse("joined-bad-utf8", argv("joined", envelope=good),
+           b'{"findings": []}\xff')
     refuse("missing-arg", ["--command", "deep-review", "--outcome", "off"])
+    shutil.rmtree(tmp, ignore_errors=True)
     return problems
 
 
@@ -207,10 +310,50 @@ class Helper(unittest.TestCase):
     def test_session_x_rows(self):
         with open(X_SCORED, "rb") as fh:
             rows = fh.read()
-        rc, out, err = run_helper(argv("joined"), rows)
+        rc, out, err = run_helper(argv("joined", envelope=X_ENVELOPE), rows)
         self.assertEqual(rc, 0, err)
         self.assertEqual(line_of(out),
                          "✓ Codex joined — 2 findings (2 cross-confirmed)")
+
+    def _pass2_line(self, fresh, carry_lanes=(CODEX,)):
+        rows, envelope = score_pass2(fresh, carry_lanes)
+        tmp = tempfile.mkdtemp(prefix="codex-line-p2-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        path = os.path.join(tmp, "envelope.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(envelope, fh)
+        rc, out, err = run_helper(argv("joined", envelope=path), rows)
+        self.assertEqual(rc, 0, err)
+        return line_of(out), json.loads(rows.decode("utf-8"))
+
+    def test_pass2_carried_codex_row_counts_nothing(self):
+        """71-FIX8-REVIEW.md WR-01, both reproduced cases, on rows the
+        real score.py builds: the carried row keeps `codex-adversarial` in
+        its attribution, and the line still says 0."""
+        import test_score as ts
+        for label, fresh in (
+                ("no fresh findings", []),
+                ("bugs re-reports the line",
+                 [ts.make_finding(id="b-9", title="bug")])):
+            with self.subTest(case=label):
+                line, result = self._pass2_line(fresh)
+                self.assertTrue(any(CODEX in r["attribution"]
+                                    for r in result["findings"]), result)
+                self.assertEqual(
+                    line, "✓ Codex joined — 0 findings (0 cross-confirmed)")
+
+    def test_pass2_fresh_codex_counts(self):
+        import test_score as ts
+        line, _ = self._pass2_line([ts.make_finding(
+            id="c-9", agent=CODEX, category="adversarial",
+            title="codex again")])
+        self.assertEqual(line,
+                         "✓ Codex joined — 1 findings (0 cross-confirmed)")
+        line, _ = self._pass2_line([ts.make_finding(
+            id="c-9", agent=CODEX, category="adversarial",
+            title="codex again")], carry_lanes=("bugs",))
+        self.assertEqual(line,
+                         "✓ Codex joined — 1 findings (1 cross-confirmed)")
 
     def test_c_locale_still_prints_the_glyphs(self):
         env = clean_env({"LC_ALL": "C", "LANG": "C"})
@@ -234,6 +377,9 @@ class Mutants(unittest.TestCase):
         problems = helper_problems(
             lambda args, stdin: run_helper(args, stdin, source=mutant))
         self.assertNotEqual(problems, [])
+
+    def test_carried_member_counted_trips(self):
+        self._trips("if not fresh_codex(row):", "if not row.get(\"members\"):")
 
     def test_cross_confirm_without_other_lane_trips(self):
         self._trips("if any(lane != CODEX for lane in lanes):", "if True:")
@@ -272,6 +418,8 @@ class Fence(unittest.TestCase):
             fh.write(STUB_SCORER)
         with open(X_SCORED, encoding="utf-8") as fh:
             self.scored_text = fh.read().rstrip("\n")
+        with open(X_ENVELOPE, encoding="utf-8") as fh:
+            self.envelope_text = fh.read().rstrip("\n")
         self.scorer_says(self.scored_text, 0)
 
     def scorer_says(self, text, rc):
@@ -289,7 +437,7 @@ class Fence(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(body + "\n" + TAIL)
         env = clean_env({"VC_ROOT": vc_root, "SCORE_PY": self.scorer,
-                         "FINDINGS_ENVELOPE_JSON": "{}",
+                         "FINDINGS_ENVELOPE_JSON": self.envelope_text,
                          "VC_TEST_OUT": self.tmp})
         args = [shell, "-f", path] if shell == ZSH else [shell, path]
         proc = subprocess.run(args, cwd=self.tmp, env=env,
@@ -389,6 +537,14 @@ def fence_problems(score_text):
     return problems
 
 
+def score_note_problems(score_text):
+    """The step-5 Codex note must not claim the envelope block is the only
+    Codex-specific input (the fence runs codex_line.py; IN-02)."""
+    stale = "The one Codex-specific input is the envelope's `codex` block"
+    return (["score prose still says %r" % stale] if stale in score_text
+            else [])
+
+
 def render_problems(render_text):
     problems = []
     n_range = render_text.count("{{RANGE_LINE}}\n")
@@ -411,6 +567,16 @@ def collect_problems(collect_text, spine_text):
     for text in FAILED_TEXTS.values():
         if text not in collect_text:
             problems.append("collect prose lost %r" % text)
+    # Stale since the helper (71-FIX8-REVIEW.md IN-02, ruling REV-678).
+    for stale in ("the spine prints the off outcome line itself",
+                  "it does **NOT** edit that file",
+                  "nothing else special-cases Codex"):
+        if stale in collect_text:
+            problems.append("collect prose still says %r" % stale)
+    for needle in ("this pass's Codex findings",
+                   "carried from an earlier pass"):
+        if needle not in collect_text:
+            problems.append("collect prose lacks %r" % needle)
     if "as the Codex outcome line at the end of Phase 3 instead" in spine_text:
         problems.append("spine still prints the off line by hand")
     if "codex_line.py" not in spine_text:
@@ -422,6 +588,7 @@ class Prose(unittest.TestCase):
 
     def test_fence_render_and_prose(self):
         self.assertEqual(fence_problems(tccv.read_rel(SCORE_MD)), [])
+        self.assertEqual(score_note_problems(tccv.read_rel(SCORE_MD)), [])
         self.assertEqual(render_problems(tccv.read_rel(RENDER_MD)), [])
         self.assertEqual(collect_problems(tccv.read_rel(COLLECT_MD),
                                           tccv.read_rel(SPINE_MD)), [])
