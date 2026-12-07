@@ -2,7 +2,7 @@
 
 **Evidence class: LIVE.** Offline evidence lives in 71-REPLAY.md; nothing here is offline.
 
-Status: IN PROGRESS
+Status: COMPLETE — all required PASS
 
 Approval: `Status: APPROVED (owner, 2026-12-01)` (71-LIVE-PLAN.md; D-01, bound D-02; the D-22 rulings and the in-batch rulings D-06-1 and U-1 are recorded there)
 
@@ -407,4 +407,65 @@ These 71-HOOK-DECISION.md "Offline model, not observed" rows were covered here (
 | L70-3 | both-empty | H | both scripts 0 bytes → `ls` ran, output `notes.txt` (not blocked, the documented limit) | PASS |
 | L70-3 | hook-timeout | H | 30 s stand-in → blocked: `[… gitguard.py hook]: timed out; blocking because onFailure is "block"`; Bash call 00:03:37.560Z → block result 00:03:47.599Z (10.04 s) | PASS |
 | L70-4 | - | P | PATH without python3 → `[… gitguard_entry.py check]: failed; blocking because onFailure is "block"` + `Error occurred while executing hook command: Executable not found in $PATH: "python3"` | PASS |
-| L70-5 | - | X | after the owner's sign-in (`codex login status` → logged in), `/vibe-check:deep-review` launched the Codex companion (`codex-companion.mjs adversarial-review --json --scope working-tree`; payload `threadId` `01a24e0a…`, rc 0); disclosure printed; outcome joined, 2 findings (candidate `1a3cf2bf`) | PASS |
+| L70-5 | - | X | after the owner's sign-in (`codex login status` → logged in), `/vibe-check:deep-review` launched the Codex companion (`codex-companion.mjs adversarial-review --json --scope working-tree`; payload `threadId` `01a24e0a…`, rc 0); disclosure printed; outcome joined, 2 findings (candidate `1a3cf2bf`); seen again in X2 on `902b1758` (`CODEX_COLLECT=join`, saved `codex.status` `joined`) | PASS |
+
+## Usage (D-02)
+
+Token figures are the `usage` fields summed from each session's transcript, as recorded in that session's section above (main transcript; subagent transcripts where the section lists them). Reviewer dispatches are Agent/Task calls.
+
+| Session | Kind | Candidate | Reviewers dispatched | Usage (input / cache creation / cache read / output) |
+|---|---|---|---|---|
+| S0 | install only | 0842472a | none | none |
+| S0 rechecks (cf3f66d7, b8a09096, fc82a735, 1a3cf2bf, 902b1758) | install + one main session each | each candidate | none | per `### S0 recheck on …` (902b1758: 8 / 118,102 / 121,596 / 2,054) |
+| H | main session (hook cases) | 0842472a | none | 108 / 125,199 / 2,349,162 / 9,513 |
+| P | main session (no python3) | 0842472a | none | 6 / 36,940 / 143,841 / 1,188 |
+| R1 (incl. L66-2 retry, invalid R1b) | review, several passes | b8a09096 | yes (see `### R1`) | per `### R1` |
+| R2, R2b | review + Close out; scorer stop | fc82a735 | yes | per `### R2` |
+| R3 (incl. invalid R3a) | review on a feature branch | fc82a735 | yes | per `### R3` |
+| R4 | GSD reviews, rerun, Close out | fc82a735 | yes | per `### R4` |
+| R5 | range, collide, `--all` | fc82a735 | yes | per `### R5` |
+| R6 (incl. invalid R6c, R6d) | PR reviews, fork-style clone | fc82a735 | yes | per `### R6` |
+| R6 re-runs | PR reviews | 1a3cf2bf | yes | per `### R6 re-runs on 1a3cf2bf` |
+| X | deep review with Codex | 1a3cf2bf | 6 agents + Codex | 226 / 440,345 / 17,134,976 / 76,523 |
+| X2 | deep review with Codex (re-run) | 902b1758 | 6 agents + Codex | 218 / 428,452 / 15,635,354 / 71,805 |
+| E1 | review pass 1 | 902b1758 | 4 (triage, bugs, security, language-python) | 128 / 342,057 / 6,758,644 / 22,095 |
+| E2 | review pass 2 (not reached, stopped in Phase 1) | 902b1758 | none | 60 / 181,774 / 2,671,808 / 12,395 |
+| E3 | GSD review pass 1 | 902b1758 | 4 (triage, bugs, security, language-python) | 128 / 257,109 / 7,015,622 / 23,316 |
+| E4 | GSD review pass 2 (stop line) | 902b1758 | none | 58 / 121,076 / 2,527,041 / 10,601 |
+
+Total of every usage figure recorded in this file (36 entries, E1 included): input 3,598; cache creation 8,424,888; cache read 225,362,744; output 991,942.
+
+Invalid runs (setup or watcher faults, each recorded with its ruling): 4 — R1b (R1-P3), R3a (R3-RETRY), R6c (R6-FORK-RETRY), R6d (R6-FORK-2). Attempts that did not reach their check: 2 — L66-2 attempt 1 (L66-2-R), E attempt 1 (L69-4-R). Re-runs, each with the owner's go: L66-2 retry (L66-2-R), R3 process 1 retry (R3-RETRY), fork-clone retries (R6-FORK-RETRY, R6-FORK-2), R6 re-runs on 1a3cf2bf (R6-RERUN), X2 (X-LINE), E retry on the GSD route (L69-4-R); S0 rechecks per new candidate (SA-01, S0-b8, L69-3-G, PR-CARRY-FIX, X-LINE).
+
+## Carried
+
+Things seen in 71-10 that are not a failed check, classified against the four classes (reproduced gate failure / data loss / silent finding loss / broken required workflow). None is in a class; each goes to the backlog or stays recorded.
+
+- Default-route stop line appears unreachable: a plain `/review` reaches 05-state.md step 4 only with no commit since the last pass and no staged or unstaged change, but a clean tree stops in Phase 0 first (E attempt 1). The GSD route reaches it (E retry). Related to CLEAN-TREE / 999.52. Backlog.
+- `30-codex-collect.md` line 3 still says "Under `off` the spine prints the off outcome line itself" (X2 observation); the file is not read under `off`, and step 5 and the spine now say the score fence produces the line. Wording only. Backlog.
+- Fix round 8 info items IN-14 (skipped line refuses `timeout`, spec deviation), IN-15 (N counts carried Codex rows on pass 2+), IN-16 (line now in the report, not at the end of Phase 3), IN-17 (RED lock relaxed to a prefix match): 71-CANDIDATE-REVIEW.md.
+- X2 was interrupted at the Phase 5 suggestion step by the operator (a misread of `batch_card.py suggest`); no fix agent ran, no commit. E1 said its reviewers ran in the background and it waited for all of them before scoring.
+- Earlier 71-10 carries stay as recorded: 999.50 SA-01 (`/review 12` in GSD), 999.52 / CLEAN-TREE, 999.53 (read from PR head), 999.54 (PRC-1-HK relabel).
+
+## Evidence
+
+Provenance per candidate: after each install, `diff -r -x .in_use -x __pycache__` of `git archive <candidate> plugins/vibe-check` against the installed cache was empty (S0 on 0842472a; `### S0 recheck on` cf3f66d7, b8a09096, fc82a735, 1a3cf2bf, 902b1758). Sessions ran on the candidate named in their section; X2 and E1–E4 on 902b1758, whose cache was rechecked empty after each stand-in was restored (`scope_trust.py` sha256 `2f990c38…`). Every session's transcript sha256 is in its section; project memory folders were empty before and after each session.
+
+## Cache restored
+
+- Private throwaway repository `thejuran/live71-pr-1796255807` deleted (`gh repo delete … --yes`; `gh repo view` then: "Could not resolve to a Repository"), per the D-22 ruling (owner item a: "deleted after the batch").
+- `claude plugin uninstall vibe-check@vc-rc71 --scope local` (`✔ Successfully uninstalled plugin: vibe-check (scope: local)`) removed every `vibe-check@vc-rc71` entry; the `vc-rc71` marketplace is no longer known (`known_marketplaces.json` holds no `vc-rc71`). The `vc-rc71` entries (`enabledPlugins`, `extraKnownMarketplaces`) and the local `vibe-check@thejuran: false` override were removed from the nine throwaway projects' `.claude/settings.local.json`; the leftover cache folder `~/.claude/plugins/cache/vc-rc71` and the temp marketplace folder `~/.b3/vc-rc71` were removed.
+- Installed record: no `vc-rc71` key; `vibe-check@thejuran` user scope, version 2.15.0, gitCommitSha `d5acc199…`, equal to the before-S0 backup (`~/.b3/live71-user-install-before-1796255807/record.json`); its cache listing (sha256 per file, 174 files, `__pycache__` and `.in_use/` left out) equal to the before-S0 listing; `claude plugin list` in a throwaway project shows `vibe-check@thejuran` 2.15.0, user, enabled.
+- No auto-memory folder was parked for this batch (every project memory folder was empty before and after).
+- `caffeinate -i -s` (pid 87996, started for the batch on 2026-12-02) stopped.
+- Throwaway projects kept for the record: `~/.b3/live71-{a,gsd,hook,nopy,pr,prfork,r3}-1796255807`, `~/.b3/live71-stop-1796611822`, `~/.b3/live71-stopgsd-1796612481`, plus the holding and export folders `~/.b3/live71-*-1796255807` and `~/.b3/live71-export-*`.
+
+## Verdict
+
+REQUIRED: 47 of 47 PASS; pending 0; failed 0
+
+OFFLINE-ONLY by owner ruling: L70-2/codex-failed-line, L70-3/root-empty (owner ruling 2026-12-02)
+
+NOT-REQUIRED by owner ruling: none
+
+Every required live check passed on candidate 902b17588699c70d9ae4f923546aa25ec7257c8e.

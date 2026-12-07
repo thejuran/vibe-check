@@ -634,6 +634,14 @@ Source: Phase 71 live batch, 71-10 (`71-LIVE.md` `### R6 re-runs on 1a3cf2bf`, s
 - **Suspected consequence (to verify offline):** an owner decision (for example a deferral) keyed to the old lead's id may not carry to the new lead, so the owner would be asked again. Not observed: no prior decision was present in R6i.
 - **To decide:** whether carried identity should follow the carried record through a lead switch (persisted status and decisions kept), after an offline reproduction with a decided carried lead.
 
+### 999.55: The "No new changes" stop line looks unreachable on a plain review
+
+Source: Phase 71 live batch, 71-10 (`71-LIVE.md` `### E (L69-4 stop-line, owner item f) — attempt 1, check not reached`), 2026-12-06. Owner ruling L69-4-R (retry on the GSD route; L69-4 stop-line PASS there). Not one of the four fix classes. No release hold. Not scheduled.
+
+- **Observed:** 05-state.md step 4 stops with "No new changes since pass N" only when the incremental diff (`$LAST_REVIEWED_SHA..HEAD` + staged + unstaged) is empty. On a plain `/review` that needs a clean tree, but a clean tree stops in Phase 0 with "No changes to review." first, so a repeat plain review of already-reviewed uncommitted work re-reviews it (E2 went on to Phase 1). The GSD route reaches step 4.
+- **To decide:** whether a plain review of unchanged, already-reviewed uncommitted work should stop with the "No new changes" line (compare against the reviewed tree), together with 999.52.
+- **Also (wording):** `30-codex-collect.md` line 3 still says the spine prints the off outcome line under `off`; since the X-LINE fix the score fence's `codex_line.py` produces it. Fix with the next edit of that file.
+
 ### 999.12: Narrow: Cost visibility feasibility — Lean orchestration
 
 Inspect existing local usage records to determine whether a review's usage can be attributed reliably. Report available fields, missing data, pricing assumptions and the distinction between estimated, measured and billed cost. Do not start paid reviews to generate a baseline or invent per-agent usage.
