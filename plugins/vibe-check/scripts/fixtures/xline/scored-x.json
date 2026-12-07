@@ -1,0 +1,41 @@
+{
+  "scored_by_script": true,
+  "findings": [
+    {
+      "file": "src/store.py",
+      "line": 25,
+      "title": "Name lookup always fails on undefined query",
+      "band": "warning",
+      "orchestrator_score": 94,
+      "stable_hash": "060483392af2381bc7a74fbecca442358c6eaa03d00018ec6394f5fcb765e076",
+      "attribution": [
+        "bugs",
+        "security",
+        "impact",
+        "language-python",
+        "codex-adversarial"
+      ],
+      "agent": "codex-adversarial",
+      "status": "new"
+    },
+    {
+      "file": "src/store.py",
+      "line": 32,
+      "title": "New name lookup builds SQL by string formatting, unlike the store's established parameterized-query pattern",
+      "band": "critical",
+      "orchestrator_score": 100,
+      "stable_hash": "144440cecf126c4d2ec89f533f459eb2d06a2bff688de1fa6bd939a837de0dd2",
+      "attribution": [
+        "bugs",
+        "security",
+        "architecture",
+        "impact",
+        "language-python",
+        "codex-adversarial"
+      ],
+      "agent": "architecture",
+      "status": "new"
+    }
+  ],
+  "filtered": []
+}
