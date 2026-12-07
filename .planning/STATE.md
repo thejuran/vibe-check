@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v2.16
 milestone_name: Publication readiness
 status: executing
-last_updated: "2026-12-07T01:40:00.000Z"
-last_activity: 2026-12-06 -- 71-10 in progress on candidate 1a3cf2bf: PR-CARRY fix gated (G1-G7, CI 47722611138, S0); R6 re-runs R6f-R6i (ruling R6-RERUN) all PASS incl. new PRC-1 stop-pass1/stop-resumed/head-keeps (ruling PRC-1-HK, backlog 999.54); next: X (deep review with the owner's Codex sign-in), E, then the verdict (Task 3) and deleting the throwaway repo
+last_updated: "2026-12-07T02:20:00.000Z"
+last_activity: 2026-12-06 -- 71-10 in progress on candidate 1a3cf2bf: R6 re-runs PASS; session X: L70-5 + disclosure PASS, outcome line FAIL (Codex joined but no `✓ Codex joined` line) -> owner ruling X-LINE fix now; spec 71-XLINE-FIX.md written (codex_line.py called from the scorer fence, CODEX_LINE= rendered under RANGE_LINE); next: RED test, fix, gates, CI, S0, one paid X re-run, then E and the verdict (Task 3), delete throwaway repo
 progress:
   total_phases: 6
   completed_phases: 5
@@ -25,9 +25,9 @@ See: .planning/PROJECT.md (updated 2026-11-16)
 ## Current Position
 
 Phase: 71 (release-gate-publication-readiness) — EXECUTING
-Plan: 10 of 12 (71-10 in progress on candidate 1a3cf2bf: R4–R6 done on fc82a735; PR-CARRY fix gated; R6 re-runs PASS; X and E next)
+Plan: 10 of 12 (71-10 in progress on candidate 1a3cf2bf: R4–R6 done on fc82a735; R6 re-runs PASS; X outcome-line FAIL → X-LINE fix (spec written), then X re-run and E)
 Status: Executing Phase 71
-Last activity: 2026-12-06 -- 71-10 in progress on candidate 1a3cf2bf: PR-CARRY fix gated (G1-G7, CI 47722611138, S0); R6 re-runs R6f-R6i (ruling R6-RERUN) all PASS incl. new PRC-1 stop-pass1/stop-resumed/head-keeps (ruling PRC-1-HK, backlog 999.54); next: X (deep review with the owner's Codex sign-in), E, then the verdict (Task 3) and deleting the throwaway repo
+Last activity: 2026-12-06 -- 71-10 in progress on candidate 1a3cf2bf: R6 re-runs PASS; session X: L70-5 + disclosure PASS, outcome line FAIL (Codex joined but no `✓ Codex joined` line) -> owner ruling X-LINE fix now; spec 71-XLINE-FIX.md written (codex_line.py called from the scorer fence, CODEX_LINE= rendered under RANGE_LINE); next: RED test, fix, gates, CI, S0, one paid X re-run, then E and the verdict (Task 3), delete throwaway repo
 
 ## Operator Next Steps
 
