@@ -348,6 +348,22 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** Session E retried once on the GSD route in a fresh repo; attempt 1 recorded as not reached (setup). Stop and report if pass 1 has findings or the check is still not reached. L69-4 stays required.
 
+### X3-R — the pass-2 progress sentence and the carried-only live proof (71-12, 2026-12-07)
+
+**Questions asked (AskUserQuestion, two at once):**
+1. "On pass 2 the model wrote one progress sentence before scoring: 'Codex joined with 2 findings. Next, the git-safety gate.' It is not in the report, and the generated outcome line appeared correctly, once. How should the Codex outcome-line check be recorded?" (PASS, note it (Recommended) / FAIL, fix now)
+2. "The live pass 2 didn't produce the carried-only case the fix targets (Codex re-reported both findings). Is the offline proof, which runs the real scorer on pass-2 data, enough for this fix?" (Offline proof is enough (Recommended) / Stage one more paid run)
+
+**Selections, verbatim:**
+1. "1. PASS, note it.Record PASS: the generated outcome line appeared correctly and exactly once in the report. Quote the earlier progress sentence as an observation; it does not replace or duplicate the report’s required line. Track premature Codex outcome narration as a backlog polish item. No code change or release delay."
+2. "1. Offline proof is enough.Accept the real-scorer offline test for the carried-only count, provided it checks the generated outcome line and expected counts. Record the evidence separately: live pass 2 verified integration and rendering; offline execution verified the carried-only case. Explicitly note that the live run re-reported both findings. No further paid run."
+
+**Date:** 2026-12-07
+
+**Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`, plan 71-12)
+
+**Effect:** L70-2 deep-review-outcome-line and rendering PASS on afb79956 (X3); the sentence quoted as an observation in 71-LIVE.md `### X3`; premature Codex outcome narration goes to the Phase 71 carried backlog entry (step 1e). The condition of selection 2 holds: `test_pass2_carried_codex_row_counts_nothing` and `test_pass2_fresh_codex_counts` assert the full generated line with its counts on rows built by the real score.py. Evidence recorded in two parts in 71-LIVE.md `### X3`. No further paid run.
+
 ### REV-678 — independent review of fix rounds 6 to 8 (71-12, 2026-12-07)
 
 **Context:** The phase verification (71-12 Task 1) found fix rounds 6 to 8 reviewed only inline; the owner chose "Yes, review them". Three independent `bm-code-reviewer` runs wrote 71-FIX6-REVIEW.md (headblob: 0 critical, 0 warning, 5 info, SA-01), 71-FIX7-REVIEW.md (prhead: 0 critical, 2 warning, 3 info, SA-01/SA-02) and 71-FIX8-REVIEW.md (codex_line: 0 critical, 1 warning, 4 info).

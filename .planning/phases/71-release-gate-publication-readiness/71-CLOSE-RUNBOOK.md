@@ -301,7 +301,7 @@ BODY=$(mktemp "${TMPDIR:-/tmp}/pr71.XXXXXX")
 {
   printf 'vibe-check 2.16.0 — publication readiness (Phases 66 to 71).\n'
   printf '\n## Release gates (candidate %s)\n\n' "${C:0:8}"
-  printf -- '- Full offline suite on the candidate: 5702 passed, 3 recorded macOS skips, 0 failed\n'
+  printf -- '- Full offline suite on the candidate: 5706 passed, 3 recorded macOS skips, 0 failed\n'
   printf -- '- Scorer replay against 2.15.0: 170 runs, 0 differences; score.py unchanged\n'
   printf -- '- Every repair reproduced on 2.15.0 and held by a regression test; every difference from 2.15.0 is on the intended list (unexplained differences: none)\n'
   printf -- '- Hook matrix on Python 3.11 and 3.14: 104 passed on both; local plugin validation passes with api.github.com declared\n'
