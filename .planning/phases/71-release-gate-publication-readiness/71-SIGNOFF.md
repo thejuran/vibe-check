@@ -48,7 +48,7 @@ Milestone audit: tech_debt — 18/18 requirements, 6/6 phases, 6/6 integration l
 - Reviews left in progress by 2.15.0 restart at pass 1 the first time; their open findings do not carry over.
 - `/review 12` in a GSD project is still read as a pull-request number.
 - Needs Claude Code 2.1.328 or later.
-- Five smaller limits seen in the live checks are listed in the release notes only.
+- Seven smaller limits are listed in the release notes only, including two from the last reviews: a pull-request review with uncommitted local edits can mark a saved finding fixed, and the Codex line's count can be off by one in rare cases on later passes.
 
 ## Hook trade-off you already ruled on
 
