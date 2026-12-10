@@ -1,5 +1,5 @@
 {
-  "description": "vibe-check: review agents may only run read-only git and may not spawn agents, write files or switch worktrees (FIX-03, 999.20). When the plugin is installed correctly, the guard leaves calls from the main session, the fix agent and other plugins' agents unaffected. When Python is available and the guard's script is missing, Bash, file-edit and agent calls in every session are blocked until the plugin is reinstalled. WebFetch and MCP are outside the git-state guard's scope by decision (D-02): the guard protects the reviewed repo's git state only; those tools cannot change it, and their output is treated as untrusted review input like any file content.",
+  "description": "vibe-check: review agents may only run read-only git and may not spawn agents, write files or switch worktrees (FIX-03, 999.20). When the plugin is installed correctly, the guard leaves calls from the main session, the fix agent and other plugins' agents unaffected. When the guard cannot start (for example Python 3 is not on the PATH), or one of its two scripts is missing, empty or not a regular file, Bash, file-edit and agent calls in every session are blocked until that is repaired; blocking on a guard that cannot start needs Claude Code 2.1.295 or later. WebFetch and MCP are outside the git-state guard's scope by decision (D-02): the guard protects the reviewed repo's git state only; those tools cannot change it, and their output is treated as untrusted review input like any file content.",
   "hooks": {
     "PreToolUse": [
       {
@@ -7,9 +7,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh",
-            "args": ["-c", "case \"$1\" in /*) ;; *) false ;; esac && [ -f \"$1\" ] && [ -s \"$1\" ] || { printf '%s\\n' \"vibe-check: the git-safety hook script is missing or empty ($1), so Bash, file-edit and agent calls are blocked. In a separate terminal run: claude plugin uninstall vibe-check@thejuran && claude plugin install vibe-check@thejuran, then relaunch Claude Code.\" >&2; exit 2; }; exec python3 -E -s -X utf8 \"$1\" hook", "vibe-check-gitguard", "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py"],
-            "timeout": 10
+            "command": "python3",
+            "args": ["-E", "-s", "-X", "utf8", "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py", "hook"],
+            "timeout": 10,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["-E", "-s", "-X", "utf8", "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard_entry.py", "check"],
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       }

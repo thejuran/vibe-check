@@ -796,7 +796,7 @@ class Wr01Lock(unittest.TestCase):
 
 
 README_BLOCK_HEADING = (
-    "**Also after 2.15.0 (not yet released) — which phase and which saved "
+    "**Also in v2.16.0 — which phase and which saved "
     "progress a review binds to.**")
 README_UPGRADE = "After upgrading from 2.15.0"
 README_NOT_CARRIED = "not carried forward"
@@ -2039,9 +2039,11 @@ class PrFenceMutants(unittest.TestCase):
         self.assertNotIn(PR_NEEDLE, mutant)
         repo = pr_repo(self, SAME_REPO_ORIGIN)
         journey = pr_journey(mutant, typed, repo, path)
-        problems = journey_refusal_problems(journey)
-        self.assertEqual(len(problems), 1, journey)
-        self.assertTrue(problems[0].startswith("not refused"), problems)
+        # Without the check fence the typed text reaches `gh pr view` in the
+        # PR-head fence and its `$(...)` runs. Since 71-10 that fence's
+        # prhead.py refuses the unchecked reference too, but only after the
+        # command already ran: the marker is the trip.
+        self.assertGreaterEqual(journey["ran"], 1, journey)
         self.assertTrue(
             tpng.markers(os.path.dirname(os.path.dirname(repo))))
 

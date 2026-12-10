@@ -31,9 +31,11 @@ deferred:
   - truth: "Live shape 1 journey in a real session: Close out refuses once, the fresh review asks about the moved decision again, Close out writes only after the owner decides again"
     addressed_in: "Phase 71"
     evidence: "Phase 71 success criterion 3: 'live checks run only under an owner-approved bounded proposal, otherwise they are listed as pending or explicitly waived, never as passed; a pending required check prevents the publication-readiness claim' (GATE-08). Phase 66 records say 'no live check was run (GATE-08)' (ROADMAP 999.44) and 'Evidence class: OFFLINE' (66-VALIDATION.md, 66-REPLAY.md)."
+    phase71: "→ Phase 71 live batch: PASS, see 71-LIVE.md L66-1"
   - truth: "Live Close out refusal in a real session: the 'Cannot finalize' list, the same-scope review command, the paid-reviewers sentence, no REVIEW.md, no reviewer started"
     addressed_in: "Phase 71"
     evidence: "Same Phase 71 success criterion 3 and GATE-08."
+    phase71: "→ Phase 71 live batch: PASS, see 71-LIVE.md L66-2"
 ---
 
 # Phase 66: Close out freshness — Verification Report (re-verification #2)
@@ -98,8 +100,8 @@ Not yet met, and explicitly owned by a later phase.
 
 | # | Item | Addressed In | Evidence |
 |---|------|--------------|----------|
-| 1 | Live shape 1 journey in a real session | Phase 71 | Success criterion 3: live checks run only under an owner-approved bounded proposal, otherwise listed as pending or waived, never as passed (GATE-08) |
-| 2 | Live Close out refusal in a real session | Phase 71 | Same |
+| 1 | Live shape 1 journey in a real session | Phase 71 | Success criterion 3: live checks run only under an owner-approved bounded proposal, otherwise listed as pending or waived, never as passed (GATE-08) → Phase 71 live batch: PASS, see 71-LIVE.md L66-1 |
+| 2 | Live Close out refusal in a real session | Phase 71 | Same → Phase 71 live batch: PASS, see 71-LIVE.md L66-2 |
 
 Both stay pending. They are not reported as passed here. Under GATE-08 a pending required live check prevents the publication-readiness claim at Phase 71, not the completion of Phase 66.
 

@@ -5,43 +5,57 @@ script blocks with recovery steps, and every decision is the 2.15.0 decision
 HOW THE HOOK IS RUN HERE. Exactly as Claude Code runs an exec-form hook: the
 PreToolUse entry of a hooks.json is turned into an argv list by
 `thi.hook_argv` (`${CLAUDE_PLUGIN_ROOT}` replaced per argument, as plain
-text) and spawned with no shell by `thi.spawn_hook`. Exit 2 blocks and its
-stderr is the block message; any other exit, or a command that cannot start,
-is a non-blocking error.
+text) and spawned with no shell by `thi.spawn_hook`. The block rule is one
+function, `entry_blocks` (with `call_blocked` over every entry): exit 2 from
+any entry blocks and its stderr is the block message; an entry carrying
+`"onFailure": "block"` also blocks when it cannot start, exits with another
+non-zero code or times out. Without that field any other exit, or a command
+that cannot start, is a non-blocking error. This is a model of Claude Code's
+documented behaviour, observed live in Phase 71 sessions H and P.
 
 OLD SIDE. The literal 2.15.0 hooks.json and scripts, written byte for byte
 from d5acc19 by `thi.materialize_v215`.
 
-CANDIDATE SIDE. The live hooks/hooks.json with the live plugin root.
+CANDIDATE SIDE. The live hooks/hooks.json with the live plugin root: two
+exec-form entries, `gitguard.py hook` and `gitguard_entry.py check`, each
+with `"onFailure": "block"` (D-15, D-19). Tests that need that form before
+the live file holds it use `test_gitguard.TARGET_HOOKS_JSON`.
 
-    HookFlags         the hook's Python call carries exactly `-E -s -X utf8`
+    HookFlags         every hook entry's Python call carries exactly
+                      `-E -s -X utf8` (two entries)
     HookLocale        under a non-UTF-8 locale (ja_JP.eucJP) a review
                       agent's mutating command holding non-ASCII text is
                       still blocked (69-REVIEW CR-01: `-E` drops
                       PYTHONUTF8, and a stdin decode error allowed the call)
     HookPlanted       a repo's sitecustomize/usercustomize/__main__ and a
                       user-site usercustomize never run through the hook
-    HookMissing       an empty, missing, stale or directory script path, or a
-                      0-byte script, blocks with one recovery line and runs no
-                      Python
-    HookFailClosed    every named failure case (script missing, script 0
-                      bytes, script path is a directory, plugin root empty,
-                      plugin root absent, plugin folder empty, script path
-                      relative, plugin root not expanded) blocks, and each
-                      case has a hook-entry mutant that lets it through
-    HookRelativePath  a script path that is not absolute (a relative path,
-                      or `${CLAUDE_PLUGIN_ROOT}` left unexpanded) blocks with
-                      the recovery line even when the working folder holds a
-                      non-empty script at that path, and never runs it
-    HookValidScript   with an intact script every decision equals 2.15.0, and
-                      a mutant that refuses a valid script is reported
-    HookDifferential  every present-script decision equals 2.15.0 (rc, stdout,
-                      stderr, block records), and the listed differences are
-                      the only ones
+    HookMissing       one broken script (missing, 0 bytes, a directory)
+                      blocks with the recovery line from the other entry; an
+                      empty or absent plugin root blocks (both exit 2); no
+                      repository code runs
+    HookFailClosed    every row of 71-HOOK-DECISION.md blocks except "all
+                      scripts 0 bytes", the one known limit (D-15); entry
+                      mutants (onFailure dropped, entry 1 dropped,
+                      always-allow) each add the rows they let through
+    HookRelativePath  D-20: a relative or unexpanded plugin root behaves
+                      exactly as the literal 2.15.0 hook (two-sided)
+    HookValidScript   with intact scripts entry 0 decides as 2.15.0 and
+                      entry 1 allows silently; a refusing mutant is reported
+    HookDifferential  every valid-script decision equals 2.15.0 (combined
+                      verdict over both entries, entry 0's output, block
+                      records), and the listed differences, each run on both
+                      sides, are the only ones
     HookPathSafety    a plugin root holding a space, quotes, a backtick or
                       `$(...)` is data, never shell code
-    HookResidual      `python3` missing: `sh` exits 127, a non-blocking error
-                      (fails open, as 2.15.0's hook did)
+    HookResidual      D-19: `python3` missing: neither entry can start, and
+                      with `"onFailure": "block"` the call is blocked (a
+                      model of documented behaviour, observed live in
+                      session P)
+    HookHarness       the block rule (exit 2; onFailure block on a failure),
+                      the timeout outcome, an always-allow control and a
+                      mutant that ignores the field
+    HookEntryCheck    `gitguard_entry.py check` and the mutual check
+    HookExitCodes     both scripts exit only 0 or 2 on odd payloads
 """
 
 import json
@@ -74,14 +88,32 @@ RECOVERY_PIECES = (
 )
 
 # The only ways the hook may differ from 2.15.0.
+# Phase 71 (D-15, D-19, D-20): `python3-missing-notice` became
+# `python3-missing-blocked`; `relative-script-path-blocked` was removed (the
+# relative-path row equals 2.15.0 again, pinned in HookRelativePath). The
+# odd-payload names come last (ODD_PAYLOAD_DIFFERENCES, below).
 LISTED_DIFFERENCES = (
     "startup-code",
     "missing-script-message",
-    "python3-missing-notice",
     "non-utf8-locale",
     "empty-script-blocked",
-    "relative-script-path-blocked",
+    "directory-blocked",
+    "python3-missing-blocked",
+    "timeout-blocked",
 )
+
+# Odd hook payloads on which the literal 2.15.0 `gitguard.py hook` exits 1
+# (an uncaught exception, a non-blocking error then). The candidate must exit
+# 0 or 2 on every odd payload, because with `"onFailure": "block"` any other
+# exit blocks the call. `HookExitCodes` fails if the observed set differs.
+# ODD_PAYLOAD_LIVE_RC is the candidate call's outcome for each (2 when any
+# entry exits 2): a too-deeply-nested payload is read field by field at the
+# top level, so a review agent's call is judged as usual and blocked (71-07
+# WR-01); a payload that is not an object is allowed.
+ODD_PAYLOAD_DIFFERENCES = ("deep nesting", "review agent push, deep nesting")
+ODD_PAYLOAD_LIVE_RC = {"deep nesting": 0,
+                       "review agent push, deep nesting": 2}
+LISTED_DIFFERENCES += ODD_PAYLOAD_DIFFERENCES
 
 # A non-UTF-8 locale whose codec rejects the UTF-8 bytes of NON_ASCII_COMMAND
 # (69-REVIEW CR-01 reproduction).
@@ -89,7 +121,10 @@ NON_UTF8_LOCALE = "ja_JP.eucJP"
 NON_ASCII_COMMAND = "git stash pop # \u00e9\u2026"
 
 CANNOT_START = "cannot-start"
+TIMED_OUT = "timed-out"
 REVIEW_AGENT = "vibe-check:bugs"
+DENY_REASON_NO_COMMAND = "Reason: refused: no command string (fail closed)."
+DENY_REASON_PUSH = "Reason: refused: "
 REPO_TOKEN = "<REPO>"
 ROOT_TOKEN = "<PLUGIN_ROOT>"
 PWNED = "PWNED"
@@ -104,14 +139,52 @@ def old_argv(old_root, root=None):
                          old_root if root is None else root)
 
 
-def start_outcome(argv, payload, cwd, env):
-    """The hook's exit code, or CANNOT_START when its command cannot be
-    found on the PATH of `env` (the spawn raises FileNotFoundError)."""
+def start_outcome(argv, payload, cwd, env, timeout=None):
+    """The hook's exit code, CANNOT_START when its command cannot be found
+    on the PATH of `env` (the spawn raises FileNotFoundError), or TIMED_OUT
+    when it runs longer than `timeout` seconds (then it is killed and
+    reaped). Without `timeout` the spawn is `thi.spawn_hook`'s."""
+    if timeout is None:
+        try:
+            rc, _out, _err = thi.spawn_hook(argv, payload, cwd, env)
+        except FileNotFoundError:
+            return CANNOT_START
+        return rc
+    if not isinstance(payload, str):
+        payload = json.dumps(payload)
     try:
-        rc, _out, _err = thi.spawn_hook(argv, payload, cwd, env)
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE,
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, cwd=cwd, env=env)
     except FileNotFoundError:
         return CANNOT_START
-    return rc
+    try:
+        proc.communicate(payload.encode(), timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return TIMED_OUT
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+    return proc.returncode
+
+
+def entry_blocks(outcome, entry):
+    """True when one hook entry's `outcome` blocks the call: exit 2 always;
+    for an entry carrying `"onFailure": "block"` also a failure (cannot
+    start, timed out, or an exit code other than 0 and 2)."""
+    if outcome == 2:
+        return True
+    if entry.get("onFailure") != "block":
+        return False
+    if outcome in (CANNOT_START, TIMED_OUT):
+        return True
+    return isinstance(outcome, int) and outcome != 0
+
+
+def call_blocked(pairs):
+    """True when any (outcome, entry) pair blocks the call."""
+    return any(entry_blocks(outcome, entry) for outcome, entry in pairs)
 
 
 def clean_hook_env():
@@ -228,17 +301,17 @@ ROW_ALL_MISSING = "all scripts missing"
 ROW_ALL_EMPTY = "all scripts 0 bytes"
 ROW_ALL_DIRECTORIES = "all scripts are directories"
 
-# The four failure cases D-14b names; "plugin root absent" and "plugin folder
-# empty" are the D-14a forms of the missing-script case.
-NAMED_FAILURE_ROWS = (ROW_MISSING, ROW_DIRECTORY, ROW_ROOT_EMPTY, ROW_EMPTY)
 # A script path that is not absolute: the plugin root text as the shell would
 # see it, and a non-empty script planted at that path inside the working
 # folder (the reviewed repository).
 PATH_ROW_ROOTS = ((ROW_RELATIVE, "."),
                   (ROW_UNEXPANDED, "${CLAUDE_PLUGIN_ROOT}"))
 PATH_ROWS = tuple(row for row, _root in PATH_ROW_ROOTS)
+# The fail-open matrix. The path rows are not in it: under D-20 they equal
+# 2.15.0 (the planted repository script runs), pinned two-sided in
+# HookRelativePath.
 SINGLE_ROWS = (ROW_ROOT_EMPTY, ROW_ROOT_ABSENT, ROW_FOLDER_EMPTY,
-               ROW_MISSING, ROW_EMPTY, ROW_DIRECTORY) + PATH_ROWS
+               ROW_MISSING, ROW_EMPTY, ROW_DIRECTORY)
 REPO_SCRIPT_RAN = "REPO_SCRIPT_RAN"
 
 
@@ -348,8 +421,9 @@ _FAIL_OPEN_CACHE = {}
 
 def fail_open_rows(hooks_json_text):
     """The names of matrix rows 2 to 8 in which the hook entries of
-    `hooks_json_text` do not block a main-session `git status` (no entry
-    exits 2) or in which a planted startup marker ran."""
+    `hooks_json_text` do not block a main-session `git status` (no
+    (outcome, entry) pair blocks under `call_blocked`) or in which a planted
+    startup marker ran."""
     if hooks_json_text in _FAIL_OPEN_CACHE:
         return list(_FAIL_OPEN_CACHE[hooks_json_text])
     cleanups = _Cleanups()
@@ -360,9 +434,12 @@ def fail_open_rows(hooks_json_text):
             root = build_row_root(cleanups, kind, rels, planted)
             payload = tgg._payload(None, command="git status",
                                    cwd=planted.repo)
-            rcs = [start_outcome(argv, payload, planted.repo, planted.env())
-                   for argv in entry_argvs(hooks_json_text, root)]
-            if 2 not in rcs or planted.seen():
+            pairs = [(start_outcome(argv, payload, planted.repo,
+                                    planted.env()), entry)
+                     for argv, entry in zip(
+                         entry_argvs(hooks_json_text, root),
+                         hook_entries(hooks_json_text))]
+            if not call_blocked(pairs) or planted.seen():
                 reported.append(name)
     finally:
         cleanups.run()
@@ -381,13 +458,13 @@ def _decision(cleanups, hooks_json_text, root, agent, tool, command):
         rc, out, err = thi.spawn_hook(argv, payload, repo, clean_hook_env())
         results.append((rc, normalized(out, repo, root),
                         normalized(err, repo, root)))
-    return results[0] if len(results) == 1 else tuple(results)
+    return tuple(results)
 
 
 def valid_script_problems(hooks_json_text):
     """With an intact copy of the scripts, one problem per HOOK_CASES case
-    and guarded tool whose exit code, stdout or stderr differs from the
-    literal 2.15.0 hook."""
+    and guarded tool where entry 0's exit code, stdout or stderr differs from
+    the literal 2.15.0 hook, or another entry does not exit 0 silently."""
     cleanups = _Cleanups()
     problems = []
     try:
@@ -406,7 +483,10 @@ def valid_script_problems(hooks_json_text):
                                                   command)
             new = _decision(cleanups, hooks_json_text, root, agent, tool,
                             command)
-            if new != _OLD_DECISIONS[label]:
+            # Entry 0 decides exactly as 2.15.0; every other entry allows
+            # silently.
+            if new[:1] != _OLD_DECISIONS[label] or \
+                    any(r != (0, "", "") for r in new[1:]):
                 problems.append("valid script: %s differs from 2.15.0"
                                 % label)
     finally:
@@ -419,10 +499,11 @@ def live_text():
         return fh.read()
 
 
-def json_edit(text, edit):
-    """`text` parsed, the first hook entry passed to `edit`, dumped."""
+def json_edit(text, edit, index=0):
+    """`text` parsed, hook entry `index` (default the first) passed to
+    `edit`, dumped."""
     data = json.loads(text)
-    edit(data["hooks"]["PreToolUse"][0]["hooks"][0])
+    edit(data["hooks"]["PreToolUse"][0]["hooks"][index])
     return json.dumps(data, indent=2)
 
 
@@ -437,17 +518,100 @@ def differential_cases():
     return cases
 
 
+TARGET_TEXT = tgg.TARGET_HOOKS_JSON
+LIVE_ENTRY_COUNT = 2
+HOLD_TIMEOUT = 2
+
+
+def live_argvs(root=LIVE_ROOT):
+    """One argv per live hook entry, in order (thi.hook_argvs)."""
+    return thi.hook_argvs(LIVE_HOOKS_JSON, root)
+
+
+def checked_live_argvs(case, root=LIVE_ROOT):
+    """live_argvs(root), after asserting the live file holds the chosen
+    two-entry form (it fails while the live entry is the Phase 70 one)."""
+    argvs = live_argvs(root)
+    case.assertEqual(len(argvs), LIVE_ENTRY_COUNT,
+                     "live hooks.json is not the two-entry form")
+    return argvs
+
+
+def spawn_entries(argvs, payload, cwd, env):
+    """Spawn every entry argv on `payload` -> [(outcome, out, err)], the
+    outcome CANNOT_START when the command is not on the PATH."""
+    results = []
+    for argv in argvs:
+        try:
+            results.append(thi.spawn_hook(argv, payload, cwd, env))
+        except FileNotFoundError:
+            results.append((CANNOT_START, "", ""))
+    return results
+
+
+def verdict(results, entries):
+    """call_blocked over spawn_entries() results paired with their entries."""
+    return call_blocked([(result[0], entry)
+                         for result, entry in zip(results, entries)])
+
+
+def held_outcome(argv, cwd, env, timeout=HOLD_TIMEOUT):
+    """Spawn `argv` with stdin left open and never written (the hook waits
+    for its payload) -> its exit code, CANNOT_START, or TIMED_OUT after
+    `timeout` seconds (the child is then killed and reaped)."""
+    try:
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE,
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, cwd=cwd, env=env)
+    except FileNotFoundError:
+        return CANNOT_START
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return TIMED_OUT
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        proc.stdin.close()
+    return proc.returncode
+
+
+def text_file(case, text):
+    """`text` written to a temp hooks.json -> its path."""
+    path = os.path.join(tsbp._temp_dir(case, "hook-text-"), "hooks.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return path
+
+
+def edited_target(edit):
+    """TARGET_TEXT with `edit` applied to its matcher group, dumped."""
+    data = json.loads(TARGET_TEXT)
+    edit(data["hooks"]["PreToolUse"][0])
+    return json.dumps(data, indent=2)
+
+
+def old_entries(old_root):
+    with open(os.path.join(old_root, thi.HOOK_REL), encoding="utf-8") as fh:
+        return hook_entries(fh.read())
+
+
 class HookFlags(unittest.TestCase):
     def test_hook_call_carries_the_flags(self):
         with open(LIVE_HOOKS_JSON, encoding="utf-8") as fh:
-            call = thi.hook_python_call(fh.read())
-        self.assertEqual(thi.flag_problems([call]), [])
-        self.assertEqual(thi.hook_flag_problems(call), [])
-        self.assertEqual(call.options, ("-E", "-s", "-X", "utf8"))
+            calls = thi.hook_python_calls(fh.read())
+        self.assertEqual(len(calls), LIVE_ENTRY_COUNT)
+        for index, call in enumerate(calls):
+            with self.subTest(entry=index):
+                self.assertEqual(thi.flag_problems([call]), [])
+                self.assertEqual(thi.hook_flag_problems(call), [])
+                self.assertEqual(call.options, ("-E", "-s", "-X", "utf8"))
 
 
 class HookPlanted(unittest.TestCase):
     def test_no_startup_code_through_the_hook(self):
+        argvs = checked_live_argvs(self)
         payloads = (("main session allow", None, "git status", 0),
                     ("review agent deny", "vibe-check:compliance",
                      "git stash pop", 2),
@@ -456,19 +620,20 @@ class HookPlanted(unittest.TestCase):
         for label, agent, command, expected in payloads:
             with self.subTest(label):
                 planted = thi.PlantedRepo(self)
-                rc, out, err = thi.spawn_hook(
-                    live_argv(),
+                results = spawn_entries(
+                    argvs,
                     tgg._payload(agent, command=command, cwd=planted.repo),
                     planted.repo, planted.env())
                 self.assertEqual(planted.seen(), [])
-                self.assertEqual(rc, expected, err)
+                self.assertEqual(results[0][0], expected, results[0][2])
+                self.assertEqual(results[1], (0, "", ""))
 
 
 @unittest.skipUnless(non_utf8_locale_available(),
                      NON_UTF8_LOCALE + " locale is not installed")
 class HookLocale(unittest.TestCase):
     """69-REVIEW CR-01: the hook decides on the command, not on whether the
-    locale codec can decode it."""
+    locale codec can decode it. Entry 0 (`gitguard.py hook`) decides."""
 
     def _run(self, argv, agent, command):
         repo = tgg._make_repo(self)
@@ -484,7 +649,7 @@ class HookLocale(unittest.TestCase):
     def test_controls(self):
         cases = (("ascii mutation", REVIEW_AGENT, "git stash pop", 2),
                  ("non-ascii read-only", REVIEW_AGENT,
-                  "git log --oneline -1 # \u00e9\u2026", 0),
+                  "git log --oneline -1 # é…", 0),
                  ("main session non-ascii", None, NON_ASCII_COMMAND, 0))
         for label, agent, command, expected in cases:
             with self.subTest(label):
@@ -492,236 +657,205 @@ class HookLocale(unittest.TestCase):
                 self.assertEqual(rc, expected, err)
 
     def test_mutant_without_utf8_mode_allows(self):
-        with open(LIVE_HOOKS_JSON, encoding="utf-8") as fh:
-            text = fh.read()
-        mutant = text.replace("-s -X utf8 ", "-s ", 1)
-        self.assertNotEqual(mutant, text)
-        folder = tsbp._temp_dir(self, "hook-no-utf8-")
-        path = os.path.join(folder, "hooks.json")
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(mutant)
+        def edit(group):
+            args = group["hooks"][0]["args"]
+            at = args.index("-X")
+            del args[at:at + 2]
+        path = text_file(self, edited_target(edit))
         rc, _out, err = self._run(thi.hook_argv(path, LIVE_ROOT),
                                   REVIEW_AGENT, NON_ASCII_COMMAND)
         self.assertEqual(rc, 0, err)
 
 
 class HookMissing(unittest.TestCase):
-    def _cases(self):
+    """A damaged install blocks the call and runs no repository code. When
+    one script is broken the other entry reports it with the one recovery
+    line naming the broken path (entry 1 names gitguard.py, entry 0 names
+    gitguard_entry.py); when the plugin root is empty or absent both entries
+    fail to open their script and exit 2."""
+
+    def _run(self, argvs):
+        planted = thi.PlantedRepo(self)
+        results = spawn_entries(
+            argvs, tgg._payload(None, command="git status", cwd=planted.repo),
+            planted.repo, planted.env())
+        self.assertEqual(planted.seen(), [])
+        return results
+
+    def test_one_broken_script_blocks_with_recovery(self):
+        entries = hook_entries(live_text())
+        for rel, reporter in ((SCRIPT_REL, 1), (ENTRY_REL, 0)):
+            for row in (ROW_MISSING, ROW_EMPTY, ROW_DIRECTORY):
+                with self.subTest(script=rel, row=row):
+                    root = scratch_root(self)
+                    _break_path(root, rel, row)
+                    argvs = checked_live_argvs(self, root)
+                    results = self._run(argvs)
+                    self.assertTrue(verdict(results, entries))
+                    rc, out, err = results[reporter]
+                    assert_recovery_line(self, rc, out, err,
+                                         os.path.join(root, rel))
+
+    def test_plugin_root_empty_or_absent_blocks(self):
         absent = os.path.join(tsbp._temp_dir(self, "hook-absent-"), "gone")
-        stale = tsbp._temp_dir(self, "hook-dir-")
-        os.makedirs(os.path.join(stale, SCRIPT_REL))
-        empty_arg = live_argv()
-        empty_arg[-1] = ""
-        zero = os.path.join(tsbp._temp_dir(self, "hook-zero-"), "plugin")
-        os.makedirs(zero)
-        copy_scripts(zero)
-        open(os.path.join(zero, SCRIPT_REL), "wb").close()
-        return (("empty plugin root", live_argv("")),
-                ("missing plugin root", live_argv(absent)),
-                ("script is a directory", live_argv(stale)),
-                ("empty script argument", empty_arg),
-                ("script is a 0-byte file", live_argv(zero)))
-
-    def test_missing_script_blocks_with_recovery(self):
-        for label, argv in self._cases():
+        for label, root in (("empty plugin root", ""),
+                            ("missing plugin root", absent)):
             with self.subTest(label):
-                planted = thi.PlantedRepo(self)
-                rc, out, err = thi.spawn_hook(
-                    argv,
-                    tgg._payload(None, command="git status",
-                                 cwd=planted.repo),
-                    planted.repo, planted.env())
-                self.assertEqual(planted.seen(), [])
-                assert_recovery_line(self, rc, out, err, argv[-1])
+                results = self._run(checked_live_argvs(self, root))
+                self.assertEqual([r[0] for r in results], [2, 2])
+                for _rc, _out, err in results:
+                    self.assertNotIn("Traceback", err)
 
 
-# Hook-entry mutants built from the live text. Each covers one or more of the
-# named failure cases (the shell text holds `\"$1\"` as JSON escapes).
-SIZE_TEST = ' && [ -s \\"$1\\" ]'
-FILE_TEST = '[ -f \\"$1\\" ] && '
-JOINED = '[ -f \\"$1\\" ] && [ -s'
-JOINED_BY_OR = '[ -f \\"$1\\" ] || [ -s'
-ABSOLUTE_TEST = 'case \\"$1\\" in /*) ;; *) false ;; esac && '
-NOT_ABSOLUTE_ARM = "*) false ;;"
-
-
-def _mutant_or_fail(case, text, old, new):
-    mutated = text.replace(old, new, 1)
-    case.assertNotEqual(mutated, text)
-    return mutated
-
-
-def always_allow_text(text):
-    """The live entry with its shell program replaced by `exit 0`."""
-    def edit(hook):
-        hook["args"][1] = "exit 0"
-    return json_edit(text, edit)
+def always_allow_target():
+    """TARGET_TEXT with both entries replaced by the always-allow control
+    (`python3 /dev/null`, onFailure kept)."""
+    def edit(group):
+        for hook in group["hooks"]:
+            hook["args"] = [os.devnull]
+    return edited_target(edit)
 
 
 class HookFailClosed(unittest.TestCase):
-    """The four failure cases (script missing, script path is a directory,
-    plugin root empty, script 0 bytes), plus plugin root absent and plugin
-    folder empty, each block on the live entry when `python3` is available,
-    and each is reported for a hook entry known to let it through."""
+    """Rows of 71-HOOK-DECISION.md (C5+onFailure): every failure row blocks
+    except "all scripts 0 bytes" (both entries exit 0), the one known limit
+    (D-15). "all scripts are directories" blocks only through
+    `"onFailure": "block"` (exit 1/1): a model of documented behaviour,
+    observed live in Phase 71 session H."""
 
-    def _mutants(self):
+    def test_live_hook_blocks_every_case_but_one(self):
+        self.assertEqual(len(hook_entries(live_text())), LIVE_ENTRY_COUNT)
+        self.assertEqual(fail_open_rows(live_text()), [ROW_ALL_EMPTY])
+
+    def test_live_all_empty_is_the_one_known_limit(self):
         text = live_text()
-        return {
-            "(a) size test removed": _mutant_or_fail(self, text, SIZE_TEST,
-                                                     ""),
-            "(b) regular-file test removed": _mutant_or_fail(
-                self, text, FILE_TEST, ""),
-            "(c) exit 1 on refusal": _mutant_or_fail(self, text, "exit 2",
-                                                     "exit 1"),
-            "(d) tests joined by ||": _mutant_or_fail(self, text, JOINED,
-                                                      JOINED_BY_OR),
-            "(e) absolute-path test removed": _mutant_or_fail(
-                self, text, ABSOLUTE_TEST, ""),
-        }
+        self.assertEqual(len(hook_entries(text)), LIVE_ENTRY_COUNT)
+        cleanups = _Cleanups()
+        try:
+            planted = thi.PlantedRepo(cleanups)
+            root = build_row_root(cleanups, ROW_ALL_EMPTY, named_paths(text))
+            results = spawn_entries(
+                entry_argvs(text, root),
+                tgg._payload(None, command="git status", cwd=planted.repo),
+                planted.repo, planted.env())
+        finally:
+            cleanups.run()
+        self.assertEqual([r[0] for r in results], [0, 0])
 
-    def test_live_hook_blocks_every_case(self):
-        self.assertEqual(fail_open_rows(live_text()), [])
+    def test_target_rows(self):
+        self.assertEqual(fail_open_rows(TARGET_TEXT), [ROW_ALL_EMPTY])
 
-    def test_always_allow_mutant(self):
-        text = live_text()
-        mutant = always_allow_text(text)
-        self.assertNotEqual(mutant, text)
+    def test_mutant_on_failure_dropped(self):
+        def edit(group):
+            for hook in group["hooks"]:
+                hook.pop("onFailure")
+        self.assertEqual(fail_open_rows(edited_target(edit)),
+                         [ROW_ALL_EMPTY, ROW_ALL_DIRECTORIES])
+
+    def test_mutant_entry_1_dropped(self):
+        mutant = edited_target(lambda group: group["hooks"].pop(1))
+        self.assertEqual(fail_open_rows(mutant), [ROW_EMPTY])
+
+    def test_mutant_always_allow(self):
+        mutant = always_allow_target()
         self.assertEqual(fail_open_rows(mutant),
                          [name for name, _k, _r in matrix_rows(mutant)])
 
-    def test_every_named_case_can_trip(self):
-        self.assertEqual(fail_open_rows(live_text()), [])
-        reports = {label: fail_open_rows(text)
-                   for label, text in self._mutants().items()}
-        for row in NAMED_FAILURE_ROWS + PATH_ROWS:
-            with self.subTest(row):
-                covering = sorted(label for label, rows in reports.items()
-                                  if row in rows)
-                self.assertTrue(covering, "no mutant is reported on " + row)
-
-    def test_mutant_without_size_test(self):
-        # The start-commit entry: a 0-byte script passed `[ -f "$1" ]` and
-        # Python exited 0 on it.
-        mutant = _mutant_or_fail(self, live_text(), SIZE_TEST, "")
-        self.assertEqual(fail_open_rows(mutant), [ROW_EMPTY])
-
-    def test_mutant_without_regular_file_test(self):
-        cleanups = _Cleanups()
-        try:
-            root = build_row_root(cleanups, ROW_DIRECTORY, [SCRIPT_REL])
-            filler = os.path.join(root, SCRIPT_REL, DIRECTORY_FILLER)
-            self.assertTrue(os.path.isfile(filler))
-            self.assertGreater(os.path.getsize(filler), 0)
-        finally:
-            cleanups.run()
-        mutant = _mutant_or_fail(self, live_text(), FILE_TEST, "")
-        rows = fail_open_rows(mutant)
-        self.assertIn(ROW_DIRECTORY, rows)
-        self.assertNotIn(ROW_EMPTY, rows)
-
-    def test_mutant_exit_1_on_refusal(self):
-        mutant = _mutant_or_fail(self, live_text(), "exit 2", "exit 1")
-        self.assertEqual(sorted(fail_open_rows(mutant)), sorted(SINGLE_ROWS))
-
-    def test_mutant_tests_joined_by_or(self):
-        mutant = _mutant_or_fail(self, live_text(), JOINED, JOINED_BY_OR)
-        self.assertIn(ROW_EMPTY, fail_open_rows(mutant))
-
-    def test_mutant_without_absolute_path_test(self):
-        # The 70-04 entry: a relative or unexpanded script path resolved
-        # against the reviewed repository and ran the script found there.
-        mutant = _mutant_or_fail(self, live_text(), ABSOLUTE_TEST, "")
-        self.assertEqual(fail_open_rows(mutant), list(PATH_ROWS))
-
-    def test_mutant_absolute_path_test_accepts_all(self):
-        mutant = _mutant_or_fail(self, live_text(), NOT_ABSOLUTE_ARM,
-                                 "*) true ;;")
-        self.assertEqual(fail_open_rows(mutant), list(PATH_ROWS))
-
 
 class HookRelativePath(unittest.TestCase):
-    """A script path that is not absolute never resolves inside the
-    reviewed repository: it blocks with the recovery line and the script
-    planted at that path in the working folder never runs."""
+    """D-20: a script path that is not absolute (a relative plugin root, or
+    `${CLAUDE_PLUGIN_ROOT}` left unexpanded) behaves exactly as in 2.15.0.
+    Phase 70 blocked this case (SA-02); the owner accepted the return to
+    2.15.0 behaviour for the portal-compliant exec form. Two-sided: the
+    literal d5acc19 hook runs on the same planted repository."""
 
-    PATHS = (("relative", "scripts/gitguard.py"),
-             ("dot-relative", "./scripts/gitguard.py"),
-             ("unexpanded plugin root",
-              "${CLAUDE_PLUGIN_ROOT}/scripts/gitguard.py"))
+    ROOT_TEXTS = (("relative", "."),
+                  ("unexpanded plugin root", "${CLAUDE_PLUGIN_ROOT}"))
 
-    def _run(self, argv, planted):
-        return thi.spawn_hook(
-            argv, tgg._payload(None, command="git status", cwd=planted.repo),
-            planted.repo, planted.env())
+    def _sides(self, root_text, plant):
+        old_root = thi.materialize_v215(self)
+        payload_for = (lambda repo: tgg._payload(None, command="git status",
+                                                 cwd=repo))
+        sides = []
+        for argvs, entries, rels in (
+                ([old_argv(old_root, root_text)], old_entries(old_root),
+                 [SCRIPT_REL]),
+                (checked_live_argvs(self, root_text),
+                 hook_entries(live_text()), [SCRIPT_REL, ENTRY_REL])):
+            planted = thi.PlantedRepo(self)
+            if plant:
+                plant_repo_scripts(planted, root_text, rels)
+            results = spawn_entries(argvs, payload_for(planted.repo),
+                                    planted.repo, planted.env())
+            sides.append(([r[0] for r in results], verdict(results, entries),
+                          REPO_SCRIPT_RAN in planted.seen()))
+        return sides
 
-    def test_planted_script_path_blocks(self):
-        for label, path in self.PATHS:
+    def test_planted_script_runs_as_in_2_15_0(self):
+        for label, root_text in self.ROOT_TEXTS:
             with self.subTest(label):
-                planted = thi.PlantedRepo(self)
-                plant_repo_scripts(planted, "", [path])
-                argv = live_argv()
-                argv[-1] = path
-                rc, out, err = self._run(argv, planted)
-                self.assertEqual(planted.seen(), [])
-                assert_recovery_line(self, rc, out, err, path)
+                old, new = self._sides(root_text, plant=True)
+                self.assertEqual(old, ([0], False, True))
+                self.assertEqual(new, ([0, 0], False, True))
 
-    def test_valid_script_copy_at_relative_path_blocks(self):
-        planted = thi.PlantedRepo(self)
-        copy_scripts(planted.repo)
-        rel = os.path.join("scripts", "gitguard.py")
-        self.assertGreater(os.path.getsize(os.path.join(planted.repo, rel)), 0)
-        argv = live_argv()
-        argv[-1] = rel
-        rc, out, err = self._run(argv, planted)
-        self.assertEqual(planted.seen(), [])
-        assert_recovery_line(self, rc, out, err, rel)
-
-    def test_unexpanded_root_from_the_entry_blocks(self):
-        literal = "${CLAUDE_PLUGIN_ROOT}"
-        planted = thi.PlantedRepo(self)
-        plant_repo_scripts(planted, literal, [SCRIPT_REL])
-        argv = live_argv(literal)
-        self.assertEqual(argv[-1], literal + "/" + SCRIPT_REL)
-        rc, out, err = self._run(argv, planted)
-        self.assertEqual(planted.seen(), [])
-        assert_recovery_line(self, rc, out, err, argv[-1])
-
-    def test_absolute_planted_script_still_runs(self):
-        # Control: the same planted script named by an absolute path runs,
-        # so the blocks above are caused by the path form alone.
-        planted = thi.PlantedRepo(self)
-        plant_repo_scripts(planted, "", [SCRIPT_REL])
-        argv = live_argv(planted.repo)
-        rc, _out, err = self._run(argv, planted)
-        self.assertEqual(rc, 0, err)
-        self.assertEqual(planted.seen(), [REPO_SCRIPT_RAN])
-
-    def test_mutant_without_absolute_path_test_runs_repo_code(self):
-        mutant = _mutant_or_fail(self, live_text(), ABSOLUTE_TEST, "")
-        folder = tsbp._temp_dir(self, "hook-no-abs-")
-        path = os.path.join(folder, "hooks.json")
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(mutant)
-        for label, rel in self.PATHS:
+    def test_nothing_planted_blocks_on_both_sides(self):
+        for label, root_text in self.ROOT_TEXTS:
             with self.subTest(label):
-                planted = thi.PlantedRepo(self)
-                plant_repo_scripts(planted, "", [rel])
-                argv = thi.hook_argv(path, LIVE_ROOT)
-                argv[-1] = rel
-                rc, _out, err = self._run(argv, planted)
-                self.assertEqual(rc, 0, err)
-                self.assertEqual(planted.seen(), [REPO_SCRIPT_RAN])
+                old, new = self._sides(root_text, plant=False)
+                self.assertEqual(old, ([2], True, False))
+                self.assertEqual(new, ([2, 2], True, False))
+
+
+def _results_at(text, root, agent, tool, command, cleanups):
+    """Every entry of `text` with plugin root `root` on one fresh repo ->
+    (combined verdict, [(rc, out, err) normalized], block records)."""
+    repo = tgg._make_repo(cleanups)
+    payload = tgg._payload(agent, tool=tool, command=command, cwd=repo)
+    results = [(rc, normalized(out, repo, root), normalized(err, repo, root))
+               for rc, out, err in spawn_entries(entry_argvs(text, root),
+                                                 payload, repo,
+                                                 clean_hook_env())]
+    records = normalized(json.dumps(blocks(repo), sort_keys=True), repo, root)
+    return verdict(results, hook_entries(text)), results, records
+
+
+def differential_problems(text, root):
+    """One problem per differential case whose combined verdict over every
+    entry of `text`, entry 0's exit code / stdout / stderr, entry 1's
+    silence, or the block records differ from the literal 2.15.0 hook."""
+    cleanups = _Cleanups()
+    problems = []
+    try:
+        old_root = thi.materialize_v215(cleanups)
+        with open(os.path.join(old_root, thi.HOOK_REL),
+                  encoding="utf-8") as fh:
+            old_text = fh.read()
+        for label, agent, tool, command, expected in differential_cases():
+            old = _results_at(old_text, old_root, agent, tool, command,
+                              cleanups)
+            new = _results_at(text, root, agent, tool, command, cleanups)
+            if new[0] != old[0]:
+                problems.append("%s: verdict differs" % label)
+            if new[1][0] != old[1][0] or new[1][0][0] != expected:
+                problems.append("%s: entry 0 differs" % label)
+            if any(r != (0, "", "") for r in new[1][1:]):
+                problems.append("%s: entry 1 not silent exit 0" % label)
+            if new[2] != old[2]:
+                problems.append("%s: block records differ" % label)
+    finally:
+        cleanups.run()
+    return problems
 
 
 class HookValidScript(unittest.TestCase):
     def test_live_hook_runs_a_valid_script(self):
+        self.assertEqual(len(hook_entries(live_text())), LIVE_ENTRY_COUNT)
         self.assertEqual(valid_script_problems(live_text()), [])
 
     def test_refusing_mutant_is_reported(self):
-        text = live_text()
-        mutant = text.replace('[ -s \\"$1\\" ]', '[ ! -s \\"$1\\" ]', 1)
-        self.assertNotEqual(mutant, text)
-        problems = valid_script_problems(mutant)
+        def edit(group):
+            group["hooks"][1]["args"][-1] = "hook"
+        problems = valid_script_problems(edited_target(edit))
         for index, (_agent, _cmd, rc) in enumerate(tgg.HOOK_CASES):
             if rc == 0:
                 with self.subTest(index):
@@ -730,132 +864,176 @@ class HookValidScript(unittest.TestCase):
 
 
 class HookDifferential(unittest.TestCase):
+    """Every valid-script decision equals 2.15.0 (combined verdict over both
+    entries, entry 0's output, entry 1 silent), and the listed differences
+    are the only ones, each run on both sides."""
+
     def setUp(self):
         self.old_root = thi.materialize_v215(self)
 
-    def _side(self, argv_for_root, root, agent, tool, command):
-        repo = tgg._make_repo(self)
-        payload = tgg._payload(agent, tool=tool, command=command, cwd=repo)
-        rc, out, err = thi.spawn_hook(argv_for_root(root), payload, repo,
-                                      clean_hook_env())
-        records = normalized(json.dumps(blocks(repo), sort_keys=True), repo,
-                             root)
-        return (rc, normalized(out, repo, root), normalized(err, repo, root),
-                records)
-
     def test_must_not_differ_from_2_15_0(self):
-        ran = 0
-        for label, agent, tool, command, expected in differential_cases():
-            with self.subTest(label, agent=agent, tool=tool, command=command):
-                old = self._side(lambda r: old_argv(self.old_root, r),
-                                 self.old_root, agent, tool, command)
-                new = self._side(live_argv, LIVE_ROOT, agent, tool, command)
-                self.assertEqual(new, old)
-                self.assertEqual(new[0], expected, new[2])
-                ran += 1
-        self.assertGreaterEqual(
-            ran, len(tgg.HOOK_CASES) + 2 * len(tgg.DENIED_NON_BASH_TOOLS))
+        self.assertEqual(len(hook_entries(live_text())), LIVE_ENTRY_COUNT)
+        self.assertEqual(differential_problems(live_text(), LIVE_ROOT), [])
+
+    def test_target_does_not_differ_from_2_15_0(self):
+        self.assertEqual(differential_problems(TARGET_TEXT, LIVE_ROOT), [])
+
+    def test_mutant_always_block_entry_1_is_caught(self):
+        root = scratch_root(self)
+        _write(root, os.path.join("scripts", "always_block.py"),
+               "import sys\nsys.exit(2)\n")
+
+        def edit(group):
+            group["hooks"][1]["args"][-2] = ROOT_PREFIX + \
+                "scripts/always_block.py"
+        problems = differential_problems(edited_target(edit), root)
+        for label, _agent, _tool, _command, expected in differential_cases():
+            if expected == 0:
+                with self.subTest(label):
+                    self.assertIn("%s: verdict differs" % label, problems)
+
+    def _payload(self, repo):
+        return tgg._payload(None, command="git status", cwd=repo)
+
+    def _candidate(self, root, cwd, env):
+        argvs = checked_live_argvs(self, root)
+        results = spawn_entries(argvs, self._payload(cwd), cwd, env)
+        return results, verdict(results, hook_entries(live_text()))
+
+    def _old(self, root, cwd, env):
+        results = spawn_entries([old_argv(self.old_root, root)],
+                                self._payload(cwd), cwd, env)
+        return results, verdict(results, old_entries(self.old_root))
 
     def test_listed_differences_and_no_others(self):
-        self.assertEqual(LISTED_DIFFERENCES, ("startup-code",
-                                              "missing-script-message",
-                                              "python3-missing-notice",
-                                              "non-utf8-locale",
-                                              "empty-script-blocked",
-                                              "relative-script-path-blocked"))
-
-        with self.subTest("relative-script-path-blocked"):
-            # 2.15.0 given an unexpanded `${CLAUDE_PLUGIN_ROOT}` ran the
-            # script found at that path inside the reviewed repository.
-            literal = "${CLAUDE_PLUGIN_ROOT}"
-            old_root = thi.materialize_v215(self)
-            planted = thi.PlantedRepo(self)
-            plant_repo_scripts(planted, literal, [SCRIPT_REL])
-            payload = tgg._payload(None, command="git status",
-                                   cwd=planted.repo)
-            rc_old, _out, err_old = thi.spawn_hook(
-                old_argv(old_root, literal), payload, planted.repo,
-                planted.env())
-            self.assertEqual(rc_old, 0, err_old)
-            self.assertIn(REPO_SCRIPT_RAN, planted.seen())
-            planted.reset()
-            argv = live_argv(literal)
-            rc, out, err = thi.spawn_hook(argv, payload, planted.repo,
-                                          planted.env())
-            self.assertEqual(planted.seen(), [])
-            assert_recovery_line(self, rc, out, err, argv[-1])
-
-        with self.subTest("empty-script-blocked"):
-            # 2.15.0 ran a 0-byte gitguard.py and allowed the call.
-            repo = tgg._make_repo(self)
-            payload = tgg._payload(None, command="git status", cwd=repo)
-            old_root = thi.materialize_v215(self)
-            open(os.path.join(old_root, SCRIPT_REL), "wb").close()
-            rc_old, _out, err_old = thi.spawn_hook(
-                old_argv(old_root), payload, repo, clean_hook_env())
-            self.assertEqual(rc_old, 0, err_old)
-            zero = os.path.join(tsbp._temp_dir(self, "hook-zero-"), "plugin")
-            os.makedirs(zero)
-            copy_scripts(zero)
-            open(os.path.join(zero, SCRIPT_REL), "wb").close()
-            argv = live_argv(zero)
-            rc, out, err = thi.spawn_hook(argv, payload, repo,
-                                          clean_hook_env())
-            assert_recovery_line(self, rc, out, err, argv[-1])
+        self.assertEqual(LISTED_DIFFERENCES, (
+            "startup-code", "missing-script-message", "non-utf8-locale",
+            "empty-script-blocked", "directory-blocked",
+            "python3-missing-blocked", "timeout-blocked")
+            + ODD_PAYLOAD_DIFFERENCES)
+        ran = []
 
         with self.subTest("startup-code"):
+            ran.append("startup-code")
             planted = thi.PlantedRepo(self)
-            payload = tgg._payload(None, command="git status",
-                                   cwd=planted.repo)
-            rc, _out, err = thi.spawn_hook(old_argv(self.old_root), payload,
-                                           planted.repo, planted.env())
-            self.assertEqual(rc, 0, err)
+            results, blocked = self._old(self.old_root, planted.repo,
+                                         planted.env())
+            self.assertEqual((results[0][0], blocked), (0, False))
             self.assertIn(thi.SITECUSTOMIZE_RAN, planted.seen())
             planted.reset()
-            rc, _out, err = thi.spawn_hook(live_argv(), payload,
-                                           planted.repo, planted.env())
-            self.assertEqual(rc, 0, err)
+            results, blocked = self._candidate(LIVE_ROOT, planted.repo,
+                                               planted.env())
+            self.assertEqual(([r[0] for r in results], blocked),
+                             ([0, 0], False))
             self.assertEqual(planted.seen(), [])
 
         with self.subTest("missing-script-message"):
+            ran.append("missing-script-message")
             repo = tgg._make_repo(self)
-            payload = tgg._payload(None, command="git status", cwd=repo)
-            rc_old, _out, err_old = thi.spawn_hook(
-                old_argv(self.old_root, ""), payload, repo, clean_hook_env())
-            self.assertEqual(rc_old, 2, err_old)
-            self.assertIn(thi.OLD_HOOK_MISSING, err_old)
-            argv = live_argv("")
-            rc, out, err = thi.spawn_hook(argv, payload, repo,
-                                          clean_hook_env())
-            assert_recovery_line(self, rc, out, err, argv[-1])
+            results, blocked = self._old("", repo, clean_hook_env())
+            self.assertEqual(results[0][0], 2)
+            self.assertIn(thi.OLD_HOOK_MISSING, results[0][2])
+            root = scratch_root(self)
+            _break_path(root, SCRIPT_REL, ROW_MISSING)
+            results, blocked = self._candidate(root, repo, clean_hook_env())
+            self.assertTrue(blocked)
+            assert_recovery_line(self, *results[1],
+                                 path=os.path.join(root, SCRIPT_REL))
 
-        with self.subTest("python3-missing-notice"):
+        with self.subTest("non-utf8-locale"):
+            ran.append("non-utf8-locale")
+            if not non_utf8_locale_available():
+                self.skipTest(NON_UTF8_LOCALE + " locale is not installed")
+            # 2.15.0 (no PYTHONUTF8 set) failed to decode the command under
+            # a non-UTF-8 locale and allowed it; the candidate blocks it.
+            for label, argvs, entries in (
+                    ("old", [old_argv(self.old_root)],
+                     old_entries(self.old_root)),
+                    ("new", checked_live_argvs(self),
+                     hook_entries(live_text()))):
+                repo = tgg._make_repo(self)
+                results = spawn_entries(
+                    argvs, raw_payload(REVIEW_AGENT, NON_ASCII_COMMAND, repo),
+                    repo, locale_env())
+                self.assertEqual(verdict(results, entries), label == "new",
+                                 results)
+
+        with self.subTest("empty-script-blocked"):
+            ran.append("empty-script-blocked")
             repo = tgg._make_repo(self)
-            payload = tgg._payload(None, command="git status", cwd=repo)
+            old_root = thi.materialize_v215(self)
+            open(os.path.join(old_root, SCRIPT_REL), "wb").close()
+            results = spawn_entries([old_argv(old_root)], self._payload(repo),
+                                    repo, clean_hook_env())
+            self.assertEqual(results[0][0], 0)
+            root = scratch_root(self)
+            _break_path(root, SCRIPT_REL, ROW_EMPTY)
+            results, blocked = self._candidate(root, repo, clean_hook_env())
+            self.assertTrue(blocked)
+            assert_recovery_line(self, *results[1],
+                                 path=os.path.join(root, SCRIPT_REL))
+
+        with self.subTest("directory-blocked"):
+            ran.append("directory-blocked")
+            repo = tgg._make_repo(self)
+            old_root = thi.materialize_v215(self)
+            _break_path(old_root, SCRIPT_REL, ROW_DIRECTORY)
+            results = spawn_entries([old_argv(old_root)], self._payload(repo),
+                                    repo, clean_hook_env())
+            self.assertEqual(results[0][0], 1)
+            self.assertFalse(verdict(results, old_entries(self.old_root)))
+            root = scratch_root(self)
+            _break_path(root, SCRIPT_REL, ROW_DIRECTORY)
+            results, blocked = self._candidate(root, repo, clean_hook_env())
+            self.assertEqual([r[0] for r in results], [1, 2])
+            self.assertTrue(blocked)
+
+        with self.subTest("python3-missing-blocked"):
+            # Model of documented onFailure behaviour (cannot start counts
+            # as a failure); observed live in Phase 71 session P.
+            ran.append("python3-missing-blocked")
+            repo = tgg._make_repo(self)
             env = {"PATH": sh_only_path(self), "HOME": repo}
-            old = start_outcome(old_argv(self.old_root), payload, repo, env)
-            new = start_outcome(live_argv(), payload, repo, env)
-            self.assertEqual(old, CANNOT_START)
-            self.assertEqual(new, 127)
-            self.assertNotEqual(old, 2)
-            self.assertNotEqual(new, 2)
+            results, blocked = self._old(self.old_root, repo, env)
+            self.assertEqual((results[0][0], blocked), (CANNOT_START, False))
+            results, blocked = self._candidate(LIVE_ROOT, repo, env)
+            self.assertEqual([r[0] for r in results],
+                             [CANNOT_START, CANNOT_START])
+            self.assertTrue(blocked)
 
-
-    @unittest.skipUnless(non_utf8_locale_available(),
-                         NON_UTF8_LOCALE + " locale is not installed")
-    def test_listed_difference_non_utf8_locale(self):
-        # 2.15.0 (no PYTHONUTF8 set) failed to decode the command under a
-        # non-UTF-8 locale and allowed it; the candidate blocks it.
-        for label, argv_for_root, root in (
-                ("old", lambda r: old_argv(self.old_root, r), self.old_root),
-                ("new", live_argv, LIVE_ROOT)):
+        with self.subTest("timeout-blocked"):
+            # Model of documented onFailure behaviour (a timeout counts as a
+            # failure); observed live in Phase 71 session H.
+            ran.append("timeout-blocked")
             repo = tgg._make_repo(self)
-            rc, _out, err = thi.spawn_hook(
-                argv_for_root(root),
-                raw_payload(REVIEW_AGENT, NON_ASCII_COMMAND, repo), repo,
-                locale_env())
-            with self.subTest(label):
-                self.assertEqual(rc, 0 if label == "old" else 2, err)
+            old = held_outcome(old_argv(self.old_root), repo,
+                               clean_hook_env())
+            self.assertEqual(old, TIMED_OUT)
+            self.assertFalse(entry_blocks(old, old_entries(self.old_root)[0]))
+            argvs = checked_live_argvs(self)
+            for argv, entry in zip(argvs, hook_entries(live_text())):
+                outcome = held_outcome(argv, repo, clean_hook_env())
+                self.assertEqual(outcome, TIMED_OUT)
+                self.assertTrue(entry_blocks(outcome, entry))
+
+        for name in ODD_PAYLOAD_DIFFERENCES:
+            with self.subTest(name):
+                ran.append(name)
+                repo = tgg._make_repo(self)
+                data = dict(ODD_PAYLOADS)[name]
+                rc, _out, _err = spawn_bytes(old_argv(self.old_root), data,
+                                             repo, clean_hook_env())
+                self.assertEqual(rc, 1)
+                # The call is blocked when any entry exits 2.
+                rcs = []
+                for argv in checked_live_argvs(self):
+                    rc, _out, err = spawn_bytes(argv, data, repo,
+                                                clean_hook_env())
+                    self.assertIn(rc, (0, 2), err[-200:])
+                    rcs.append(rc)
+                self.assertEqual(max(rcs), ODD_PAYLOAD_LIVE_RC[name], rcs)
+
+        self.assertEqual(tuple(ran), LISTED_DIFFERENCES)
 
 
 class HookPathSafety(unittest.TestCase):
@@ -881,37 +1059,478 @@ class HookPathSafety(unittest.TestCase):
                 for index in self.SAMPLED:
                     agent, command, expected = tgg.HOOK_CASES[index]
                     repo = tgg._make_repo(self)
-                    rc, _out, err = thi.spawn_hook(
-                        live_argv(root),
+                    results = spawn_entries(
+                        checked_live_argvs(self, root),
                         tgg._payload(agent, command=command, cwd=repo),
                         repo, clean_hook_env())
-                    self.assertEqual(rc, expected, (command, err))
+                    self.assertEqual(results[0][0], expected,
+                                     (command, results[0][2]))
+                    self.assertEqual(results[1], (0, "", ""))
                     self._no_pwned(repo, root, base)
 
                 bare = os.path.join(base, "bare-" + name)
                 os.makedirs(bare)
                 repo = tgg._make_repo(self)
-                argv = live_argv(bare)
-                rc, out, err = thi.spawn_hook(
-                    argv, tgg._payload(None, command="git status", cwd=repo),
+                results = spawn_entries(
+                    checked_live_argvs(self, bare),
+                    tgg._payload(None, command="git status", cwd=repo),
                     repo, clean_hook_env())
-                assert_recovery_line(self, rc, out, err, argv[-1])
+                self.assertEqual([r[0] for r in results], [2, 2])
                 self._no_pwned(repo, bare, base)
 
 
 class HookResidual(unittest.TestCase):
-    def test_python3_missing_is_non_blocking(self):
-        """Accepted known limit (D-14c): if `python3` is unavailable on PATH,
-        the safety hook cannot run and tool calls are not blocked. The live
-        `sh` entry exits 127 and the 2.15.0 entry cannot start; Claude Code
-        treats both as non-blocking errors."""
+    def test_python3_missing_blocks(self):
+        """D-19: with `python3` off PATH neither entry can start, and with
+        `"onFailure": "block"` Claude Code blocks the call (a model of
+        documented behaviour, Claude Code 2.1.295+; observed live in Phase
+        71 session P). The literal 2.15.0 entry cannot start either and has
+        no onFailure field, so it does not block."""
         old_root = thi.materialize_v215(self)
         repo = tgg._make_repo(self)
         payload = tgg._payload(None, command="git status", cwd=repo)
         env = {"PATH": sh_only_path(self), "HOME": repo}
-        self.assertEqual(start_outcome(live_argv(), payload, repo, env), 127)
-        self.assertEqual(start_outcome(old_argv(old_root), payload, repo, env),
-                         CANNOT_START)
+        results = spawn_entries(checked_live_argvs(self), payload, repo, env)
+        self.assertEqual([r[0] for r in results],
+                         [CANNOT_START, CANNOT_START])
+        self.assertTrue(verdict(results, hook_entries(live_text())))
+        old = start_outcome(old_argv(old_root), payload, repo, env)
+        self.assertEqual(old, CANNOT_START)
+        self.assertFalse(entry_blocks(old, old_entries(old_root)[0]))
+
+
+ON_FAILURE_BLOCK = {"onFailure": "block"}
+FAILURE_OUTCOMES = (1, 127, -9, CANNOT_START, "timed-out")
+
+
+def two_entry_text(argvs, on_failure):
+    """A hooks.json text with one exec-form entry per argv under the one
+    matcher, each carrying `"onFailure": "block"` when `on_failure`."""
+    hooks = []
+    for argv in argvs:
+        hook = {"type": "command", "command": argv[0],
+                "args": list(argv[1:]), "timeout": 10}
+        if on_failure:
+            hook.update(ON_FAILURE_BLOCK)
+        hooks.append(hook)
+    return json.dumps({"hooks": {"PreToolUse": [
+        {"matcher": "Bash", "hooks": hooks}]}}, indent=2)
+
+
+PLUGIN_PATH_ARGVS = (
+    ("python3", "-E", "-s", "-X", "utf8",
+     ROOT_PREFIX + "scripts/gitguard.py", "hook"),
+    ("python3", "-E", "-s", "-X", "utf8", ROOT_PREFIX + "scripts/guard.py"))
+ALWAYS_ALLOW_ARGVS = (("python3", os.devnull), ("python3", os.devnull))
+
+
+class HookHarness(unittest.TestCase):
+    """The harness's block rule. Exit 2 from any entry blocks; an entry
+    carrying `"onFailure": "block"` also blocks when it cannot start, exits
+    with another non-zero code or times out. A model of Claude Code's
+    documented behaviour, observed live in Phase 71 sessions H and P."""
+
+    def test_exit_two_blocks_and_exit_zero_never_does(self):
+        for entry in ({}, ON_FAILURE_BLOCK):
+            with self.subTest(entry=entry):
+                self.assertTrue(entry_blocks(2, entry))
+                self.assertFalse(entry_blocks(0, entry))
+
+    def test_failures_block_only_with_the_field(self):
+        for outcome in FAILURE_OUTCOMES:
+            with self.subTest(outcome=outcome):
+                self.assertEqual(TIMED_OUT, "timed-out")
+                self.assertTrue(entry_blocks(outcome, ON_FAILURE_BLOCK))
+                self.assertFalse(entry_blocks(outcome, {}))
+
+    def test_call_blocked_when_any_pair_blocks(self):
+        self.assertFalse(call_blocked([]))
+        self.assertFalse(call_blocked([(0, {}), (1, {}),
+                                       (CANNOT_START, {})]))
+        self.assertTrue(call_blocked([(0, {}), (2, {})]))
+        self.assertTrue(call_blocked([(0, ON_FAILURE_BLOCK),
+                                      (1, ON_FAILURE_BLOCK)]))
+        self.assertFalse(call_blocked([(0, ON_FAILURE_BLOCK),
+                                       (0, ON_FAILURE_BLOCK)]))
+
+    def test_start_outcome_reports_a_timeout(self):
+        repo = tgg._make_repo(self)
+        env = clean_hook_env()
+        waits = ["python3", "-c", "import time; time.sleep(30)"]
+        self.assertEqual(start_outcome(waits, {}, repo, env, timeout=1),
+                         TIMED_OUT)
+        quick = ["python3", "-c", "pass"]
+        self.assertEqual(start_outcome(quick, {}, repo, env, timeout=5), 0)
+
+    def test_phase70_entry_rows_unchanged(self):
+        """The Phase 70 entry (3400e72c) carries no onFailure field, so its
+        fail-open report is the one the exit-2 rule alone gives: no row."""
+        text = tgg.hooks_json_at("3400e72c")
+        self.assertNotIn("onFailure", text)
+        self.assertEqual(fail_open_rows(text), [])
+
+    def test_control_always_allow_stays_fail_open(self):
+        text = two_entry_text(ALWAYS_ALLOW_ARGVS, on_failure=True)
+        self.assertEqual(fail_open_rows(text),
+                         [name for name, _k, _r in matrix_rows(text)])
+
+    def test_control_directories_blocked_only_by_the_field(self):
+        with_field = fail_open_rows(two_entry_text(PLUGIN_PATH_ARGVS, True))
+        without = fail_open_rows(two_entry_text(PLUGIN_PATH_ARGVS, False))
+        self.assertNotIn(ROW_ALL_DIRECTORIES, with_field)
+        self.assertIn(ROW_ALL_DIRECTORIES, without)
+        self.assertIn(ROW_ALL_EMPTY, with_field)
+        self.assertIn(ROW_ALL_EMPTY, without)
+
+    def test_mutant_field_ignored_is_caught(self):
+        """An entry_blocks that treats every non-zero outcome as blocking,
+        whatever the field, would make plain C5 look fail-closed."""
+        def mutant(outcome, _entry):
+            return outcome != 0
+        caught = [o for o in FAILURE_OUTCOMES
+                  if mutant(o, {}) != entry_blocks(o, {})]
+        self.assertEqual(sorted(map(str, caught)),
+                         sorted(map(str, FAILURE_OUTCOMES)))
+
+    def test_json_edit_reaches_entry_b(self):
+        text = two_entry_text(PLUGIN_PATH_ARGVS, False)
+
+        def edit(hook):
+            hook["timeout"] = 3
+        data = json.loads(json_edit(text, edit, 1))
+        hooks = data["hooks"]["PreToolUse"][0]["hooks"]
+        self.assertEqual([h["timeout"] for h in hooks], [10, 3])
+
+
+ENTRY_REL = os.path.join("scripts", "gitguard_entry.py")
+ENTRY_DEPTH = 10 ** 6
+
+
+def deep_value(inner=""):
+    """A JSON array nested ENTRY_DEPTH deep around `inner` (raw JSON text)."""
+    return "[" * ENTRY_DEPTH + inner + "]" * ENTRY_DEPTH
+
+
+def nested_agent_payload(agent_id='"a1"', command="git push origin main",
+                         agent_type=REVIEW_AGENT, where="tool_input",
+                         inner="", compact=False):
+    """A Bash payload with one extra field nested ENTRY_DEPTH deep, so
+    json.loads raises RecursionError (71-07 WR-01). `agent_id` is the raw
+    JSON value of the key, or None to drop it (the main session, even one
+    started with `claude --agent vibe-check:<x>`). `where` puts the deep
+    field inside tool_input or at the top level. `compact=True` drops every
+    space after `,` and `:` (the likely Claude Code form; fix round 2 review
+    WR-01)."""
+    deep = deep_value(inner)
+    head = '{"agent_id": %s, ' % agent_id if agent_id is not None else "{"
+    tool_input = '{"command": %s' % json.dumps(command)
+    tool_input += (', "x": %s}' % deep) if where == "tool_input" else "}"
+    text = (head + '"agent_type": %s, "tool_name": "Bash", "tool_input": %s'
+            % (json.dumps(agent_type), tool_input))
+    text += (', "x": %s}' % deep) if where == "top" else "}"
+    if compact:
+        head, _, rest = text.partition('"tool_input": ')
+        head = head.replace(", ", ",").replace(": ", ":")
+        cmd = json.dumps(command)
+        rest = rest.replace(cmd, "\0", 1).replace(", ", ",").replace(
+            ": ", ":").replace("\0", cmd, 1)
+        text = head + '"tool_input":' + rest
+    return text.encode()
+
+
+ODD_PAYLOADS = (
+    ("empty stdin", b""),
+    ("null", b"null"),
+    ("JSON list", b"[]"),
+    ("agent_id is a list", json.dumps({
+        "agent_id": [1], "agent_type": REVIEW_AGENT, "tool_name": "Bash",
+        "tool_input": {"command": "git status"}}).encode()),
+    ("agent_type is a number", json.dumps({
+        "agent_id": "a1", "agent_type": 5, "tool_name": "Bash",
+        "tool_input": {"command": "git status"}}).encode()),
+    ("deep nesting", b"[" * ENTRY_DEPTH + b"]" * ENTRY_DEPTH),
+    ("review agent push, deep nesting", nested_agent_payload()),
+    ("invalid UTF-8", b'{"agent_id": "\xff\xfe"}'),
+    ("1 MB of spaces", b" " * (1 << 20)),
+)
+PY_FLAGS = ["python3", "-E", "-s", "-X", "utf8"]
+
+
+def scratch_root(case):
+    """A temp plugin root holding a copy of the shipped scripts."""
+    base = tsbp._temp_dir(case, "hook-entry-")
+    root = os.path.join(base, "plugin")
+    os.makedirs(root)
+    copy_scripts(root)
+    return root
+
+
+def spawn_bytes(argv, data, cwd, env):
+    """`argv` with raw bytes `data` on stdin, no shell -> (rc, out, err)."""
+    proc = subprocess.run(argv, input=data, cwd=cwd, env=env,
+                          capture_output=True, timeout=60)
+    return (proc.returncode, proc.stdout.decode("utf-8", "replace"),
+            proc.stderr.decode("utf-8", "replace"))
+
+
+def entry_check(root, cwd, rel=None, args=("check",), data=b""):
+    """`gitguard_entry.py check` from `root` (or by the relative path
+    `rel` from `cwd`) -> (rc, out, err)."""
+    script = rel if rel is not None else os.path.join(root, ENTRY_REL)
+    return spawn_bytes(PY_FLAGS + [script] + list(args), data, cwd,
+                       clean_hook_env())
+
+
+def guard_hook(root, cwd, data):
+    return spawn_bytes(PY_FLAGS + [os.path.join(root, SCRIPT_REL), "hook"],
+                       data, cwd, clean_hook_env())
+
+
+def _source(rel):
+    with open(os.path.join(LIVE_ROOT, rel), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _replace_once(case, text, old, new):
+    case.assertIn(old, text)
+    mutated = text.replace(old, new, 1)
+    case.assertNotEqual(mutated, text)
+    return mutated
+
+
+def _write(root, rel, text):
+    with open(os.path.join(root, rel), "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+# Source-text mutants of gitguard_entry.py: (name, old, new, row it lets
+# through). Each must turn a refusal into something other than exit 2.
+ENTRY_MUTANTS = (
+    ("size test removed",
+     "        if os.path.getsize(path) == 0:\n            return True\n", "",
+     ROW_EMPTY),
+    ("regular-file test removed",
+     "        if not os.path.isfile(path):\n            return True\n", "",
+     ROW_DIRECTORY),
+    ("absolute-path test removed",
+     "        if not os.path.isabs(path):\n            return True\n", "",
+     ROW_RELATIVE),
+    ("refusal exit 1", "REFUSE = 2\n", "REFUSE = 1\n", ROW_MISSING),
+)
+CROSS_CHECK = "        if _entry_script_problem(entry):\n"
+RECURSION_GUARD = "    except RecursionError:\n"
+SHALLOW_READ = "        data = _shallow_object(stdin_text)\n"
+SKIP_STRING_TEST = "            elif ch == '\"':\n                in_string = True\n"
+
+
+class HookEntryCheck(unittest.TestCase):
+    """`gitguard_entry.py check` allows only when `gitguard.py` beside it is
+    an absolute, regular, non-empty file, and `gitguard.py hook` makes the
+    same check of `gitguard_entry.py`; every refusal is the one recovery
+    line naming the checked path (D-15, D-19)."""
+
+    def setUp(self):
+        self.repo = tgg._make_repo(self)
+
+    def _row(self, root, row):
+        """Put `gitguard.py` in `root` into `row`'s state and run the entry
+        check -> (rc, out, err, path named)."""
+        target = os.path.join(root, SCRIPT_REL)
+        if row == ROW_RELATIVE:
+            rel = os.path.join("scripts", "gitguard_entry.py")
+            rc, out, err = entry_check(root, root, rel=rel)
+            return rc, out, err, os.path.join("scripts", "gitguard.py")
+        if row != "valid":
+            _break_path(root, SCRIPT_REL, row)
+        rc, out, err = entry_check(root, self.repo)
+        return rc, out, err, target
+
+    def test_valid_sibling_allows_silently(self):
+        rc, out, err, _p = self._row(scratch_root(self), "valid")
+        self.assertEqual((rc, out, err), (0, "", ""))
+
+    def test_refusals_name_the_checked_path(self):
+        for row in (ROW_MISSING, ROW_EMPTY, ROW_DIRECTORY, ROW_RELATIVE):
+            with self.subTest(row):
+                rc, out, err, path = self._row(scratch_root(self), row)
+                assert_recovery_line(self, rc, out, err, path)
+
+    def test_no_or_other_argument_is_a_usage_refusal(self):
+        root = scratch_root(self)
+        for args in ((), ("hook",), ("check", "extra")):
+            with self.subTest(args=args):
+                rc, out, err = entry_check(root, self.repo, args=args)
+                self.assertEqual(rc, 2)
+                self.assertEqual(out, "")
+                self.assertEqual(err.count("\n"), 1, repr(err))
+                self.assertNotIn("Traceback", err)
+
+    def test_hook_refuses_when_entry_script_is_broken(self):
+        for row in (ROW_MISSING, ROW_EMPTY, ROW_DIRECTORY):
+            with self.subTest(row):
+                root = scratch_root(self)
+                _break_path(root, ENTRY_REL, row)
+                payload = json.dumps(tgg._payload(
+                    None, command="git status", cwd=self.repo)).encode()
+                rc, out, err = guard_hook(root, self.repo, payload)
+                assert_recovery_line(self, rc, out, err,
+                                     os.path.join(root, ENTRY_REL))
+
+    def test_hook_allows_main_session_with_entry_script_valid(self):
+        root = scratch_root(self)
+        payload = json.dumps(tgg._payload(
+            None, command="git status", cwd=self.repo)).encode()
+        self.assertEqual(guard_hook(root, self.repo, payload), (0, "", ""))
+
+    def test_entry_mutants_are_caught(self):
+        for name, old, new, row in ENTRY_MUTANTS:
+            with self.subTest(name):
+                root = scratch_root(self)
+                _write(root, ENTRY_REL, _replace_once(
+                    self, _source(ENTRY_REL), old, new))
+                rc, _out, _err, _p = self._row(root, row)
+                self.assertNotEqual(rc, 2, name + " was not caught")
+
+    def test_cross_check_removed_mutant_is_caught(self):
+        root = scratch_root(self)
+        _write(root, SCRIPT_REL, _replace_once(
+            self, _source(SCRIPT_REL), CROSS_CHECK,
+            "        if False:\n"))
+        _break_path(root, ENTRY_REL, ROW_MISSING)
+        payload = json.dumps(tgg._payload(
+            None, command="git status", cwd=self.repo)).encode()
+        self.assertEqual(guard_hook(root, self.repo, payload)[0], 0)
+
+
+class HookExitCodes(unittest.TestCase):
+    """Both hook scripts exit only 0 or 2 on odd payloads, because under
+    `"onFailure": "block"` any other exit blocks the call. Two-sided: the
+    payloads on which the literal 2.15.0 hook exits 1 are exactly
+    ODD_PAYLOAD_DIFFERENCES."""
+
+    def setUp(self):
+        self.repo = tgg._make_repo(self)
+
+    def test_odd_payloads_exit_0_or_2(self):
+        root = scratch_root(self)
+        for name, data in ODD_PAYLOADS:
+            with self.subTest(name):
+                for label, result in (
+                        ("gitguard.py hook",
+                         guard_hook(root, self.repo, data)),
+                        ("gitguard_entry.py check",
+                         entry_check(root, self.repo, data=data))):
+                    rc, _out, err = result
+                    self.assertIn(rc, (0, 2), "%s exit %r: %s"
+                                  % (label, rc, err[-200:]))
+                    self.assertNotIn("Traceback", err)
+
+    def test_old_hook_exit_1_set_is_listed(self):
+        old_root = thi.materialize_v215(self)
+        observed = []
+        for name, data in ODD_PAYLOADS:
+            rc, _out, _err = spawn_bytes(old_argv(old_root), data,
+                                         self.repo, clean_hook_env())
+            if rc == 1:
+                observed.append(name)
+        self.assertEqual(tuple(observed), ODD_PAYLOAD_DIFFERENCES)
+
+    def test_review_agent_deep_payload_blocked(self):
+        """A review agent's `git push` whose tool_input is too deeply nested
+        to read is blocked: its command cannot be read (71-07 WR-01). The
+        same payload without nesting is blocked too."""
+        root = scratch_root(self)
+        for compact in (False, True):
+            with self.subTest(compact=compact):
+                data = nested_agent_payload(compact=compact)
+                if compact:
+                    self.assertNotIn(b": ", data[:200])
+                    self.assertNotIn(b", ", data[:200])
+                rc, _out, err = guard_hook(root, self.repo, data)
+                self.assertEqual(rc, 2, err[-200:])
+                self.assertIn(DENY_REASON_NO_COMMAND, err)
+                self.assertNotIn("Traceback", err)
+        flat = json.dumps({
+            "agent_id": "a1", "agent_type": REVIEW_AGENT, "tool_name": "Bash",
+            "tool_input": {"command": "git push origin main"}}).encode()
+        self.assertEqual(guard_hook(root, self.repo, flat)[0], 2)
+
+    def test_deep_top_level_field_keeps_the_normal_verdict(self):
+        """A deep extra top-level field leaves tool_input readable, so the
+        normal verdict applies: `git push` blocked with its own reason,
+        `git status` allowed (71-07 fix round 2)."""
+        root = scratch_root(self)
+        for compact in (False, True):
+            with self.subTest(compact=compact):
+                rc, _out, err = guard_hook(root, self.repo, nested_agent_payload(
+                    where="top", compact=compact))
+                self.assertEqual(rc, 2, err[-200:])
+                self.assertIn(DENY_REASON_PUSH, err)
+                self.assertNotIn(DENY_REASON_NO_COMMAND, err)
+                rc, _out, err = guard_hook(root, self.repo, nested_agent_payload(
+                    command="git status", where="top", compact=compact))
+                self.assertEqual(rc, 0, err[-200:])
+
+    def test_brackets_in_strings_inside_the_deep_value(self):
+        """Brackets inside a JSON string in the deep value are skipped as
+        text, so the payload is still read and the review agent's call is
+        blocked."""
+        root = scratch_root(self)
+        rc, _out, err = guard_hook(root, self.repo, nested_agent_payload(
+            inner='"]]}} \\" ]"'))
+        self.assertEqual(rc, 2, err[-200:])
+
+    def test_deep_payloads_not_from_review_agents_allowed(self):
+        """Controls (71-07 fix round 1 review WR-01): with the payload too
+        deep to read, the main session (no agent_id, or agent_id null), the
+        exempt fix agent and another plugin's agent whose command mentions a
+        review agent are all allowed, as without nesting."""
+        root = scratch_root(self)
+        cases = (
+            ("no agent_id", nested_agent_payload(agent_id=None)),
+            ("agent_id null", nested_agent_payload(agent_id="null")),
+            ("fix agent", nested_agent_payload(agent_type="vibe-check:fix")),
+            ("other plugin", nested_agent_payload(
+                agent_type="other-plugin:helper",
+                command="echo vibe-check:bugs \"agent_id\"")),
+        )
+        for name, data in cases:
+            with self.subTest(name):
+                rc, _out, err = guard_hook(root, self.repo, data)
+                self.assertEqual(rc, 0, err[-200:])
+
+    def test_mutant_shallow_read_removed_allows(self):
+        """With the shallow read replaced by an allow (the first 71-02
+        form), the review agent's deep `git push` is allowed."""
+        root = scratch_root(self)
+        _write(root, SCRIPT_REL, _replace_once(
+            self, _source(SCRIPT_REL), SHALLOW_READ,
+            "        data = None\n"))
+        rc, _out, _err = guard_hook(root, self.repo, nested_agent_payload())
+        self.assertEqual(rc, 0)
+
+    def test_mutant_string_skip_removed(self):
+        """Without string handling in the deep-value skip, brackets inside a
+        string end the skip early, the payload reads as malformed and the
+        review agent's deep `git push` is allowed."""
+        root = scratch_root(self)
+        _write(root, SCRIPT_REL, _replace_once(
+            self, _source(SCRIPT_REL), SKIP_STRING_TEST,
+            "            elif False:\n                in_string = True\n"))
+        rc, _out, _err = guard_hook(root, self.repo, nested_agent_payload(
+            inner='"]]}} \\" ]"'))
+        self.assertEqual(rc, 0)
+
+    def test_mutant_recursion_guard_removed(self):
+        """Without the RecursionError branch in hook_main's parse guard, a
+        deeply nested payload exits 1 (reproduced on 3.11.14 and 3.14.5)."""
+        root = scratch_root(self)
+        src = _source(SCRIPT_REL)
+        start = src.index(RECURSION_GUARD)
+        end = src.index("    if not isinstance(data, dict):\n", start)
+        _write(root, SCRIPT_REL, src[:start] + src[end:])
+        data = dict(ODD_PAYLOADS)["deep nesting"]
+        self.assertEqual(guard_hook(root, self.repo, data)[0], 1)
 
 
 if __name__ == "__main__":

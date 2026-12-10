@@ -1,0 +1,41 @@
+TREE_OK
+== G2
+5 passed, 10 subtests passed in 0.24s
+== G4
+rc=0
+/var/folders/xq/3_d4916j6jl_5n6173p02lxw0000gn/T/tmp.vgNT1Fjx7V/diff.md:- runs compared: 170
+/var/folders/xq/3_d4916j6jl_5n6173p02lxw0000gn/T/tmp.vgNT1Fjx7V/diff.md:- runs differing: 0
+/var/folders/xq/3_d4916j6jl_5n6173p02lxw0000gn/T/tmp.vgNT1Fjx7V/diff.md:- runs differing (allowed): 0
+/var/folders/xq/3_d4916j6jl_5n6173p02lxw0000gn/T/tmp.vgNT1Fjx7V/diff.md:- runs with unallowed differences: 0
+== G5
+41 shipped .py files; third-party imports: none
+rc=0
+== G3 66a
+21 passed, 5191 deselected, 438 subtests passed in 78.79s (0:01:18)
+== G3 66b
+90 passed, 2 skipped, 613 subtests passed in 74.32s (0:01:14)
+== G3 66c
+3 passed, 89 deselected, 397 subtests passed in 29.31s
+== G3 67
+18 passed, 161 deselected, 9 subtests passed in 7.45s
+== G3 68
+24 passed, 150 deselected, 25 subtests passed in 31.78s
+== G3 69
+24 passed, 41 deselected, 261 subtests passed in 54.66s
+== G3 69+hook
+13 passed, 100 deselected, 207 subtests passed in 98.17s (0:01:38)
+== G3 70 listed
+3 passed, 110 deselected, 86 subtests passed in 27.65s
+== G3 70 locks
+542 passed, 500 subtests passed in 108.88s (0:01:48)
+== G7 3.14
+104 passed, 115 deselected, 162 subtests passed in 111.05s (0:01:51)
+== G7 3.11 (Python 3.11.14)
+104 passed, 115 deselected, 162 subtests passed in 99.69s (0:01:39)
+== codex_line on 3.11
+18 passed, 20 subtests passed in 16.43s
+DONE
+SKIPPED [1] plugins/vibe-check/scripts/test_closeout_fresh.py:1638: this filesystem refuses a non-UTF-8 folder name (OSError)
+SKIPPED [1] plugins/vibe-check/scripts/test_closeout_fresh.py:1630: this filesystem refuses a non-UTF-8 folder name (OSError)
+SKIPPED [1] plugins/vibe-check/scripts/test_scope_trust.py:1204: this filesystem refuses a non-UTF-8 folder name (OSError)
+5706 passed, 3 skipped, 2 warnings, 10527 subtests passed in 990.55s (0:16:30)

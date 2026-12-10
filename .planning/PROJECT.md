@@ -16,7 +16,11 @@ Catch real defects in a developer's changes before they ship — with high cover
 low noise — so a reviewer who can't manually audit the code can trust the agent's output
 as their safety net.
 
-## Current Milestone: v2.16 Publication readiness
+## Current Milestone: none active (v2.16 Publication readiness shipped 2026-12-09 as 2.16.0)
+
+Next: `/bm:new-milestone` (Following milestone in ROADMAP.md: Reviewer efficiency, conditional). Claude developer-portal submission is not done and needs separate owner authorization.
+
+## Last Milestone: v2.16 Publication readiness (SHIPPED 2026-12-09 as 2.16.0)
 
 **Goal:** Make Close out and review scope trustworthy before Claude developer-portal submission, with the smallest correctness and packaging changes.
 
@@ -29,7 +33,7 @@ as their safety net.
 
 **Key context:** Started 2026-11-16 via `/bm:new-milestone` (research skipped; scope is the owner-agreed roadmap section). Baseline: plugin 2.15.0 (`d5acc19`). Phases continue at 66. Offline and live evidence recorded separately. Portal submission and paid runs need separate approval. Excluded: decision-identity redesign (999.31), new reviewer lanes, scorer retuning, 999.30/32/35/42.
 
-## Last Milestone: v2.15 Lean orchestration (SHIPPED 2026-11-16 as 2.15.0)
+## Earlier Milestone: v2.15 Lean orchestration (SHIPPED 2026-11-16 as 2.15.0)
 
 **Goal (met, with owner-accepted known limits):** reduce model-interpreted mechanical instructions and fragile handoffs while preserving the behaviour of 2.14.1 (`dd8e4ab`). The milestone met 17/17 requirements (BASE-01..04, CI-01..02, FINX-01..05, XVAR-01..02, EXT-01, GATE-04..06). The audit is tech_debt: integration 7/7, flows 2/2. On candidate `b073e31` the suite ran 4126 passed (scripts) / 4599 (repo root), 0 failed; replay against 2.14.1 gave 170 runs with 0 differences; a bounded live smoke passed. Close out went 136,114 → 131,381 bytes and 92 → 85 counted steps; each review path grew +1,705 to +1,966 bytes and +2 steps (named growth, owner-signed). Not B3-measured; cost visibility NO-GO, so no token or dollar claim. Known limits: 999.34–999.39. Phase 64 closed as a recorded skip. Full record: [archive](milestones/v2.15-ROADMAP.md), [MILESTONES.md](MILESTONES.md); release per `milestones/v2.15-phases/65-release-gate-orchestration-equivalence-and-useful-savings/65-CLOSE-RUNBOOK.md`.
 
@@ -104,7 +108,11 @@ results + README. Backlog effects: 999.12 promoted in, 999.8 absorbed, 999.13 re
 after this milestone; gitleaks (999.2), SARIF (999.3), PR-posting (999.5) unchanged/deferred.
 Original noise design spec: `docs/superpowers/specs/2026-07-08-quiet-down-v2.10-design.md`.
 
-## Current State: v2.16 Publication readiness started (2026-11-16)
+## Current State: v2.16 Publication readiness shipped (2026-12-09)
+
+**v2.16 shipped as plugin 2.16.0 from candidate `36a937fd`** (release pull request to `main`, tag `v2.16` on `origin/main`, GitHub release "v2.16 — Publication readiness"; result in milestones/v2.16-phases/71-release-gate-publication-readiness/71-RELEASE-RECORD.md). Phase 71 release gate: every repair reproduced against 2.15.0 and regression-tested on the exact candidate; replay 170 runs, 0 differences; 50/50 required live checks PASS (2 offline-only by owner ruling); verification 69/69; threats 0 open; audit tech_debt 18/18. Independent reviews of the last live-batch fixes led to two more candidates (Codex outcome-line counting; rulings REV-678, REV-9) and an owner stop with rare pass-2+ miscounts as a known limit (REV-10). Known limits: release notes and backlog 999.50–999.56. Portal submission not performed.
+
+### Earlier: v2.16 started (2026-11-16)
 
 v2.16 activated via `/bm:new-milestone` from the agreed Publication readiness scope. Baseline plugin 2.15.0.
 
@@ -390,12 +398,12 @@ crash-proofed and built the test-sufficiency agent on top of.
 <!-- v2.16 Publication readiness — REQ-IDs in REQUIREMENTS.md. -->
 
 - [x] Close out refuses stale ordinary owner decisions; legacy wrong-keep shapes resolved (999.40, 999.44) — Validated in Phase 66: Close out freshness (2026-11-19, offline evidence; live checks owned by Phase 71)
-- [ ] Incremental review base cannot be silently narrowed by repository state (999.27)
-- [ ] Ambiguous phase/scope inputs refuse instead of targeting the wrong phase or state (999.39, 999.45)
+- [x] Incremental review base cannot be silently narrowed by repository state (999.27) — Validated in Phase 67 (live checks passed in Phase 71)
+- [x] Ambiguous phase/scope inputs refuse instead of targeting the wrong phase or state (999.39, 999.45) — Validated in Phase 68 (live checks passed in Phase 71)
 - [x] Helper invocations ignore repository Python startup code and refuse empty paths (999.43) — Validated in Phase 69: Safe helper invocation (2026-11-30, offline evidence + Linux CI; live checks owned by Phase 71)
 - [x] Plugin folder meets portal README/license requirements; setup and claims are truthful (999.41) — Validated in Phase 70: Submission packaging and truthful claims (2026-12-01, offline evidence + CI on Python 3.11 and 3.14; portal and live checks owned by Phase 71)
 
-(v2.15, v2.14 and v2.13 Active items shipped — see Validated; v2.12 items shipped or were deferred as recorded in MILESTONES.md; measurement remains UNMET/deferred.)
+(v2.16 Active items shipped as 2.16.0 on 2026-12-09, together with the Phase 71 release gate (GATE-07..09). v2.15, v2.14 and v2.13 Active items shipped — see Validated; v2.12 items shipped or were deferred as recorded in MILESTONES.md; measurement remains UNMET/deferred.)
 
 
 Deferred to a later milestone: gitleaks deterministic secret-scan (999.2 — owner-deferred at
@@ -421,7 +429,7 @@ added. 142-test suite green.
 dogfood found in the plugin's own prose and built the deterministic-core `score.py` + state-safety
 hardening (CLOSE-01 PASS, owner sign-off).
 
-**Current milestone:** none active; v2.15 shipped. Publication readiness is the agreed next scope — see ROADMAP.md.
+**Current milestone:** none active; v2.16 shipped as 2.16.0 (2026-12-09). Next milestone through /bm:new-milestone — see ROADMAP.md.
 
 ### Out of Scope
 
@@ -519,4 +527,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-01 after Phase 70 (Submission packaging and truthful claims) completed.*
+*Last updated: 2026-12-09 after the v2.16 milestone (shipped as 2.16.0).*

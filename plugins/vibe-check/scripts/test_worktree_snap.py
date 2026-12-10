@@ -955,7 +955,7 @@ class _CommittedChain(_Phases, tdc._RealChain):
     def fill(self, fence):
         if self.ROUTE == "range":
             return fence.replace("<range>", "%s..HEAD" % self.repo.base)
-        return fence.replace("<pr-ref>", "7")
+        return fence.replace("<pr-ref>", "7").replace("<pr-target>", "7")
 
     def ranges(self, state_path):
         source = self.fill(tdr.prose_range_source(self.text, self.ROUTE))
@@ -1012,9 +1012,9 @@ class _CommittedChain(_Phases, tdc._RealChain):
         if self.ROUTE == "PR":
             self.publish(self.end)
 
-    def pass2(self, L2, use_nearby=True):
+    def pass2(self, L2, use_nearby=True, **kw):
         changed = self.ranges(self.state_path)
-        tree, nearby = self.collect(self.state_path)
+        tree, nearby = self.collect(self.state_path, **kw)
         over = {}
         if use_nearby and nearby:
             over["nearby_line_ranges"] = json.loads(nearby)
@@ -1144,19 +1144,22 @@ class TestRangeRoute(_MidPassCases, _CommittedCases, _CommittedChain):
 class TestPRRoute(_MidPassCases, _CommittedCases, _CommittedChain):
     ROUTE = "PR"
 
-    def test_unchanged_head_not_local_keeps(self):
-        """An unchanged PR head needs no local objects: same id, `{}`."""
+    def test_head_not_local_stops_at_phase_0(self):
+        """A PR head that is not this checkout's HEAD (here, not even a local
+        object) stops the pass before the snapshot; saved state unchanged.
+        Before the PR-CARRY fix this pass ran and kept the finding."""
         self.pass1()
         ghost = "ab" * 20
         self.s1["passes"][-1]["reviewed_tree"] = ghost
         self.save()
+        with open(self.state_path, "rb") as fh:
+            before = fh.read()
         self.publish(self.end)
         with open(os.path.join(self.fake, "head"), "w", encoding="utf-8") as fh:
             fh.write(ghost + "\n")
-        s2, _, _, nearby, tree = self.pass2(self.L1)
-        self.assertEqual(tree, ghost)
-        self.assertEqual(json.loads(nearby), {})
-        self.assert_keeps(s2, self.h, 40)
+        self.assert_p0_stops()
+        with open(self.state_path, "rb") as fh:
+            self.assertEqual(fh.read(), before)
 
     def test_moved_head_with_old_head_not_local_reasks(self):
         """Toward asking: the previous head is not available locally."""
@@ -1170,16 +1173,30 @@ class TestPRRoute(_MidPassCases, _CommittedCases, _CommittedChain):
     def test_gh_failure_records_nothing_and_reasks(self):
         self.pass1()
         self.publish(self.end, gh_head=False)
-        s2, _, _, nearby, tree = self.pass2(self.L1)
+        # Phase 0 now stops; a gh failure at collect time records nothing
+        # and re-asks, as before.
+        self.assert_p0_stops()
+        s2, _, _, nearby, tree = self.pass2(self.L1, skip_take=True)
         self.assertEqual((tree, nearby), ("", ""))
         self.assert_reopens(s2, self.h, 40)
+
+    def assert_p0_stops(self):
+        """Rulings PR-CARRY-FIX / PR-CARRY-SCOPE: the Phase 0 PR-head fence
+        stops before the snapshot unless HEAD is the PR head commit."""
+        proc = _bash(self._fill(self.p0_take), self.repo.repo,
+                     self._env(self.state_path))
+        self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        self.assertNotIn("REVIEWED_SNAPSHOT=", proc.stdout)
+        self.assertIn("Review halted", proc.stderr)
 
     def test_crafted_pr_head_never_reaches_git(self):
         self.pass1()
         marker = os.path.join(os.path.dirname(self.repo.repo), "pwned")
         with open(os.path.join(self.fake, "head"), "w", encoding="utf-8") as fh:
             fh.write("$(touch %s)\n" % marker)
-        tree, nearby = self.collect(self.state_path)
+        self.assert_p0_stops()
+        # Collect-time re-read (gh changed after a passing Phase 0).
+        tree, nearby = self.collect(self.state_path, skip_take=True)
         self.assertEqual((tree, nearby), ("", ""))
         self.assertFalse(os.path.exists(marker))
 

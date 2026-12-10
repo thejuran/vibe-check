@@ -78,7 +78,7 @@ class TestRealTree(unittest.TestCase):
 
     def test_real_tree_is_clean_with_independent_count(self):
         expected = self._independent_count()
-        self.assertEqual(expected, 37)
+        self.assertEqual(expected, 41)
         files, bad = stdlib_only.scan(PLUGIN_ROOT)
         self.assertEqual(bad, {})
         self.assertEqual(len(files), expected)
@@ -86,6 +86,7 @@ class TestRealTree(unittest.TestCase):
         self.assertIn(os.path.join("scripts", "closeout_fresh.py"), files)
         self.assertIn(os.path.join("scripts", "scope_trust.py"), files)
         self.assertIn(os.path.join("scripts", "scope_bind.py"), files)
+        self.assertIn(os.path.join("scripts", "gitguard_entry.py"), files)
         code, out, _err = run_main([PLUGIN_ROOT])
         self.assertEqual(code, 0)
         self.assertIn("%d shipped .py files; third-party imports: none" % expected, out)
@@ -95,7 +96,7 @@ class TestRealTree(unittest.TestCase):
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(proc.stdout.strip(), "37 shipped .py files; third-party imports: none")
+        self.assertEqual(proc.stdout.strip(), "41 shipped .py files; third-party imports: none")
 
 
 class TestTempTrees(TreeCase):

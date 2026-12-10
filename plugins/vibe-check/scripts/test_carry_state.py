@@ -3683,13 +3683,21 @@ class TestPhase45EndToEnd(unittest.TestCase):
             self.assertEqual([x["reason"] for x in ts._verdict_rejections(r)],
                              ["verdict: evidence changed since verification"])
             self.assertIn(ARCH_HASH, [f["stable_hash"] for f in r["findings"]])
+        # 71-09 (ruling L69-3-G): the two cleanliness checks run inside
+        # scripts/headblob.py (its unstaged/staged cases are locked in
+        # test_headblob.ValidPath); the prose binds its printed `clean`.
         fix_loop = read_prose("phases/review/50-fix-loop.md")
-        for needle in ("PRE_CLEAN", "POST_CLEAN", "git diff --quiet HEAD --",
-                       "git diff --cached --quiet --"):
+        for needle in ("PRE_CLEAN", "POST_CLEAN", "scripts/headblob.py",
+                       "`$PRE_CLEAN` = for each of those files its printed "
+                       "`clean`",
+                       "`$POST_CLEAN` = their printed `clean`"):
             self.assertIn(needle, fix_loop)
         prose = read_prose("phases/review/05-state.md")
-        self.assertIn("git diff --quiet HEAD --", prose)
-        self.assertIn("git diff --cached --quiet --", prose)
+        self.assertIn("scripts/headblob.py", prose)
+        self.assertIn("the working tree differs from HEAD for it "
+                      "(unstaged edits)", prose)
+        self.assertIn("the index differs from HEAD for it (staged edits)",
+                      prose)
         # Finalize's HEAD fingerprints (finalize_inputs.head_blobs) leave a
         # file with a dirty working tree, or a dirty index, unbound.
         with self.subTest("finalize fingerprints omit a dirty file"):

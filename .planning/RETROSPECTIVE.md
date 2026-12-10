@@ -363,6 +363,34 @@ The scorer's confidence-driven banding produced live FPs during this milestone's
 
 ---
 
+## Milestone: v2.16 — Publication readiness
+
+**Shipped:** 2026-12-09 (2.16.0, candidate `36a937fd`)
+**Phases:** 6 (66–71) | **Plans:** 58
+
+### What Was Built
+- Close out freshness, trusted incremental scope, unambiguous phase and scope binding, safe helper invocation, submission packaging (Phases 66–70).
+- A release gate with per-repair reproduction against 2.15.0, the exact-candidate offline suite and replay, and a bounded live batch (50/50 required checks).
+
+### What Worked
+- Independent reviews of every fix diff: each of rounds 1–3 and 6–9 found real problems the writing session had missed, including a regression introduced by a fix (round 9).
+- The phase verifier caught an evidence record that overclaimed ("every fix reproduced on 2.15.0") before the owner was asked.
+- Mutation-testing the gates themselves: the step-1a recount silently skipped three required rows until a mutant showed it.
+
+### What Was Inefficient
+- Fix rounds reviewed inline by the writing session (6–8) had to be reviewed again at the close, which produced two more candidates late.
+- Fixing a count the scorer cannot attribute (Codex members carried vs fresh) by inference in a helper chased edge cases round after round; the owner stopped it (REV-10). The structural fix belongs in score.py.
+- Running a reviewer in parallel with the full suite caused a false G1 failure (temporary mutant file in `scripts/`).
+
+### Patterns Established
+- Every fix diff gets its own independent code and security review before it becomes the candidate — no inline self-review.
+- Gate scripts are mutation-tested like product code.
+- Records say exactly where a reproduction ran (2.15.0 code, 2.15.0 text, or an earlier candidate).
+
+### Key Lessons
+- When a helper has to infer something the producer could record, stop after one round and move the fix to the producer.
+- Run the full suite alone; reviewers that write temporary files into the tree must not overlap it.
+
 ## Cross-Milestone Trends
 
 | Milestone | Phases | Plans | Shipped | Efficacy |

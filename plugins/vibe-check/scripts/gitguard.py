@@ -67,6 +67,12 @@ CLI (python3 gitguard.py <subcommand>):
                             see. exit 0 | 2 usage.
   reset --root R            deletes the record file if present. exit 0 | 2.
 
+Second hook entry (D-15, D-19): when run as `hook`, gitguard.py first checks
+that `gitguard_entry.py` beside it (by this script's path as invoked) is an
+absolute, regular, non-empty file, and otherwise blocks with the one reinstall
+line naming that path; `gitguard_entry.py check` makes the same check of this
+file. Both scripts exit only 0 or 2 on any hook input.
+
 I/O: stdlib only. The module's full import set is {argparse, json, os, re,
 sys}; it never imports subprocess, shutil or socket.
 
@@ -129,18 +135,19 @@ Residuals (what this deterministic rule cannot see, and the belt for each):
   - a binary already on PATH under an allowlisted name that a non-agent process
     replaced
   - another plugin's hook overriding this deny
-  - python3 missing: the hook's `sh` wrapper then exits 127, which Claude
-    Code treats as a non-blocking error: if `python3` is unavailable on PATH,
-    the safety hook cannot run and tool calls are not blocked (an accepted
-    known limit, D-14c)
-  - the wrapper needs `sh` on PATH (macOS and Linux; on Windows outside Git
-    Bash the hook cannot start and fails open, as the `python3` command
-    could before)
-  - when `python3` is available, the wrapper blocks the call with reinstall
-    steps in four tested cases: the script is missing, the script is a 0-byte
-    file, the script path is a directory, or the plugin root is empty (fails
-    closed, D-07, D-14b). This is a check of the script path, not of the
-    script's contents
+  - python3 missing: neither hook entry can start; each carries
+    `"onFailure": "block"`, so Claude Code 2.1.295 or later blocks
+    every matched call in every session until Python 3 is installed or
+    the plugin is disabled (D-19)
+  - the hook is two exec-form `python3` entries with no shell, so `sh` is
+    not needed
+  - each entry checks the other's script and blocks the call with the
+    reinstall line when that script is missing, a 0-byte file, not a
+    regular file, or reached through a path that is not absolute; when
+    both scripts are 0 bytes neither can notice and calls are not blocked
+    (the one known limit). This is a check of the script paths, not of
+    their contents
+  - a relative or unexpanded plugin root behaves as in 2.15.0 (D-20)
   - WebFetch and MCP tools (a scope boundary, not a gap):
 WebFetch and MCP are outside the git-state guard's scope by decision (D-02): the guard protects the reviewed repo's git state only; those tools cannot change it, and their output is treated as untrusted review input like any file content.
   The git-metadata effects of these (HEAD, index, stash, branches/tags, HEAD
@@ -1347,6 +1354,83 @@ def _is_subagent_call(data):
     return data.get("agent_id") is not None
 
 
+_UNREAD = object()
+
+
+def _skip_value(text, i):
+    """Index just past the JSON array or object starting at text[i], found by
+    bracket counting that skips string contents; ValueError if unclosed."""
+    depth = 0
+    in_string = escaped = False
+    for j in range(i, len(text)):
+        ch = text[j]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        else:
+            if ch in "[{":
+                depth += 1
+            elif ch == '"':
+                in_string = True
+            elif ch in "]}":
+                depth -= 1
+                if depth == 0:
+                    return j + 1
+    raise ValueError("unclosed value")
+
+
+def _shallow_object(text):
+    """The top-level JSON object in `text`, each value too deep to decode
+    replaced by _UNREAD; None when `text` is not one JSON object."""
+    if not isinstance(text, str):
+        return None
+    decoder = json.JSONDecoder()
+    ws = " \t\n\r"
+
+    def skip_ws(k):
+        while k < len(text) and text[k] in ws:
+            k += 1
+        return k
+
+    try:
+        i = skip_ws(0)
+        if text[i:i + 1] != "{":
+            return None
+        out = {}
+        i = skip_ws(i + 1)
+        if text[i:i + 1] == "}":
+            return out if skip_ws(i + 1) == len(text) else None
+        while True:
+            if text[i:i + 1] != '"':
+                return None
+            key, i = decoder.raw_decode(text, i)
+            i = skip_ws(i)
+            if text[i:i + 1] != ":":
+                return None
+            i = skip_ws(i + 1)
+            if text[i:i + 1] not in ("[", "{"):
+                value, i = decoder.raw_decode(text, i)
+            else:
+                try:
+                    value, i = decoder.raw_decode(text, i)
+                except RecursionError:
+                    value, i = _UNREAD, _skip_value(text, i)
+            out[key] = value
+            i = skip_ws(i)
+            if text[i:i + 1] == ",":
+                i = skip_ws(i + 1)
+                continue
+            if text[i:i + 1] == "}":
+                return out if skip_ws(i + 1) == len(text) else None
+            return None
+    except (ValueError, RecursionError):
+        return None
+
+
 def hook_main(stdin_text):
     """PreToolUse decision -> 0 allow | 2 deny (one stderr line on deny).
 
@@ -1360,6 +1444,10 @@ def hook_main(stdin_text):
         data = json.loads(stdin_text)
     except (TypeError, ValueError):
         return 0
+    except RecursionError:
+        # Too deeply nested to decode whole: read the top-level fields, with
+        # any too-deep value left unread, and judge the call as usual.
+        data = _shallow_object(stdin_text)
     if not isinstance(data, dict):
         return 0
     if not _is_subagent_call(data):
@@ -1510,6 +1598,23 @@ def _build_parser():
     return parser
 
 
+ENTRY_SCRIPT = "gitguard_entry.py"
+MISSING_SCRIPT_LINE = (
+    "vibe-check: the git-safety hook script is missing or empty (%s), so "
+    "Bash, file-edit and agent calls are blocked. In a separate terminal "
+    "run: claude plugin uninstall vibe-check@thejuran && claude plugin "
+    "install vibe-check@thejuran, then relaunch Claude Code.\n")
+
+
+def _entry_script_problem(path):
+    """True when `path` is not an absolute, regular, non-empty file."""
+    try:
+        return (not os.path.isabs(path) or not os.path.isfile(path)
+                or os.path.getsize(path) == 0)
+    except OSError:
+        return True
+
+
 def run(argv):
     parser = _build_parser()
     try:
@@ -1517,6 +1622,10 @@ def run(argv):
     except SystemExit:
         return 2
     if args.cmd == "hook":
+        entry = os.path.join(os.path.dirname(sys.argv[0]), ENTRY_SCRIPT)
+        if _entry_script_problem(entry):
+            sys.stderr.write(MISSING_SCRIPT_LINE % entry)
+            return 2
         try:
             text = sys.stdin.read()
         except (OSError, ValueError):

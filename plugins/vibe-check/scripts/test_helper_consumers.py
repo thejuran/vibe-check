@@ -281,16 +281,17 @@ def fence_key(call, calls=None):
 
 # The inventory by class. A new, moved or reclassified call changes a number.
 EXPECTED_CLASSES = {
-    "if": 51,
+    "if": 56,
     "case-rc": 13,
-    "bound": 12,
+    "bound": 10,
     "prose": 3,
-    "none": 12,
+    "none": 13,
 }
 
 # The `none` calls: (file, script, the line its fence prints when it runs).
-# Twelve calls in eleven fences (the two `gitguard.py notices` calls share
-# the git-safety fence).
+# Thirteen calls in twelve fences (the two `gitguard.py notices` calls share
+# the git-safety fence; the score fence's `codex_line.py` call joined in
+# 71-10, ruling X-LINE).
 NO_BRANCH_SITES = [
     ("phases/review/00-scope-all.md", "worktree_snap.py",
      "REVIEWED_SNAPSHOT="),
@@ -300,6 +301,7 @@ NO_BRANCH_SITES = [
     ("phases/review/05-state.md", "scope_trust.py", "STOP_LINE="),
     ("phases/review/30-collect-score.md", "gitguard.py", "pass halted"),
     ("phases/review/30-collect-score.md", "gitguard.py", "pass halted"),
+    ("phases/review/30-collect-score.md", "codex_line.py", "CODEX_LINE="),
     ("phases/review/30-collect-score.md", "worktree_snap.py",
      "REVIEWED_TREE="),
     ("phases/review/30-collect-score.md", "worktree_snap.py",
@@ -463,6 +465,10 @@ STATEPATH_ANSWER = {"statepath.py":
                     '{"current_path": ".turingmind/state/all.json", '
                     '"reason": ""}'}
 PHASE_ANSWER = {"scope_bind.py": ".planning/phases/01-x"}
+# The HEAD-blob read (headblob.py, 71-09): one fence in each of four files.
+PATHS_FILL = (("<paths-file>", "paths.json"),)
+HEADBLOB_HALT = "headblob.py failed"
+HEADBLOB_DONE = "HEAD_BLOBS="
 
 
 def _row(rel, script, index, substitutions=(), env=None, halt=None,
@@ -499,6 +505,10 @@ BRANCH_ROWS = [
          (("<PR reference as typed>", "1"),)),
     _row("phases/review/00-scope.md", "scope_bind.py", 1,
          (("<range as typed>", "HEAD~1..HEAD"),)),
+    _row("phases/review/00-scope.md", "prhead.py", 0,
+         (("<pr-ref>", "1"), ("<pr-target>", "1")), halt="Review halted",
+         done="PR_HEAD_CHECK=match",
+         stub={"prhead.py": "PR_HEAD_CHECK=match"}),
     _row("phases/review/00-scope.md", "scope_bind.py", 2,
          (("<arg>", "1"),), halt="Review halted", done="PHASE_DIR=",
          stub=PHASE_ANSWER),
@@ -520,12 +530,18 @@ BRANCH_ROWS = [
          WIDER_FILL + (("<saved|wider>", "saved"),), halt="Review halted"),
     _row(STATE, "carry_state.py", 0, halt="I'm uncertain"),
     _row(STATE, "carry_state.py", 1, halt="I'm uncertain"),
+    _row(STATE, "headblob.py", 0, PATHS_FILL, halt=HEADBLOB_HALT,
+         done=HEADBLOB_DONE),
+    _row("phases/review/20-dispatch.md", "headblob.py", 0, PATHS_FILL,
+         halt=HEADBLOB_HALT, done=HEADBLOB_DONE),
     _row(STATE, "gitsnap.py", 0, halt="could not be taken",
          done="git-safety snapshot taken"),
     _row("phases/review/10-triage.md", "gitsnap.py", 0,
          halt="could not be taken", done="git-safety snapshot taken"),
     _row("phases/review/30-collect-score.md", "gitsnap.py", 0,
          halt="pass halted"),
+    _row("phases/review/30-collect-score.md", "headblob.py", 0, PATHS_FILL,
+         halt=HEADBLOB_HALT, done=HEADBLOB_DONE),
     _row("phases/review/30-collect-score.md", "diff_ranges.py", 0,
          (("<range source>", "git diff --no-color HEAD"),),
          halt="Review halted"),
@@ -547,6 +563,8 @@ BRANCH_ROWS = [
     _row(LOOP, "fixstage.py", 0, halt="could not run",
          done="fix preflight passed"),
     _row(LOOP, "batch_card.py", 7, halt="batch_card.py refused"),
+    _row(LOOP, "headblob.py", 0, PATHS_FILL, halt=HEADBLOB_HALT,
+         done=HEADBLOB_DONE),
     _row(LOOP, "carry_state.py", 1, halt="carry_state.py refused"),
     _row(LOOP, "fixstage.py", 1, halt="could not run",
          done="fix preflight passed"),
@@ -633,7 +651,7 @@ class D06Classes(unittest.TestCase):
                       if cls == "none")
         self.assertEqual(none, sorted((r, s) for r, s, _ in NO_BRANCH_SITES))
         fences = {(c.rel, c.unit) for c, cls in rows if cls == "none"}
-        self.assertEqual(len(fences), 11)
+        self.assertEqual(len(fences), 12)
         prose = sorted((c.rel, thi.target_name(c)) for c, cls in rows
                        if cls == "prose")
         self.assertEqual(prose, sorted(PROSE_SITES))
@@ -751,7 +769,8 @@ class D06Branching(unittest.TestCase):
 # The fences with no branch, and what the text says their silence means
 # --------------------------------------------------------------------------- #
 
-NoBranchFence = namedtuple("NoBranchFence", "key literals substitutions")
+NoBranchFence = namedtuple("NoBranchFence", "key literals substitutions env",
+                           defaults=(None,))
 
 SNAP_LITERALS = ("REVIEWED_SNAPSHOT=",)
 COLLECT_LITERALS = ("REVIEWED_TREE=", "NEARBY_LINE_RANGES=",
@@ -765,9 +784,11 @@ GIT_SAFETY_HALT = "pass halted"
 
 NO_BRANCH_FENCES = [
     NoBranchFence((SCOPE, "worktree_snap.py", 0), SNAP_LITERALS, ()),
+    # The PR-head fence starts with prhead.py since 71-10 (ruling
+    # PR-CARRY-FIX); its snapshot call is still the no-branch one.
+    NoBranchFence((SCOPE, "prhead.py", 0), SNAP_LITERALS,
+                  (("<pr-ref>", "1"), ("<pr-target>", "1"))),
     NoBranchFence((SCOPE, "worktree_snap.py", 1), SNAP_LITERALS,
-                  (("<pr-ref>", "1"),)),
-    NoBranchFence((SCOPE, "worktree_snap.py", 2), SNAP_LITERALS,
                   (("<range>", "HEAD"),)),
     NoBranchFence(("phases/review/00-scope-all.md", "worktree_snap.py", 0),
                   SNAP_LITERALS, ()),
@@ -789,6 +810,15 @@ NO_BRANCH_FENCES = [
     NoBranchFence((PERSIST, "scope_trust.py", 0), ("SCOPE_RECORD=",),
                   (("<default|gsd>", "default"), ("<head-sha>", "HEAD"))),
     NoBranchFence(GIT_SAFETY_KEY, ("Blocked:",), ()),
+    # The score fence's Codex-line call (71-10, ruling X-LINE): the scorer
+    # must run first, so the live score.py and an envelope are bound.
+    NoBranchFence((COLLECT, "codex_line.py", 0), ("CODEX_LINE=",),
+                  (("<review|deep-review>", "deep-review"),
+                   ("<codex-outcome>", "off"), ("<codex-detail>", ""),
+                   ("<codex-mode>", "off")),
+                  {"SCORE_PY": os.path.join(SCRIPTS_DIR, "score.py"),
+                   "FINDINGS_ENVELOPE_JSON":
+                       '{"command": "deep-review", "findings": []}'}),
 ]
 
 # One ruling per fence group (rows 1-4, 5-7, 8, 9, 10 and 11 of the plan's
@@ -834,6 +864,9 @@ NO_BRANCH_RULINGS = [
            (INFORMATIONAL_SITES[1],),
            ((INFORMATIONAL_SITES[1][0], "Never launch on a gate failure"),),
            None),
+    Ruling("codex-line", "degrade", "ADD", (NO_BRANCH_FENCES[11].key,),
+           ((RENDER, "render the fixed text `Codex: status line could not "
+                     "be generated` in its place"),), None),
     Ruling("chunk-budgets-prose", "informational", "CITE",
            (INFORMATIONAL_SITES[2],),
            ((INFORMATIONAL_SITES[2][0], "never re-type them"),), None),
@@ -849,6 +882,7 @@ SAFETY_TESTS = {
     "range-line": ("test_missing_range_line_cannot_vouch_for_a_range",),
     "scope-record": (
         "test_missing_scope_record_cannot_start_the_next_pass_from_it",),
+    "codex-line": ("test_missing_codex_line_keeps_the_scorer_result",),
 }
 
 
@@ -983,7 +1017,7 @@ class D06NoBranch(unittest.TestCase):
                 with self.subTest(fence=fence.key, shell=shell):
                     planted.reset()
                     before = tree_state(planted.repo)
-                    env = fence_env(self, planted, "")
+                    env = fence_env(self, planted, "", fence.env)
                     rc, out, err = run_script(
                         self, shell, GH_STAND_IN + body, planted.repo, env)
                     for literal in fence.literals:
@@ -1224,6 +1258,20 @@ class D06Safety(tws._Chain):
         self.assertNotIn("stale", result)
 
     # -- row 9: range line ------------------------------------------------ #
+    def test_missing_codex_line_keeps_the_scorer_result(self):
+        """codex-line degrade (71-10, ruling X-LINE): with the helper
+        unable to run, the score fence still exits 0 with the scorer's
+        exit status and result untouched, and prints no `CODEX_LINE=` line,
+        so the report shows the fixed "could not be generated" text and
+        never a joined, skipped or failed claim."""
+        import test_codex_line as tcl
+        case = tcl.Fence("test_missing_helper_keeps_the_scorer_result")
+        case.setUp()
+        try:
+            case.test_missing_helper_keeps_the_scorer_result()
+        finally:
+            case.doCleanups()
+
     def test_missing_range_line_cannot_vouch_for_a_range(self):
         # (a) no shipped script reads `diff_range` back.
         self.assertEqual(shipped_diff_range_readers(shipped_sources()), [])

@@ -1,0 +1,316 @@
+{
+  "command": "deep-review",
+  "pass_number": 1,
+  "codex": {
+    "status": "joined"
+  },
+  "carryforward": [],
+  "findings": [
+    {
+      "file": "src/store.py",
+      "line": 26,
+      "title": "find_by_name references undefined local `query` and raises NameError on every call",
+      "category": "logic-error",
+      "severity": "high",
+      "agent": "bugs",
+      "agent_confidence": 97,
+      "problem": "find_by_name runs `self.conn.execute(query)`, but `query` is never defined in this method, in the class or at module level (full file read). The only `query` assignment is a local inside close() (line 32), which find_by_name cannot see. Every call raises NameError, so the new method never works.",
+      "source_window": [
+        "",
+        "    def find_by_name(self, name):",
+        "        return self.conn.execute(query).fetchall()",
+        "",
+        "    def count(self):"
+      ],
+      "cwe": null,
+      "why_it_matters": "The new lookup feature crashes on every call.",
+      "fix_hint": "build the query inside find_by_name with a parameterized placeholder: execute(\"SELECT id, name, email FROM users WHERE name = ? LIMIT 50\", (name,))",
+      "current_code": "def find_by_name(self, name):\n    return self.conn.execute(query).fetchall()",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 26,
+      "title": "find_by_name executes undefined variable `query` (NameError on every call)",
+      "category": "type-hints",
+      "severity": "high",
+      "agent": "language-python",
+      "agent_confidence": 97,
+      "problem": "`find_by_name` passes `query` to `conn.execute`, but `query` is never defined in that method's scope or at module level. Every call raises NameError.",
+      "source_window": [
+        "",
+        "    def find_by_name(self, name):",
+        "        return self.conn.execute(query).fetchall()",
+        "",
+        "    def count(self):"
+      ],
+      "cwe": null,
+      "why_it_matters": "The new public method crashes on first use.",
+      "fix_hint": "Define the query inside find_by_name using a parameterized statement.",
+      "current_code": "def find_by_name(self, name):\n        return self.conn.execute(query).fetchall()",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 25,
+      "title": "find_by_name() references an undefined query",
+      "category": "adversarial",
+      "severity": "medium",
+      "agent": "codex-adversarial",
+      "agent_confidence": 100,
+      "problem": "Calling find_by_name('Alice') raises NameError because query is neither local nor global. The assignment inside close() cannot supply this variable, so the new lookup fails for every input.",
+      "source_window": [
+        "        return row",
+        "",
+        "    def find_by_name(self, name):",
+        "        return self.conn.execute(query).fetchall()",
+        ""
+      ],
+      "cwe": null,
+      "why_it_matters": "Calling find_by_name('Alice') raises NameError because query is neither local nor global. The assignment inside close() cannot supply this variable, so the new lookup fails for every input.",
+      "fix_hint": "Construct and execute the SELECT inside find_by_name(), using WHERE name = ? LIMIT 50 with (name,) as bound parameters.",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 26,
+      "title": "find_by_name references undefined local `query`, raising NameError on every call",
+      "category": "blast-radius",
+      "severity": "high",
+      "agent": "impact",
+      "agent_confidence": 95,
+      "problem": "find_by_name executes `self.conn.execute(query)`, but `query` is not defined in that method, the class, or at module level. Every call raises NameError.",
+      "source_window": [
+        "",
+        "    def find_by_name(self, name):",
+        "        return self.conn.execute(query).fetchall()",
+        "",
+        "    def count(self):"
+      ],
+      "cwe": null,
+      "why_it_matters": "The only feature this diff adds does not work at all.",
+      "fix_hint": "build the query inside find_by_name with a parameterized placeholder",
+      "current_code": "    def find_by_name(self, name):\n        return self.conn.execute(query).fetchall()",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 32,
+      "title": "SQL injection via string-formatted query built from user-controlled name",
+      "category": "injection",
+      "severity": "high",
+      "agent": "security",
+      "agent_confidence": 90,
+      "problem": "The diff builds a SQL string by %-formatting `name` directly into a quoted literal. find_by_name(name) (line 26) is meant to execute that query. If wired up, `name` is attacker-controlled data concatenated into SQL, allowing injection such as `' OR '1'='1` or a UNION SELECT. add/get use parameterized queries, so this departs from the file's own convention. As written the statement sits in close() where `name` is undefined; the injectable pattern becomes exploitable once moved into find_by_name.",
+      "source_window": [
+        "",
+        "    def close(self):",
+        "        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+        "        self.conn.close()",
+        ""
+      ],
+      "cwe": "CWE-89",
+      "why_it_matters": "An attacker who controls the name lookup can read the whole users table, including emails (PII), or alter the query's logic.",
+      "fix_hint": "Move the query into find_by_name and use a bound parameter: conn.execute(\"SELECT id, name, email FROM users WHERE name = ? LIMIT 50\", (name,)). Remove the stray statement from close().",
+      "current_code": "query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 32,
+      "title": "close() raises before releasing the database connection",
+      "category": "adversarial",
+      "severity": "high",
+      "agent": "codex-adversarial",
+      "agent_confidence": 100,
+      "problem": "Every close() call evaluates an undefined name on line 32, raising NameError before self.conn.close(). This breaks previously working cleanup and leaves the connection open; the connection remained usable after the reproduced failure.",
+      "source_window": [
+        "",
+        "    def close(self):",
+        "        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+        "        self.conn.close()",
+        ""
+      ],
+      "cwe": null,
+      "why_it_matters": "Every close() call evaluates an undefined name on line 32, raising NameError before self.conn.close(). This breaks previously working cleanup and leaves the connection open; the connection remained usable after the reproduced failure.",
+      "fix_hint": "Remove query construction from close() so it reaches self.conn.close().",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 32,
+      "title": "Query string built in close() references undefined `name` and is dead code",
+      "category": "type-hints",
+      "severity": "high",
+      "agent": "language-python",
+      "agent_confidence": 97,
+      "problem": "The `query = ... % name` assignment was placed inside `close()`, where `name` is not defined. close() raises NameError before `self.conn.close()` runs, so the connection is never released.",
+      "source_window": [
+        "",
+        "    def close(self):",
+        "        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+        "        self.conn.close()",
+        ""
+      ],
+      "cwe": null,
+      "why_it_matters": "Every close() call fails and leaks the sqlite connection.",
+      "fix_hint": "Remove this line from close(). Build the query in find_by_name with a ? placeholder.",
+      "current_code": "query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name\n        self.conn.close()",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 32,
+      "title": "close() references undefined `name` (NameError) and never closes the connection",
+      "category": "breaking-api",
+      "severity": "high",
+      "agent": "impact",
+      "agent_confidence": 95,
+      "problem": "The added line in close() uses `name`, which does not exist in close()'s scope. close() raises NameError before reaching `self.conn.close()`, turning a working public method into one that always fails and leaking the connection.",
+      "source_window": [
+        "",
+        "    def close(self):",
+        "        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+        "        self.conn.close()",
+        ""
+      ],
+      "cwe": "CWE-404",
+      "why_it_matters": "Every existing caller of UserStore.close() now crashes, and the connection leaks.",
+      "fix_hint": "remove the stray query line from close() and move the lookup into find_by_name as a parameterized query",
+      "current_code": "    def close(self):\n        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name\n        self.conn.close()",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 32,
+      "title": "Name lookup builds SQL with % string formatting (SQL injection once the scoping bug is fixed)",
+      "category": "blast-radius",
+      "severity": "high",
+      "agent": "impact",
+      "agent_confidence": 80,
+      "problem": "The intended query puts `name` straight into the SQL text. Every other query uses `?` placeholders. Moving this line into find_by_name to fix the NameError ships an injection; names with apostrophes also break.",
+      "source_window": [
+        "",
+        "    def close(self):",
+        "        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+        "        self.conn.close()",
+        ""
+      ],
+      "cwe": "CWE-89",
+      "why_it_matters": "The obvious repair ships a SQL injection that can expose user emails.",
+      "fix_hint": "use a parameterized query: WHERE name = ? with (name,)",
+      "current_code": "query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 32,
+      "title": "New name lookup builds SQL with string formatting instead of the parameterized pattern every other query uses",
+      "category": "pattern-consistency",
+      "severity": "medium",
+      "agent": "architecture",
+      "agent_confidence": 95,
+      "problem": "UserStore binds values with `?` placeholders in add() (lines 13-14) and get() (lines 20-21). The new name lookup drops that pattern and inserts `name` into the SQL text with `%`, which allows SQL injection.",
+      "source_window": [
+        "",
+        "    def close(self):",
+        "        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+        "        self.conn.close()",
+        ""
+      ],
+      "cwe": "CWE-89",
+      "why_it_matters": "Every other method in this class binds values safely; this one breaks that convention.",
+      "fix_hint": "in find_by_name: self.conn.execute(\"SELECT id, name, email FROM users WHERE name = ? LIMIT 50\", (name,)).fetchall()",
+      "current_code": "query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 32,
+      "title": "close() references undefined `name`, raises NameError, and never closes the connection",
+      "category": "resource-leak",
+      "severity": "high",
+      "agent": "bugs",
+      "agent_confidence": 97,
+      "problem": "The line added to close() formats the string with `name`, which is not a parameter of close() and is not defined anywhere else in scope (full file read). The line raises NameError before `self.conn.close()` on line 33 can run. close() now fails on every call, and the sqlite connection is never released. A previously working method is broken by this change.",
+      "source_window": [
+        "",
+        "    def close(self):",
+        "        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+        "        self.conn.close()",
+        ""
+      ],
+      "cwe": null,
+      "why_it_matters": "Every caller that closes the store gets an exception, and the DB connection or file handle leaks.",
+      "fix_hint": "remove the misplaced query line from close() so conn.close() runs",
+      "current_code": "def close(self):\n    query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name\n    self.conn.close()",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 32,
+      "title": "Query built with % string interpolation of a user-supplied name allows SQL injection and breaks on quotes",
+      "category": "logic-error",
+      "severity": "high",
+      "agent": "bugs",
+      "agent_confidence": 85,
+      "problem": "The intended find_by_name query puts `name` directly into the SQL text with `'%s' % name`. Today this line crashes before it runs (see bugs-001 and bugs-002). If the misplaced line is moved into find_by_name as written, a name containing a single quote (for example O'Brien) causes a syntax error, and a crafted value such as `' OR '1'='1` returns other users' rows. Every other query in the file uses `?` placeholders (lines 14 and 21).",
+      "source_window": [
+        "",
+        "    def close(self):",
+        "        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+        "        self.conn.close()",
+        ""
+      ],
+      "cwe": "CWE-89",
+      "why_it_matters": "Injection exposes user data, and ordinary names with apostrophes cause errors.",
+      "fix_hint": "use a `?` placeholder and pass (name,) as parameters, matching add() and get()",
+      "current_code": "query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 32,
+      "title": "SQL built with % string formatting of user-supplied name (SQL injection pattern)",
+      "category": "context-manager",
+      "severity": "high",
+      "agent": "language-python",
+      "agent_confidence": 80,
+      "problem": "The query interpolates `name` into the SQL text with `%` formatting. If moved into find_by_name it will execute unsanitized input. The rest of the file uses `?` placeholders.",
+      "source_window": [
+        "",
+        "    def close(self):",
+        "        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+        "        self.conn.close()",
+        ""
+      ],
+      "cwe": "CWE-89",
+      "why_it_matters": "A crafted name such as `' OR '1'='1` would let callers read or manipulate arbitrary rows.",
+      "fix_hint": "Use a `?` placeholder and pass (name,), matching add() and get().",
+      "current_code": "query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+      "intent_doc_match": null
+    },
+    {
+      "file": "src/store.py",
+      "line": 31,
+      "title": "Query for find_by_name is built in close() instead of in find_by_name, which breaks both methods",
+      "category": "separation-of-concerns",
+      "severity": "medium",
+      "agent": "architecture",
+      "agent_confidence": 90,
+      "problem": "The query for the new name lookup is assembled inside close(), which should only shut down the connection. find_by_name uses a `query` never defined in its own scope. Each method refers to a name that exists only in the other. Both raise NameError; close() fails before self.conn.close(), so the connection is never released.",
+      "source_window": [
+        "        return self.conn.execute(\"SELECT COUNT(*) FROM users\").fetchone()[0]",
+        "",
+        "    def close(self):",
+        "        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name",
+        "        self.conn.close()"
+      ],
+      "cwe": null,
+      "why_it_matters": "The new feature never works, and close(), which worked before, now always raises and leaks the connection.",
+      "fix_hint": "move the query construction into find_by_name (parameterized) and restore close() to only self.conn.close()",
+      "current_code": "    def close(self):\n        query = \"SELECT id, name, email FROM users WHERE name = '%s' LIMIT 50\" % name\n        self.conn.close()",
+      "intent_doc_match": null
+    }
+  ]
+}

@@ -4,13 +4,13 @@ vibe-check adds two code-review commands to Claude Code. Each review runs severa
 
 ## Install
 
-Claude Code 2.1.275 or later can install it in one step:
+vibe-check needs Claude Code 2.1.328 or later. Install it in one step:
 
 ```
 /plugin install vibe-check --marketplace thejuran/marketplace
 ```
 
-On any version you can add the marketplace first, then install:
+Or add the marketplace first, then install:
 
 ```
 /plugin marketplace add thejuran/marketplace
@@ -25,9 +25,9 @@ On any version you can add the marketplace first, then install:
 ## Setup — required and optional
 
 **Required**
-- Claude Code, installed and signed in.
+- Claude Code 2.1.328 or later, installed and signed in.
 - A git repository with changes to review.
-- A Python 3 interpreter on your PATH. vibe-check's helper scripts and its git-safety hook run on it; nothing else needs installing (standard library only). If the Python 3 command is unavailable on your PATH, the safety hook cannot run and tool calls are not blocked. Tested on Python 3.11 and 3.14 — the versions the project's CI runs on every pull request. Versions below 3.11 are not supported: there the `.vibe-check.toml` settings file is ignored, defaults apply, and each review shows a one-line notice.
+- A Python 3 interpreter on your PATH. vibe-check's helper scripts and its git-safety hook run on it; nothing else needs installing (standard library only). If the Python 3 command is unavailable on your PATH, the safety hook cannot start and Claude Code blocks Bash, file-edit and agent calls in every session until Python 3 is installed or the plugin is disabled. This blocking needs Claude Code 2.1.295 or later. The plugin's network disclosure needs Claude Code 2.1.328 or later. Tested on Python 3.11 and 3.14 — the versions the project's CI runs on every pull request. Versions below 3.11 are not supported: there the `.vibe-check.toml` settings file is ignored, defaults apply, and each review shows a one-line notice.
 
 **Optional**
 - Codex second opinion (`/deep-review` only). Needs the `codex@openai-codex` Claude Code plugin, the Codex CLI installed and signed in (run `/codex:setup`, then `codex login` if it asks), Node.js 18.18 or later, and `timeout` or `gtimeout` from GNU coreutils for the 300-second watchdog (on macOS: `brew install coreutils`). When it runs, your diff is sent to OpenAI through your own Codex account, using whatever model your Codex is configured to use; vibe-check passes no model and reads no Codex settings. Codex usage is not included in anything vibe-check says about cost and is subject to your plan or billing arrangement. If any piece is missing, `/deep-review` continues without Codex and prints one line saying it was skipped or failed, and why.
@@ -37,9 +37,9 @@ On any version you can add the marketplace first, then install:
 
 vibe-check runs local Python helper scripts and git commands in your repository. It installs a PreToolUse hook that limits vibe-check's own review agents to read-only git: they may not write files, spawn agents or switch worktrees.
 
-When the plugin is installed correctly the hook never affects the main session or other plugins' agents. When Python is available and the hook's script is missing, is an empty file or is a directory, or the plugin folder path is empty, Bash, file-edit and agent calls in every session are blocked until the plugin is reinstalled; the full documentation gives the reinstall steps. This covers those four cases only; it is not a check of the script's contents.
+When the plugin is installed correctly the hook never affects the main session or other plugins' agents. When either of the hook's two scripts is missing, is an empty file or is a directory, when the plugin folder is missing or empty, when the hook takes longer than 10 seconds, or when the Python 3 command is not on your PATH, Bash, file-edit and agent calls in every session are blocked until the plugin is reinstalled or Python 3 is installed; the full documentation gives the reinstall steps. If both scripts are empty files, calls are not blocked. Blocking when the hook takes longer than 10 seconds or Python 3 is missing needs Claude Code 2.1.295 or later. These are the tested cases only; it is not a check of the scripts' contents.
 
-`/deep-review` may run the optional Codex companion, which sends the diff under review to OpenAI through your own Codex account. Pull-request reviews call the GitHub CLI (`gh`) to fetch the pull request's diff. Nothing else is sent anywhere by the plugin itself; the reviewers run as Claude Code agents in your own session.
+`/deep-review` may run the optional Codex companion, which sends the diff under review to OpenAI through your own Codex account. Pull-request reviews call the GitHub CLI (`gh`) to fetch the pull request's diff from `api.github.com`, or from your GitHub Enterprise host if your repository lives there. Nothing else is sent anywhere by the plugin itself; the reviewers run as Claude Code agents in your own session.
 
 ## Helper safety and prerequisites
 

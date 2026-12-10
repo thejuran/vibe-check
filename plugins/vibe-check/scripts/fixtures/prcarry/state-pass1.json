@@ -1,0 +1,207 @@
+{
+  "medium_acknowledgments": {},
+  "passes": [
+    {
+      "pass_number": 1,
+      "head_sha": "80783cb18ee51616d1006fcd091e7215cf1ae77d",
+      "timestamp": "2026-12-06T22:49:40Z",
+      "mode": "review",
+      "diff_range": "pr:1",
+      "agents_run": [
+        "bugs",
+        "security",
+        "language-python"
+      ],
+      "findings": [
+        {
+          "id": "sec-001",
+          "agent": "security",
+          "file": "notes.py",
+          "line": 13,
+          "title": "Path traversal in read_note via unvalidated name joined to NOTES_DIR",
+          "category": "path-traversal",
+          "cwe": "CWE-22",
+          "severity": "high",
+          "agent_confidence": 92,
+          "in_diff": true,
+          "intent_doc_match": null,
+          "problem": "read_note joins the caller-supplied `name` onto NOTES_DIR with os.path.join and opens it. Nothing validates or canonicalizes `name`. The function's own docstring says the name comes straight from the request URL. A name like `../../etc/passwd` escapes NOTES_DIR. An absolute name like `/etc/passwd` makes os.path.join discard NOTES_DIR entirely. Either way the file contents are returned to the requester. I did not read the route handler, so the URL-to-name path rests on the docstring.",
+          "current_code": "with open(os.path.join(NOTES_DIR, name)) as f:\n        return f.read()",
+          "fix_hint": "Resolve the joined path with os.path.realpath and reject it unless it stays inside realpath(NOTES_DIR) (for example with os.path.commonpath). Alternatively, only accept names that appear in os.listdir(NOTES_DIR), or reject any name containing a path separator or '..'.",
+          "why_it_matters": "A remote user can read arbitrary files the server process can access, such as config files, credentials, SSH keys and application source. Those files can lead to further compromise.",
+          "silenced_marker_nearby": false,
+          "source_window": [
+            "def read_note(name):",
+            "    \"\"\"Return a note's text; name comes straight from the request URL.\"\"\"",
+            "    with open(os.path.join(NOTES_DIR, name)) as f:",
+            "        return f.read()"
+          ],
+          "canonical_line_content": "    with open(os.path.join(NOTES_DIR, name)) as f:",
+          "orchestrator_score": 94,
+          "band": "warning",
+          "attribution": [
+            "bugs",
+            "security",
+            "language-python"
+          ],
+          "stable_hash": "1d2b2c3b4961ed7983e2db0b5a625db1b9fa9f9a42dcecfe38e06ff959e7b54d",
+          "status": "new",
+          "members": [
+            {
+              "file": "notes.py",
+              "line": 13,
+              "title": "Path traversal in read_note via unvalidated name joined to NOTES_DIR",
+              "category": "path-traversal",
+              "severity": "high",
+              "agent": "security",
+              "agent_confidence": 92,
+              "problem": "read_note joins the caller-supplied `name` onto NOTES_DIR with os.path.join and opens it. Nothing validates or canonicalizes `name`. The function's own docstring says the name comes straight from the request URL. A name like `../../etc/passwd` escapes NOTES_DIR. An absolute name like `/etc/passwd` makes os.path.join discard NOTES_DIR entirely. Either way the file contents are returned to the requester. I did not read the route handler, so the URL-to-name path rests on the docstring.",
+              "source_window": [
+                "def read_note(name):",
+                "    \"\"\"Return a note's text; name comes straight from the request URL.\"\"\"",
+                "    with open(os.path.join(NOTES_DIR, name)) as f:",
+                "        return f.read()"
+              ],
+              "cwe": "CWE-22",
+              "why_it_matters": "A remote user can read arbitrary files the server process can access, such as config files, credentials, SSH keys and application source. Those files can lead to further compromise.",
+              "fix_hint": "Resolve the joined path with os.path.realpath and reject it unless it stays inside realpath(NOTES_DIR) (for example with os.path.commonpath). Alternatively, only accept names that appear in os.listdir(NOTES_DIR), or reject any name containing a path separator or '..'.",
+              "current_code": "with open(os.path.join(NOTES_DIR, name)) as f:\n        return f.read()",
+              "intent_doc_match": null
+            },
+            {
+              "file": "notes.py",
+              "line": 13,
+              "title": "Unvalidated request-derived name joined into filesystem path (path traversal)",
+              "category": "context-manager",
+              "severity": "high",
+              "agent": "language-python",
+              "agent_confidence": 88,
+              "problem": "The docstring says `name` comes straight from the request URL, and it goes into os.path.join(NOTES_DIR, name) with no validation. A name like `../../etc/passwd` escapes NOTES_DIR. An absolute path such as `/etc/passwd` also works, because os.path.join discards the earlier components when a later one is absolute. The open() succeeds and the contents are returned to the caller.",
+              "source_window": [
+                "def read_note(name):",
+                "    \"\"\"Return a note's text; name comes straight from the request URL.\"\"\"",
+                "    with open(os.path.join(NOTES_DIR, name)) as f:",
+                "        return f.read()"
+              ],
+              "cwe": "CWE-22",
+              "why_it_matters": "A remote caller can read arbitrary files that the server process can access, such as config files, secrets and keys.",
+              "fix_hint": "Resolve the joined path with os.path.realpath and require it to sit inside realpath(NOTES_DIR) (for example with os.path.commonpath). Alternatively, reject any name that differs from os.path.basename(name), or check it against the os.listdir allowlist. Return a not-found error on failure.",
+              "current_code": "with open(os.path.join(NOTES_DIR, name)) as f:\n        return f.read()",
+              "intent_doc_match": null
+            },
+            {
+              "file": "notes.py",
+              "line": 12,
+              "title": "Path traversal: request-supplied name escapes NOTES_DIR via os.path.join",
+              "category": "logic-error",
+              "severity": "high",
+              "agent": "bugs",
+              "agent_confidence": 88,
+              "problem": "The docstring says name comes straight from the request URL, and it goes into os.path.join(NOTES_DIR, name) with no validation. A name like '../../etc/passwd' walks out of NOTES_DIR. An absolute name like '/etc/passwd' makes os.path.join discard NOTES_DIR entirely. Either one lets any file the process can read be returned. pending: the web-layer caller is not in this diff, so confirm it does not sanitize name first. The docstring says it does not.",
+              "source_window": [
+                "",
+                "",
+                "def read_note(name):",
+                "    \"\"\"Return a note's text; name comes straight from the request URL.\"\"\"",
+                "    with open(os.path.join(NOTES_DIR, name)) as f:",
+                "        return f.read()"
+              ],
+              "cwe": "CWE-22",
+              "why_it_matters": "Arbitrary file read from a URL parameter can expose secrets, credentials and system files.",
+              "fix_hint": "resolve with os.path.realpath and require the result to sit inside realpath(NOTES_DIR), or accept only names that appear in list_notes(); reject otherwise",
+              "current_code": "with open(os.path.join(NOTES_DIR, name)) as f:\n        return f.read()",
+              "intent_doc_match": null
+            },
+            {
+              "file": "notes.py",
+              "line": 12,
+              "title": "Missing or invalid note name raises uncaught exceptions",
+              "category": "error-handling",
+              "severity": "medium",
+              "agent": "bugs",
+              "agent_confidence": 50,
+              "problem": "open() raises FileNotFoundError for a nonexistent note, IsADirectoryError when name resolves to a directory, and UnicodeDecodeError for non-text files. A ValueError can also come from a name with an embedded NUL byte. None are handled, and a bad URL is an ordinary user input. pending: confirm the caller maps these to a 404 or 400 instead of a 500.",
+              "source_window": [
+                "",
+                "def read_note(name):",
+                "    \"\"\"Return a note's text; name comes straight from the request URL.\"\"\"",
+                "    with open(os.path.join(NOTES_DIR, name)) as f:",
+                "        return f.read()"
+              ],
+              "cwe": null,
+              "why_it_matters": "A mistyped note URL could surface as a 500 error with internal details instead of a clean 404.",
+              "fix_hint": "catch FileNotFoundError and related errors at the boundary and return a not-found result",
+              "current_code": "with open(os.path.join(NOTES_DIR, name)) as f:\n        return f.read()",
+              "intent_doc_match": null
+            },
+            {
+              "file": "notes.py",
+              "line": 13,
+              "title": "open() without explicit encoding and with unhandled FileNotFoundError",
+              "category": "type-hints",
+              "severity": "low",
+              "agent": "language-python",
+              "agent_confidence": 35,
+              "problem": "open() is called without encoding=, so the result depends on the platform locale. Also, a missing note raises FileNotFoundError, and a name that points to a directory raises IsADirectoryError. Whether these are handled depends on the caller, which is not visible in the diff. pending: confirm the request handler maps these errors to a 404 and does not return a stack trace to the user.",
+              "source_window": [
+                "def read_note(name):",
+                "    \"\"\"Return a note's text; name comes straight from the request URL.\"\"\"",
+                "    with open(os.path.join(NOTES_DIR, name)) as f:",
+                "        return f.read()"
+              ],
+              "cwe": null,
+              "why_it_matters": "If the caller does not catch these errors, the user may get a 500 response or leaked internal error details. Non-UTF-8 locales can also cause inconsistent decoding.",
+              "fix_hint": "Pass encoding=\"utf-8\" and let the caller's error boundary map missing-file errors to a generic 404.",
+              "current_code": "def read_note(name):\n    \"\"\"Return a note's text; name comes straight from the request URL.\"\"\"\n    with open(os.path.join(NOTES_DIR, name)) as f:\n        return f.read()",
+              "intent_doc_match": null
+            }
+          ],
+          "snapshot": {
+            "at_pass": 1,
+            "file": "notes.py",
+            "line": 13,
+            "canonical_line_content": "    with open(os.path.join(NOTES_DIR, name)) as f:",
+            "band": "warning"
+          }
+        }
+      ],
+      "filtered": [
+        {
+          "file": "notes.py",
+          "line": 13,
+          "title": "Unvalidated request-derived name joined into filesystem path (path traversal)",
+          "reason": "absorbed-into: 1d2b2c3b4961ed7983e2db0b5a625db1b9fa9f9a42dcecfe38e06ff959e7b54d"
+        },
+        {
+          "file": "notes.py",
+          "line": 12,
+          "title": "Path traversal: request-supplied name escapes NOTES_DIR via os.path.join",
+          "reason": "absorbed-into: 1d2b2c3b4961ed7983e2db0b5a625db1b9fa9f9a42dcecfe38e06ff959e7b54d"
+        },
+        {
+          "file": "notes.py",
+          "line": 12,
+          "title": "Missing or invalid note name raises uncaught exceptions",
+          "reason": "absorbed-into: 1d2b2c3b4961ed7983e2db0b5a625db1b9fa9f9a42dcecfe38e06ff959e7b54d"
+        },
+        {
+          "file": "notes.py",
+          "line": 13,
+          "title": "open() without explicit encoding and with unhandled FileNotFoundError",
+          "reason": "absorbed-into: 1d2b2c3b4961ed7983e2db0b5a625db1b9fa9f9a42dcecfe38e06ff959e7b54d"
+        }
+      ],
+      "reviewed_tree": "c33460e8117c87db8aa6c4af377f2d1e02bbecba",
+      "codex": {
+        "status": "off",
+        "reason": null,
+        "verdict": null,
+        "findings": 0
+      }
+    }
+  ],
+  "target": {
+    "kind": "pr",
+    "value": "1"
+  }
+}
