@@ -526,6 +526,9 @@ CHECK_PARAGRAPH_LEAD = "**The PR-head check runs on every PR review pass**"
 STOP_SENTENCE = ("print the fence's message as message text and STOP: no "
                  "snapshot, no diff, no Phase 0.5, no saved-progress read or "
                  "write, no reviewer.")
+SILENT_STOP_SENTENCE = ("If the fence prints neither `PR_HEAD_CHECK=match` nor "
+                        "a 'Review halted' message, STOP too: never continue "
+                        "as if the check had passed.")
 
 
 def _scope_text():
@@ -614,13 +617,14 @@ class Prose(unittest.TestCase):
         though later paragraphs also say STOP."""
         text = _scope_text()
         i = text.index(CHECK_PARAGRAPH_LEAD)
-        j = text.index(STOP_SENTENCE, i)
-        for label, new in (("continue", STOP_SENTENCE.replace("STOP",
-                                                               "continue")),
-                           ("removed", "")):
-            with self.subTest(mutant=label):
-                mutant = text[:j] + new + text[j + len(STOP_SENTENCE):]
-                self.assertNotEqual(prose_problems(mutant), [])
+        for sentence in (STOP_SENTENCE, SILENT_STOP_SENTENCE):
+            j = text.index(sentence, i)
+            for label, new in (("continue", sentence.replace("STOP",
+                                                              "continue")),
+                               ("removed", "")):
+                with self.subTest(sentence=sentence[:30], mutant=label):
+                    mutant = text[:j] + new + text[j + len(sentence):]
+                    self.assertNotEqual(prose_problems(mutant), [])
 
 
 if __name__ == "__main__":

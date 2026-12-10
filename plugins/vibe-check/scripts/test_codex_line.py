@@ -282,10 +282,18 @@ def helper_problems(run):
            argv("joined", envelope=os.path.join(tmp, "absent.json")),
            scored())
     for name, body in (("env-not-json", b"{not json"), ("env-list", b"[]"),
-                       ("env-no-findings", b'{"carryforward": []}'),
-                       ("env-findings-not-list", b'{"findings": {}}')):
+                       ("env-findings-not-list", b'{"findings": {}}'),
+                       ("env-findings-null", b'{"findings": null}')):
         refuse("joined-" + name,
                argv("joined", envelope=env_path(body, name)), scored())
+    # The envelope inputs score.py accepts are accepted too (71-FIX9 IN-01):
+    # no findings key reads as none; a non-object entry is skipped.
+    for name, body in (("env-no-findings", b'{"carryforward": []}'),
+                       ("env-odd-entry", b'{"findings": [1, "x"]}')):
+        expect("joined-" + name,
+               argv("joined", envelope=env_path(body, name)),
+               scored(["bugs"]),
+               "✓ Codex joined — 0 findings (0 cross-confirmed)")
     refuse("off-detail", argv("off", "x"))
     refuse("joined-not-json", argv("joined", envelope=good), b"{not json")
     refuse("joined-not-object", argv("joined", envelope=good), b"[]")
@@ -342,6 +350,77 @@ class Helper(unittest.TestCase):
                 self.assertEqual(
                     line, "✓ Codex joined — 0 findings (0 cross-confirmed)")
 
+    def _line(self, scored_obj, envelope):
+        tmp = tempfile.mkdtemp(prefix="codex-line-id-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        path = os.path.join(tmp, "envelope.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(envelope, fh)
+        rc, out, err = run_helper(argv("joined", envelope=path),
+                                  json.dumps(scored_obj).encode("utf-8"))
+        self.assertEqual(rc, 0, err)
+        return line_of(out)
+
+    def test_needs_verification_codex_counts(self):
+        """71-FIX9-REVIEW.md WR-02: score.py adds a field to a
+        Needs-verification Codex record; it is still this pass's finding."""
+        import score
+        import test_score as ts
+        nv = {"trigger": "when the cache is cold and two requests race",
+              "path": "load_user -> cache.get -> db.fetch without lock",
+              "consequence": "duplicate rows are written to the users table"}
+        env = {"command": "deep-review", "all_mode": False,
+               "changed_line_ranges": {"src/a.py": [[1, 40]]},
+               "reviewed_union": ["src/a.py"],
+               "file_line_totals": {"src/a.py": 40},
+               "codex": {"status": "joined"}, "pass_number": 1,
+               "carryforward": [],
+               "findings": [ts.make_finding(id="c1", agent=CODEX,
+                                            category="adversarial",
+                                            title="race", line=12,
+                                            needs_verification=nv)]}
+        result = score.run(json.loads(json.dumps(env)))
+        self.assertEqual(len(result["findings"]), 1, result)
+        self.assertEqual(self._line(result, env),
+                         "✓ Codex joined — 1 findings (0 cross-confirmed)")
+
+    def test_pass2_reported_again_counts(self):
+        """71-FIX9-REVIEW.md WR-01: on pass 2 the scorer keeps one copy of a
+        re-reported finding (often the carried one); a Codex finding reported
+        again at the same file, line and title is this pass's finding."""
+        import score
+        import test_score as ts
+        base = {"command": "deep-review", "all_mode": False,
+                "changed_line_ranges": {"src/a.py": [[1, 40]]},
+                "reviewed_union": ["src/a.py"],
+                "file_line_totals": {"src/a.py": 40},
+                "codex": {"status": "joined"}}
+        for bconf, cconf in ((100, 80), (80, 100)):
+            b = ts.make_finding(id="b1", agent="bugs", title="bug t", line=10,
+                                agent_confidence=bconf)
+            c = ts.make_finding(id="c1", agent=CODEX, category="adversarial",
+                                title="codex t", line=11,
+                                agent_confidence=cconf)
+            row = score.run(json.loads(json.dumps(dict(
+                base, pass_number=1, carryforward=[],
+                findings=[b, c]))))["findings"][0]
+            row["canonical_line_content"] = "  x = 1"
+            for mem in row["members"]:
+                mem["canonical_line_content"] = "  x = 1"
+            for label, fresh, want in (
+                    ("both again", [dict(b), dict(c)], "1 findings (1"),
+                    ("codex problem reworded",
+                     [dict(b), dict(c, problem="zz")], "1 findings (1"),
+                    ("nothing fresh", [], "0 findings (0"),
+                    ("only bugs again", [dict(b)], "0 findings (0")):
+                with self.subTest(order=(bconf, cconf), case=label):
+                    env = dict(base, pass_number=2, carryforward=[row],
+                               findings=fresh)
+                    result = score.run(json.loads(json.dumps(env)))
+                    self.assertEqual(
+                        self._line(result, env),
+                        "✓ Codex joined — %s cross-confirmed)" % want)
+
     def test_pass2_fresh_codex_counts(self):
         import test_score as ts
         line, _ = self._pass2_line([ts.make_finding(
@@ -377,6 +456,39 @@ class Mutants(unittest.TestCase):
         problems = helper_problems(
             lambda args, stdin: run_helper(args, stdin, source=mutant))
         self.assertNotEqual(problems, [])
+
+    def test_whole_record_match_trips(self):
+        """Back to the afb79956 exact-record match: WR-01/WR-02 cases trip."""
+        mutant = self.source.replace(
+            "return (ref[\"agent\"], ref[\"file\"], ref[\"line\"], "
+            "ref[\"title\"])",
+            "return json.dumps(ref, sort_keys=True)", 1)
+        self.assertNotEqual(mutant, self.source)
+        tmp = tempfile.mkdtemp(prefix="codex-line-mut-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        import score
+        import test_score as ts
+        env = {"command": "deep-review", "all_mode": False,
+               "changed_line_ranges": {"src/a.py": [[1, 40]]},
+               "reviewed_union": ["src/a.py"],
+               "file_line_totals": {"src/a.py": 40},
+               "codex": {"status": "joined"}, "pass_number": 1,
+               "carryforward": [],
+               "findings": [ts.make_finding(
+                   id="c1", agent=CODEX, category="adversarial", title="r",
+                   line=12, needs_verification={
+                       "trigger": "t when x", "path": "a -> b -> c",
+                       "consequence": "rows are duplicated"})]}
+        result = score.run(json.loads(json.dumps(env)))
+        path = os.path.join(tmp, "e.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(env, fh)
+        rc, out, err = run_helper(argv("joined", envelope=path),
+                                  json.dumps(result).encode("utf-8"),
+                                  source=mutant)
+        self.assertEqual(rc, 0, err)
+        self.assertNotEqual(line_of(out),
+                            "✓ Codex joined — 1 findings (0 cross-confirmed)")
 
     def test_carried_member_counted_trips(self):
         self._trips("if not fresh_codex(row):", "if not row.get(\"members\"):")
