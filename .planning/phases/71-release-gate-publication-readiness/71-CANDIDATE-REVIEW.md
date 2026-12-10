@@ -389,5 +389,7 @@ Security review: the helper reads only stdin and fixed argv words, runs no subpr
 | Round | Diff | Must-fix findings | Outcome |
 |---|---|---|---|
 | 8 | `1a3cf2bf..902b1758` | none | loop closed |
+| 9 | `902b1758..afb79956` (71-12; 71-FIX6/7/8-REVIEW.md reviewed rounds 6 to 8 independently, ruling REV-678; this diff reviewed in 71-FIX9-REVIEW.md) | WR-01, WR-02 (undercounts) | fixed in `36a937fd` (REV-9) |
+| 10 | `afb79956..36a937fd` (71-FIX10-REVIEW.md) | none ruled must-fix: WR-01 rare pass-2+ miscounts accepted as a known limit, the rest carried (REV-10) | loop closed |
 
 Open owner stops: 0

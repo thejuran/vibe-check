@@ -32,6 +32,6 @@ Known limits:
 - On a second or later `/deep-review` pass, the count in the Codex outcome line can be off by one in rare cases: a "Needs verification" Codex finding whose code changed or moved, or a kept-open finding Codex reports again. Only that count is affected; the findings themselves are reported as usual. (This limit is listed only in these notes.)
 - A pull-request review checks that the checked-out commit is the pull request's head, but not that the working tree is clean. On a later pass with uncommitted edits to a file that has a saved finding, that finding can be reported as fixed. Commit or stash local edits before re-reviewing a pull request. (This limit is listed only in these notes.)
 
-Each fix has a reproduction against 2.15.0 and was verified on 2.16.0 by offline tests and in a real Claude Code session.
+Each fix has a reproduction against 2.15.0 and was verified on 2.16.0 by offline tests and in a real Claude Code session; the Codex outcome line's counting rule on later passes is verified by offline tests only.
 
 Full list in the README.
