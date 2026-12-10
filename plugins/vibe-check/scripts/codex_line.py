@@ -11,10 +11,15 @@ USAGE (the score fence of phases/review/30-collect-score.md, step 4).
               joined   `✓ Codex joined — N findings (M cross-confirmed)`
                        N = scored rows (`findings[]` on stdin) holding a
                        member that is one of THIS pass's Codex findings:
-                       a member record equal to score.py's projection of
-                       an `agent: codex-adversarial` entry of the
-                       envelope's `findings[]` (`--envelope`, the object
-                       the scorer read). A Codex member carried from an
+                       a `codex-adversarial` member whose agent, file,
+                       line and title (score.py's own member projection)
+                       equal those of an `agent: codex-adversarial` entry
+                       of the envelope's `findings[]` (`--envelope`, the
+                       object the scorer read). Identity, not the whole
+                       record: the scorer keeps one copy of a finding
+                       reported again (often the carried one) and adds
+                       fields to some records (71-FIX9-REVIEW.md WR-01,
+                       WR-02; ruling REV-9). A Codex member carried from an
                        earlier pass arrives in `carryforward`, never in
                        `findings[]`, so it never counts (ruling REV-678,
                        71-FIX8-REVIEW.md WR-01). M = those of the N rows
@@ -91,17 +96,31 @@ def _parse(argv):
     return parser.parse_args(argv)
 
 
-def _json_object_with_findings(raw, what):
+def _json_object(raw, what):
     try:
         doc = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise Refused("%s is not JSON" % what)
-    if not isinstance(doc, dict) or not isinstance(doc.get("findings"), list):
+    if not isinstance(doc, dict):
+        raise Refused("%s is not a JSON object" % what)
+    return doc
+
+
+def _json_object_with_findings(raw, what):
+    doc = _json_object(raw, what)
+    if not isinstance(doc.get("findings"), list):
         raise Refused("%s has no findings list" % what)
     for row in doc["findings"]:
         if not isinstance(row, dict):
-            raise Refused("a %s findings row is not an object" % what)
+            raise Refused("a findings row of %s is not an object" % what)
     return doc
+
+
+def _identity(record):
+    """Agent, file, line and title as score.py projects a member."""
+    import score  # sibling; its projection is the member record's own
+    ref = score._member_ref(record)
+    return (ref["agent"], ref["file"], ref["line"], ref["title"])
 
 
 def _fresh_codex_keys(path):
@@ -113,10 +132,15 @@ def _fresh_codex_keys(path):
             raw = fh.read()
     except OSError:
         raise Refused("the envelope cannot be read")
-    doc = _json_object_with_findings(raw, "the envelope")
-    import score  # sibling; its projection is the member record's own
-    return {json.dumps(score._member_ref(f), sort_keys=True)
-            for f in doc["findings"] if f.get("agent") == CODEX}
+    doc = _json_object(raw, "the envelope")
+    # The inputs score.py accepts: no `findings` key reads as none, and a
+    # non-object entry is skipped; a non-list `findings` halts the scorer,
+    # so it is refused here too (71-FIX9-REVIEW.md IN-01).
+    findings = doc.get("findings", [])
+    if not isinstance(findings, list):
+        raise Refused("the envelope's findings is not a list")
+    return {_identity(f) for f in findings
+            if isinstance(f, dict) and f.get("agent") == CODEX}
 
 
 def _counts(raw, fresh):
@@ -127,7 +151,7 @@ def _counts(raw, fresh):
         members = row.get("members")
         return isinstance(members, list) and any(
             isinstance(mem, dict) and mem.get("agent") == CODEX
-            and json.dumps(mem, sort_keys=True) in fresh
+            and _identity(mem) in fresh
             for mem in members)
 
     n = m = 0

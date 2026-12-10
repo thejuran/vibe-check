@@ -565,9 +565,10 @@ def prose_problems(text):
     else:
         end = text.find("\n", lead)
         paragraph = text[lead:end if end != -1 else len(text)]
-        if STOP_SENTENCE not in paragraph:
-            problems.append("the PR-head check paragraph lacks its STOP "
-                            "sentence")
+        for sentence in (STOP_SENTENCE, SILENT_STOP_SENTENCE):
+            if sentence not in paragraph:
+                problems.append("the PR-head check paragraph lacks %r"
+                                % sentence[:40])
     return problems
 
 
