@@ -1,5 +1,22 @@
 # Milestones
 
+## v2.16 Publication readiness (Shipped: 2026-12-10)
+
+**Phases completed:** 6 phases, 58 plans, 14 tasks
+
+**Key accomplishments:**
+
+- Verdict.
+- Measured all four hook start-up forms on Python 3.11.14 and 3.14.5 (identical results). The chosen two-entry + `onFailure: block` form blocks every failure row except "all scripts 0 bytes". The offline harness now judges blocks through a single function, `entry_blocks`, that knows the `onFailure` field.
+- The hook now has a second script, `gitguard_entry.py check`, and `gitguard.py hook` checks it in turn. Each script blocks with the reinstall line if the other is missing, empty, not a regular file, or reached through a path that is not absolute. Both scripts can exit only 0 or 2. The live hooks.json is unchanged; 71-04 switches it.
+- This plan rewrites every hook test for your chosen form: two plain `python3` entries, each with `"onFailure": "block"`. The tests fail now, by design, because the live hooks.json is still the Phase 70 `sh -c` form. A dry run with the target text in place passed all three test files, so 71-04 only needs to write `TARGET_HOOKS_JSON` and update the README text to turn them green.
+- The live git-safety hook is now two plain `python3` entries, each with `"onFailure": "block"`, and both READMEs list exactly the cases the measured table reads BLOCKED, the one case it does not (both scripts empty), the python-missing blocking behaviour and the minimum Claude Code version (2.1.295; 2.1.328 for the network disclosure).
+- plugin.json now reads 2.16.0, declares `api.github.com` as its only network host (named in the plugin README with the GitHub Enterprise caveat) and carries the listing icon the owner chose — a white checkmark on a green rounded tile; the validator passes on a clean export with no findings.
+- Root README relabelled for release 2.16.0 with a locked 7-bullet "Known limits in 2.16.0" list; candidate C = `6a50a02ba0534d29130dfa617a79a1d50e5e27e0` pushed and green on offline (3.11) and offline (3.14).
+- Review of the 2.16.0 candidate found one real hook fail-open (deeply nested review-agent input) and one missing version caveat; both fixed test-first through three reviewed fix rounds. New candidate `0842472a` passes every offline gate (suite, replay 170/0, stdlib 38, validator, hook matrix on 3.11 and 3.14, CI) with no unexplained difference from 2.15.0.
+
+---
+
 ## v2.15 Lean orchestration (Shipped: 2026-11-16)
 
 **Phases:** 62–65 (62: 11/11 plans, 63: 11/11, 64: recorded skip, 65: 7/7) · **Release:** 2.15.0, candidate `b073e31` (PR #12 squash `d5acc19`, tag `v2.15` on origin/main, GitHub release v2.15 (Latest); CI green on the PR head) · **Git:** dd8e4ab..b073e31, plugin + README 26 files, +7,833/−736 · **Timeline:** 2026-11-13 → 2026-11-16 · **Suite:** 4126 passed (scripts), 4599 (repo root), 0 failed, 0 skipped; Mac-only 7; mode/recovery 898; replay vs 2.14.1: 170 runs, 0 differences; 25/26 previously caught defects kept, 0 regressed · **Audit:** tech_debt, 17/17 requirements, integration 7/7, flows 2/2 (`milestones/v2.15-MILESTONE-AUDIT.md`)

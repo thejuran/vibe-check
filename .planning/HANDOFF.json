@@ -1,21 +1,88 @@
 {
   "version": "1.0",
-  "timestamp": "2026-12-01T15:17:23.488Z",
+  "timestamp": "2026-12-10T04:55:35.385Z",
   "source": "auto-postool",
   "partial": true,
   "phase": "71",
-  "phase_name": null,
-  "phase_dir": null,
+  "phase_name": "release-gate-publication-readiness",
+  "phase_dir": ".planning/phases/71-release-gate-publication-readiness",
   "plan": null,
   "task": null,
-  "total_tasks": null,
+  "total_tasks": 13,
   "status": "auto-checkpoint",
-  "completed_tasks": [],
-  "remaining_tasks": [],
+  "completed_tasks": [
+    {
+      "id": "01",
+      "name": "Task 1: Measure B1, F1, C5 and C5+onFailure on Python 3.11 and 3.14 and write 71-HOOK-DECISION.md with rulings D-19 and D-20",
+      "status": "done"
+    },
+    {
+      "id": "02",
+      "name": "Mutual script check for the two-entry git-safety hook",
+      "status": "done"
+    },
+    {
+      "id": "03",
+      "name": "Hook locks for the two-entry onFailure form",
+      "status": "done"
+    },
+    {
+      "id": "04",
+      "name": "Live two-entry onFailure hook with truthful README text",
+      "status": "done"
+    },
+    {
+      "id": "05",
+      "name": "Task 1: RED — manifest and PNG checkers with boundary tests; draw the two icon candidates in the phase folder's icon work area",
+      "status": "done"
+    },
+    {
+      "id": "06",
+      "name": "Task 1: Label the README for release 2.16.0, add the known-limits list, move the heading locks, and commit the candidate",
+      "status": "done"
+    },
+    {
+      "id": "07",
+      "name": "Task 1: Code review and security review of the candidate, with the fix rule applied before any live run",
+      "status": "done"
+    },
+    {
+      "id": "08",
+      "name": "-",
+      "status": "done"
+    },
+    {
+      "id": "09",
+      "name": "Task 1: Session R1 — default review with a configured setting, a deferral, an edit, and the Close out refusal",
+      "status": "done"
+    },
+    {
+      "id": "10",
+      "name": "Task 1: Sessions R4 and R5 — GSD phase arguments and fix-loop re-entries; range, colliding branches and quoted `--all`",
+      "status": "done"
+    },
+    {
+      "id": "11",
+      "name": "Task 1: Write the internal release record and the user-facing release notes",
+      "status": "done"
+    },
+    {
+      "id": "12",
+      "name": "Task 1: Runbook steps 1a to 1c on the phase branch — entry gate, phase verification, milestone audit; put the results on the sign-off page",
+      "status": "done"
+    }
+  ],
+  "remaining_tasks": [
+    {
+      "id": "LIVE",
+      "name": "Phase 71 live batch plan — vibe-check 2.16.0 candidate",
+      "status": "not_started"
+    }
+  ],
   "blockers": [],
   "human_actions_pending": [],
   "decisions": [],
   "uncommitted_files": [],
-  "next_action": "Ready to discuss (Phase 70 complete on feat/v2.16-phase-70; phase PR not yet opened)",
-  "context_notes": "Status: Ready to discuss (Phase 70 complete on feat/v2.16-phase-70; phase PR not yet opened)\n\nStopped at: Phase 70 complete (10 plans + 70-11 follow-up), branch pushed, PR not yet opened — next phase PR, then discuss Phase 71"
+  "next_action": "Milestone complete",
+  "context_notes": "Status: Milestone complete\n\nStopped at: Milestone complete (Phase 71 was final phase)"
 }

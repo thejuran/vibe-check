@@ -1,0 +1,4 @@
+/Users/julianamacbook/turingmind-code-review/.planning/phases/71-release-gate-publication-readiness/71-icon-candidates/icon-transparent.png	11191 bytes	fe11093b0662a1a4b4fe94139b0171ebb0164fbc90af5f4dd7b41a0f5bda6ba5
+/Users/julianamacbook/turingmind-code-review/.planning/phases/71-release-gate-publication-readiness/71-icon-candidates/icon-tile.png	16502 bytes	427c72d72de05e7a4cc260b4235fa358bb71f2388bffb4e3037955d508de0bce
+/Users/julianamacbook/turingmind-code-review/.planning/phases/71-release-gate-publication-readiness/71-icon-candidates/contact-transparent.png	12312 bytes	5f8932b54056cc6af695901b5ef8fa913014c68422f62ad69bd622115d913e7a
+/Users/julianamacbook/turingmind-code-review/.planning/phases/71-release-gate-publication-readiness/71-icon-candidates/contact-tile.png	14478 bytes	a6da7f2e3127ffc6ec68c5dfef598ceb31aa5d3cce05c4f4278a18439479be0d

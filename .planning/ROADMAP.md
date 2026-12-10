@@ -1,6 +1,6 @@
 # Roadmap: vibe-check
 
-Updated 2026-11-16 (v2.16 Publication readiness activated: Phases 66-71 roadmapped from REQUIREMENTS.md, 18/18 requirements mapped; nothing implemented. v2.15 Lean orchestration shipped as 2.15.0: PR #12 squash `d5acc19`, tag `v2.15` on origin/main, GitHub release v2.15 (Latest); audit tech_debt 17/17). Each phase begins by reproducing its failure, or recording the behaviour or measurement it intends to change, on current code. A path that does not reproduce is recorded and dropped, never replaced with invented work.
+Updated 2026-12-09 (v2.16 Publication readiness shipped as 2.16.0 — Phases 66–71 complete, archived to milestones/; no milestone active; next milestone through /bm:new-milestone).
 
 ## Milestones
 
@@ -9,7 +9,7 @@ Updated 2026-11-16 (v2.16 Publication readiness activated: Phases 66-71 roadmapp
 - ✅ v2.13 Reliable fix closure and recovery -- Phases 56–58 (shipped 2026-10-28 as 2.13.0; known limits in backlog 999.23–999.26) — [archive](milestones/v2.13-ROADMAP.md)
 - ✅ v2.14 Decision reliability -- Phases 59–61 (shipped as 2.14.0; 2.14.1 patch fixed 999.28; known limits 999.23 residuals, 999.26, 999.27, 999.29, 999.30) — [archive](milestones/v2.14-ROADMAP.md) (shipped 2026-10-30)
 - ✅ v2.15 Lean orchestration -- Phases 62–65 (shipped as 2.15.0; known limits 999.34–999.39) — [archive](milestones/v2.15-ROADMAP.md) (shipped 2026-11-16)
-- 🚧 v2.16 Publication readiness -- Phases 66-71 (in progress)
+- ✅ v2.16 Publication readiness -- Phases 66-71 (shipped as 2.16.0; known limits in the release notes and backlog 999.50–999.56; portal submission not performed) — [archive](milestones/v2.16-ROADMAP.md) (shipped 2026-12-09)
 
 <details>
 <summary>✅ v2.14 Decision reliability (Phases 59–61) — SHIPPED 2026-10-30</summary>
@@ -34,269 +34,19 @@ Audit tech_debt, 17/17 requirements, integration 7/7, flows 2/2 ([audit](milesto
 
 </details>
 
-### 🚧 v2.16 Publication readiness (Phases 66-71, in progress)
+<details>
+<summary>✅ v2.16 Publication readiness (Phases 66–71) — SHIPPED 2026-12-09</summary>
 
 - [x] **Phase 66: Close out freshness** - Close out refuses stale deferred/dismissed decisions and asks for a fresh review; the three legacy wrong-keep shapes get repair, safe refusal or recorded non-reproduction (999.40, 999.44) — completed 2026-11-19 (12/12 plans; re-verified passed 18/18, offline evidence; live checks owned by Phase 71)
 - [x] **Phase 67: Trusted incremental scope** - A crafted commit id in repository state cannot hide a committed change from an incremental review; the effective range is shown (999.27) — completed 2026-11-29 (7/7 plans + review fixes CR-01/WR-01/IN-03 at 5b875d22; verified 12/12 offline, owner-approved; 3 live checks owned by Phase 71)
 - [x] **Phase 68: Unambiguous phase and scope binding** - Ambiguous phase names and container names are refused before state is touched; narrowed `--all`, colliding branch keys and PR/range identities get explicit outcomes (999.39 SA-01/WR-01, 999.45) — completed 2026-11-30 (10/10 plans + review fixes WR-01..04/IN-03/IN-07 at 9ee54fc8; verified 15/15 offline, owner-approved; 8 live checks owned by Phase 71; carries in 999.50)
 - [x] **Phase 69: Safe helper invocation** - Repository Python startup code cannot run through helper or hook calls; empty or missing helper paths refuse (999.43) — completed 2026-11-30 (6/6 plans + review fixes CR-01/WR-01/IN-01/IN-02 at 1fa057e5, CI locale step 25c3d7de; verified 14/14 offline, Linux CI green; 5 live checks owned by Phase 71; carries in 999.51)
 - [x] **Phase 70: Submission packaging and truthful claims** - Plugin-folder README, Python and companion setup docs, configured-default Codex labels, 12/15 beside 15/15, cost-estimate clarity, candidate check record (999.41) — completed 2026-12-01 (10/10 plans + review fix WR-01 at 6413f3a9 + owner rulings SA-01/SA-02 as 70-11 at e9f0007b; verified 5/5 offline; CI green on Python 3.11 and 3.14 (run 46672710147); hook FALLBACK portal-rule conflict carried as known risk; portal and live checks owned by Phase 71; merged via PR #17, squash 3400e72c)
-- [ ] **Phase 71: Release gate — publication readiness** - Reproduction/regression evidence per repair, offline suite and replay against 2.15.0 on the exact candidate, offline and live evidence recorded separately, ship via the existing close-and-publish workflow; no portal submission (GATE-07..09)
+- [x] **Phase 71: Release gate — publication readiness** - Reproduction/regression evidence per repair, offline suite and replay against 2.15.0 on the exact candidate, offline and live evidence recorded separately, ship via the existing close-and-publish workflow; no portal submission (GATE-07..09) — completed 2026-12-09 (12/12 plans; verified 69/69 with publish pending close; candidate 36a937fd; owner go 2026-12-09)
 
-**Milestone goal:** Make Close out and review scope trustworthy before Claude developer-portal submission, with the smallest correctness and packaging changes. Owner requested the underlying roadmap update on 2026-11-16 after a read-only assessment of 2.15.0 at `c1461c5e`; activated as v2.16 the same day via `/bm:new-milestone` (baseline plugin 2.15.0, `d5acc19`). Each phase begins by reproducing its failure on 2.15.0 current code; a lead that does not reproduce is recorded with evidence and dropped, never replaced with invented work.
+Shipped as 2.16.0 from candidate `36a937fd` via the release pull request (tag `v2.16` on `origin/main`, GitHub release v2.16; result recorded in the Phase 71 release record). Audit tech_debt, 18/18 requirements, integration 6/6, flows 5/5 ([audit](milestones/v2.16-MILESTONE-AUDIT.md)). Known limits: release notes and backlog 999.50–999.56. Claude developer-portal submission was not performed; it needs separate owner authorization. Full phase details: [archive](milestones/v2.16-ROADMAP.md).
 
-**Finish line:** Targeted failing reproductions pass after the repairs; unchanged-code decision/scoring behavior and affected mode/recovery paths remain covered; candidate packaging and documentation agree. The bounded checks in 999.44/999.45 must have explicit repair, safe refusal, or evidence-backed non-reproduction outcomes; a historical waiver alone is insufficient. Record offline versus live evidence separately. Portal submission is recommended only after these repairs and a successful candidate validation; submission itself is not authorized by this milestone.
-
-**Exclusions:** No decision-identity redesign (999.31), new reviewer lanes, scorer retuning, Codex replacement, accounting infrastructure, broad orchestration refactor or new efficacy campaign. Empty-card Rerun handling (999.32), shared card plumbing (999.35), snapshot pruning (999.30), and Needs debugging (999.42) can ship later. Paid tests need separate bounded approval. Sandboxing arbitrary interpreters, git/node configuration or the OS is out of scope. No general state-format migration. Keep the shipped v2.15 milestone complete.
-
-### Phase 66: Close out freshness
-
-**Goal**: Close out never completes on a deferred or dismissed decision whose reviewed code changed since the review, and the three bounded legacy wrong-keep shapes each end with an evidence-backed outcome.
-**Depends on**: Nothing (first phase of v2.16; branch `feat/v2.16-phase-66` from `main` at 2.15.0)
-**Requirements**: FRESH-01, FRESH-02, FRESH-03
-**Backlog**: 999.40, 999.44
-**Success Criteria** (what must be TRUE):
-
-  1. The 999.40 assessment reproduction (defer or dismiss a finding, change the decided source line, run Close out) is first re-created as a fixture that fails on 2.15.0 code; after the repair, Close out refuses for both decision kinds on an exact-line edit and on a nearby edit, tells the user to run a fresh review, and never starts a paid reviewer on its own.
-  2. With the reviewed code unchanged, Close out still completes for both decision kinds exactly as on 2.15.0; fix-verdict freshness, 999.28 unchanged-worktree score parity and real-edit reopening tests all still pass.
-  3. Each of the three 999.44 shapes (deleted-original relocation with identical text elsewhere, an older covering decision winning over a newer one, untracked files without change ranges) has a recorded outcome: a reproduced wrong keep repaired, the unsupported decision safely refused, or non-reproduction recorded with its counterexample or control. The D-21 identical-copy addition is distinguished from deleted-original relocation. No decision-identity redesign.
-  4. Replay against 2.15.0 differs only by the intended refusals; every other run is unchanged.
-
-**Plans:** 12/12 plans complete (9 original + 3 gap-closure plans for the 999.44 shape 1 repair; verified passed 2026-11-19)
-
-Plans:
-**Wave 1**
-
-- [x] 66-01-PLAN.md — RED: 999.40 reproduction fixture + v2.15 (d5acc19) materializer + closeout_fresh contract skeleton
-- [x] 66-02-PLAN.md — Re-home ~48 decision-bearing Finalize fixtures and the parity grid onto real reviewed trees
-- [x] 66-05-PLAN.md — --all records reviewed_tree (D-12): take/collect/persist prose + locks + real-chain test
-
-**Wave 2** *(blocked on Wave 1 completion)*
-
-- [x] 66-03-PLAN.md — TDD: closeout_fresh.stale_decisions (reverse diff, window, delete/rename, untracked, fail closed) + mutation checks 2-7
-- [x] 66-07-PLAN.md — 999.44 shape 1 deleted-original relocation vs D-21: repro, bounded re-ask or D-10 record (conditional owner checkpoint on BOUND-EXCEEDED)
-
-**Wave 3** *(blocked on Wave 2 completion)*
-
-- [x] 66-04-PLAN.md — Wire the refusal into finalize_inputs (stop-review-again), render it in 90-finalize.md, mutation checks 1/8/9
-- [x] 66-08-PLAN.md — 999.44 shape 2 covering order: producibility through record_decisions, repair or counterexample (owner checkpoint before any carry_state.py edit)
-
-**Wave 4** *(blocked on Wave 3 completion)*
-
-- [x] 66-06-PLAN.md — Loop-freedom: every refusal cause clearable (D-16); 999.44 shape 3 untracked (D-13); PR/range disk outcome (D-15)
-
-**Wave 5** *(blocked on Wave 4 completion)*
-
-- [x] 66-09-PLAN.md — Replay vs 2.15.0, only_intended differential, full suite + stdlib, backlog/validation records
-
-**Gap closure** *(SC3 / FRESH-03, 999.44 shape 1: owner chose the wider repair on 2026-11-18; runs with `/bm:execute-phase 66 --gaps-only`, one plan per wave in this order)*
-
-- [x] 66-10-PLAN.md — `worktree_snap.py collect` also reports reviewed-side lines removed since the review; two-sided differential vs 2.15.0 and mutation checks
-- [x] 66-11-PLAN.md — Review step 0/2 prose and simulator re-ask a decision moved off a removed line; shape 1 tests pass without expectedFailure; differential vs literal 2.15.0 and mutation checks
-- [x] 66-12-PLAN.md — Shape 1 end to end through the real fences and Close out; full suite, stdlib, replay vs 2.15.0; 999.44 / validation / replay records
-
-### Phase 67: Trusted incremental scope
-
-**Goal**: Repository-controlled state cannot silently narrow the base of an incremental review, and the user sees the effective review range.
-**Depends on**: Phase 66 (sequencing only: one branch and PR per phase, cut from `main` after the previous PR merges)
-**Requirements**: SCOPE-01, SCOPE-02
-**Backlog**: 999.27
-**Success Criteria** (what must be TRUE):
-
-  1. The 999.27 reproduction (a committed state file carrying a crafted valid commit id, including current HEAD, while a committed source change exists against the original base) is first a fixture that fails on 2.15.0 code; after the repair, that state cannot hide the committed change: the review covers it, or stops and asks the user to confirm the base.
-  2. A fixture shows HEAD passing `merge-base --is-ancestor`, so the repair does not rest on an ancestor check alone; the existing refusal of anything but a commit id (Phase 60 CR-01) still passes.
-  3. A legitimate pass >= 2 resume still reviews only the new changes, and the effective range (base..HEAD or equivalent) is stated to the user on the review output or card.
-
-**Plans:** 7 plans
-
-Plans:
-**Wave 1**
-
-- [x] 67-01-PLAN.md — RED: 999.27 reproduction on literal 2.15.0 (d5acc19) + scope_trust.py contract skeleton
-
-**Wave 2** *(blocked on Wave 1 completion)*
-
-- [x] 67-02-PLAN.md — TDD: private copy under the git directory, trusted / unconfirmed decision, record, confirm; AST locks (each proven to trip) and seven mutants (incl. R: refusal-reason parity with 2.15.0)
-
-**Wave 3** *(blocked on Wave 2 completion)*
-
-- [x] 67-03-PLAN.md — TDD: wider start per mode (GSD without a phase start uses the branch point, never HEAD; D-13), skip counts, effective-range line wording
-
-**Wave 4** *(blocked on Wave 3 completion)*
-
-- [x] 67-04-PLAN.md — Persist writes the private copy; write contract and spines name it; chain harness persists through the fence
-
-**Wave 5** *(blocked on Wave 4 completion)*
-
-- [x] 67-05-PLAN.md — Phase 0.5 binds through the trust check; owner prompt, non-interactive stop (D-11), PR/range never narrowed (D-12), no-wider-start case (D-13); differential vs literal 2.15.0
-
-**Wave 6** *(blocked on Wave 5 completion)*
-
-- [x] 67-06-PLAN.md — Range line on every report, effective range in diff_range, README resume note
-
-**Wave 7** *(blocked on Wave 6 completion)*
-
-- [x] 67-07-PLAN.md — Gate: full suite, stdlib, replay vs 2.15.0, intended-difference record (67-REPLAY.md), validation and 999.27 records
-
-### Phase 68: Unambiguous phase and scope binding
-
-**Goal**: An ambiguous phase name or a colliding scope key cannot cause a review or Close out to target the wrong phase or the wrong saved state.
-**Depends on**: Phase 67 (sequencing only)
-**Requirements**: BIND-01, BIND-02, BIND-03
-**Backlog**: 999.39 SA-01/WR-01, 999.45, 999.48
-**Success Criteria** (what must be TRUE):
-
-  1. The 999.39 reproduction (two same-named phase folders silently resolved to one; `phases` accepted as a phase id) is first a fixture that fails on 2.15.0 code; after the repair, duplicate exact or prefix matches stop and list the candidates, and container names (`phases`, `milestones`, `v1-phases`) are refused even when unique, all before any review state file is read.
-  2. Unique phases still resolve in both supported layouts (fixtures for each), and the `05-state.md` state-isolation sentence claims only what the check enforces.
-  3. Narrowed `--all` (narrow-A vs narrow-B vs whole tree), colliding branch names (`feat/a` vs `feat-a`) and distinct PR/range identities each have a recorded outcome through resume and Close out: existing protection proven by a journey fixture, a concrete wrong-target failure repaired, or a conservative refusal. No general state-format migration; existing state and archives are preserved.
-
-**Plans:** 10 plans
-
-Plans:
-**Wave 1**
-
-- [x] 68-01-PLAN.md — TDD: 999.39 reproduction on literal 2.15.0 (d5acc19) + scope_bind.py contract + phase lookup that refuses duplicates, ambiguous prefixes and container names
-
-**Wave 2** *(blocked on Wave 1 completion)*
-
-- [x] 68-02-PLAN.md — Lookup fence calls the helper; both-layout fixtures; differential vs literal 2.15.0; state-isolation wording corrected (WR-01)
-- [x] 68-03-PLAN.md — TDD: range-text allowlist (999.48) and PR-reference allowlist in the helper
-
-**Wave 3** *(blocked on Wave 2 completion)*
-
-- [x] 68-04-PLAN.md — Typed arguments reach Phase 0 and Phase 0.6 only through a quoted here-document (two-sided test vs 2.15.0)
-- [x] 68-05-PLAN.md — TDD: saved-progress owner (schema key, superseded archive name, owner check and single-writer stamp)
-
-**Wave 4** *(blocked on Wave 3 completion)*
-
-- [x] 68-06-PLAN.md — Range and PR reference checked once before any command, reused as printed literals at every site
-
-**Wave 5** *(blocked on Wave 4 completion)*
-
-- [x] 68-07-PLAN.md — Narrowed `--all` binds the printed narrow literal for its selection and its state key
-
-**Wave 6** *(blocked on Wave 5 completion)*
-
-- [x] 68-08-PLAN.md — Phase 0.5 checks the saved-progress owner, Phase 4.5 records it, Close out stops before Finalize on a different owner
-
-**Wave 7** *(blocked on Wave 6 completion)*
-
-- [x] 68-09-PLAN.md — Journeys: range identity, narrowed `--all`, saved progress without an owner; every refusal clears by its named commands; state keys unchanged vs 2.15.0
-
-**Wave 8** *(blocked on Wave 7 completion)*
-
-- [x] 68-10-PLAN.md — README changes and upgrade note; gate: full suite, stdlib, replay vs 2.15.0, intended-difference record (68-REPLAY.md), validation and backlog records
-
-### Phase 69: Safe helper invocation
-
-**Goal**: Repository Python startup code cannot run through the plugin's helper or hook invocations, and an empty or missing helper path refuses in the same call.
-**Depends on**: Phase 68 (sequencing only)
-**Requirements**: HELP-01, HELP-02
-**Backlog**: 999.43 (promotes 999.38 R2-WR-01/02)
-**Success Criteria** (what must be TRUE):
-
-  1. The actual helper and hook invocations are inventoried, and the 999.43 reproductions (a `PYTHONPATH` `sitecustomize.py` marker printing before a helper runs; `python3 ""` executing a repository `__main__.py`) are first fixtures that fail on 2.15.0 code across the real command forms.
-  2. After the repair, the benign markers never execute through any inventoried helper or hook command form, while trusted sibling imports between the plugin's own scripts keep working and the offline suite passes.
-  3. An empty or missing helper path refuses in the same call with a one-line message and runs nothing; normal helper and hook calls behave as on 2.15.0. Trusted interpreter, git/node configuration and OS permissions remain documented prerequisites, not sandboxed.
-
-**Plans:** 6 plans
-
-Plans:
-**Wave 1**
-
-- [x] 69-01-PLAN.md — Suite baseline; 999.43 reproductions on literal 2.15.0 (d5acc19) under bash and zsh; inventory of every helper and hook invocation with pinned counts
-
-**Wave 2** *(blocked on Wave 1 completion)*
-
-- [x] 69-02-PLAN.md — `-E -s` on every instruction-file helper call; tree-wide lock, per-site empty-root refusal table, sibling-import and mutant tests; differential vs literal 2.15.0
-- [x] 69-03-PLAN.md — Git-safety hook: `sh` exec-form wrapper that ignores startup settings and blocks with reinstall steps when its script is missing; decisions identical to 2.15.0
-
-**Wave 3** *(blocked on Wave 2 completion)*
-
-- [x] 69-04-PLAN.md — Same-call `[ -f ]` check on the 12 guard / config / scorer calls: guard refuses, scorer halts, config uses defaults with a visible notice
-
-**Wave 4** *(blocked on Wave 3 completion)*
-
-- [x] 69-05-PLAN.md — Per-consumer proof that a helper that cannot run is never reported as a completed step; the fences with no branch walked one by one
-
-**Wave 5** *(blocked on Wave 4 completion)*
-
-- [x] 69-06-PLAN.md — README note (owner's wording); gate: full suite, stdlib, replay vs 2.15.0, intended-difference record (69-REPLAY.md), validation and backlog records
-
-### Phase 70: Submission packaging and truthful claims
-
-**Goal**: The submitted `plugins/vibe-check` folder meets the portal's documented README and license requirements, and every public setup, model-label, efficacy and cost statement is truthful for the candidate.
-**Depends on**: Phases 66-69 (the claims describe what shipped)
-**Requirements**: PKG-01, PKG-02, PKG-03, PKG-04, PKG-05
-**Backlog**: 999.41
-**Success Criteria** (what must be TRUE):
-
-  1. `plugins/vibe-check/README.md` exists as a standalone document with at least 40 prose words and valid links, and the folder meets the portal's documented README/license requirements (manifest `license: MIT`); a link check and word count are recorded.
-  2. Documentation states the Python prerequisites and supported-version expectations (including the TOML fallback below 3.11) and the optional Codex companion dependencies and setup (Node, authentication, watchdog).
-  3. Run output and docs label the Codex lane "Codex (configured default)" or show the resolved model; joined, skipped and failed outcomes are reported accurately (fixtures).
-  4. Public claims put the stricter v2.11 12/15 catch reading beside 15/15, keep the MISS verdict and the no-current-release-measurement disclosure, and say what estimated costs include; byte/step reductions are never presented as billing savings.
-  5. A record for the exact candidate lists installation and portal checks as performed or still pending, and the affected offline compatibility checks pass.
-
-**Plans:** 10 plans
-
-Plans:
-**Wave 1**
-
-- [x] 70-01-PLAN.md — Split the two test files over 256 KiB; proof by test id and outcome that no test was lost; size lock for the plugin folder
-- [x] 70-02-PLAN.md — Fix the three indented inline Python programs in the Codex fences (fail below Python 3.14); two-sided reproduction
-- [x] 70-05-PLAN.md — CI matrix Python 3.11 + 3.14 on every push and PR; per-version skip set (3.11 left unrecorded); workflow-shape clauses
-- [x] 70-06-PLAN.md — Remove dollar ranges from the `--all` estimate output and the plugin's cost notes; cost-claim lock
-
-**Wave 2** *(blocked on Wave 1 completion)*
-
-- [x] 70-03-PLAN.md — "Codex (configured default)" label; `✗ Codex failed` for passes that started but did not finish; fixtures on the real fences
-- [x] 70-04-PLAN.md — Git-safety hook start-up, decided by measurement: COMPLIANT (start-up without an inline program, per the portal hook rule) or FALLBACK (the Phase 69 guard hardened so an empty script is blocked too, portal-rule conflict handed on as a known risk); either way it blocks in the four tested cases and decisions are identical to 2.15.0
-- [x] 70-07-PLAN.md — Root README claims: 12/15 beside 15/15 with the MISS, size disclaimer, usage paragraph without dollars, Codex label, model families
-
-**Wave 3** *(blocked on Wave 2 completion)*
-
-- [x] 70-08-PLAN.md — Standalone plugin-folder README; one identical setup section in both READMEs; tested Python versions tied to the CI matrix
-
-**Wave 4** *(blocked on Wave 3 completion)*
-
-- [x] 70-09-PLAN.md — Push the phase branch; record the Python 3.11 skip set from the real CI run; both jobs green
-
-**Wave 5** *(blocked on Wave 4 completion)*
-
-- [x] 70-10-PLAN.md — Gate on the exact candidate (suite, stdlib, replay vs 2.15.0, intended differences) and the candidate check record (performed vs pending)
-
-**Post-verification follow-up** *(owner rulings on code review, 2026-12-01)*
-
-- [x] 70-11 — SA-01: the Codex failed line prints without the `(code: timeout)` suffix (saved reason unchanged); SA-02: the git-safety hook blocks a script path that is not absolute (relative or unexpanded `${CLAUDE_PLUGIN_ROOT}`); candidate re-recorded at e9f0007b
-
-### Phase 71: Release gate — publication readiness
-
-**Goal**: 2.16.0 ships through the existing close-and-publish workflow with reproduction and regression evidence for every repair, offline and live evidence recorded separately, and portal submission left to separate owner authorization.
-**Depends on**: Phases 66-70
-**Requirements**: GATE-07, GATE-08, GATE-09
-**Success Criteria** (what must be TRUE):
-
-  1. Each implemented repair has a reproduction that fails on 2.15.0 and a regression that passes on the candidate; unchanged-code controls pass on both; investigation-only leads close with documented non-reproduction.
-  2. The full applicable offline suite and the replay against 2.15.0 run on the exact candidate commit; every difference is an explicitly accounted intended repair, and any unexplained difference blocks the release.
-  3. Offline and live evidence are recorded in separate sections; live checks run only under an owner-approved bounded proposal, otherwise they are listed as pending or explicitly waived, never as passed; a pending required check prevents the publication-readiness claim.
-  4. The candidate ships via the existing workflow (release PR, tree-identity check, tag on `origin/main`, GitHub release, plugin update) and the record states that Claude developer-portal submission was not performed and needs separate owner authorization.
-
-**Plans:** 12 plans
-
-Plans (one per wave; they run in order, inline, in the main checkout on `feat/v2.16-phase-71`, never in a worktree: `/bm:execute-phase 71 --interactive`; skip handle_branching; the phase branch is `feat/v2.16-phase-71`):
-
-- [x] 71-01-PLAN.md — Measure the hook start-up forms on Python 3.11 and 3.14 and record the owner's rulings; teach the offline hook harness the "block on failure" rule
-- [x] 71-02-PLAN.md — Second hook script and the mutual script check, test-first; both scripts exit only allow or block
-- [x] 71-03-PLAN.md — Hook locks re-baselined for the chosen two-entry form, each difference from 2.15.0 pinned two-sided (tests only; ends red by design)
-- [x] 71-04-PLAN.md — Switch the live hook to the compliant form; both READMEs list every tested case, the limits and the minimum Claude Code version; full suite, then push so Linux CI runs early
-- [x] 71-05-PLAN.md — Network hosts in the manifest, listing icon (owner chooses before commit), version 2.16.0; validator before and after
-- [x] 71-06-PLAN.md — README labelled for release 2.16.0 with known limits; dependency note; exact candidate committed, pushed, CI green on 3.11 and 3.14
-- [x] 71-07-PLAN.md — Code and security review of the candidate, then the offline gates and replay against 2.15.0; one table of reproduction and regression per repair
-- [x] 71-08-PLAN.md — Live batch plan, owner rulings before the batch (including whether the hook timeout is observed), install of the exact candidate, hook session and Python-off-PATH session
-- [x] 71-09-PLAN.md — Live sessions: Close out refusal, moved-line re-ask, resume question and scripted stop, config setting
-- [x] 71-10-PLAN.md — Live sessions: GSD, range, `--all`, pull request, Codex; final verdict table, usage, clean-up
-- [x] 71-11-PLAN.md — Internal release record (offline, live and portal sections separate; portal not submitted), release notes, close runbook in the 2.15.0 order, sign-off page
-- [ ] 71-12-PLAN.md — Close from the main session: on the branch, phase verification, milestone audit, owner go/no-go and milestone archive; then release PR, tree identity, tag on `origin/main`, GitHub release, plugin update
+</details>
 
 ## Following milestone: Reviewer efficiency (conditional)
 
@@ -596,6 +346,7 @@ Source: `.planning/phases/68-unambiguous-phase-and-scope-binding/68-REVIEW.md` (
 - **IN-04:** the refusal-list mask misses C1 controls and format (Cf) characters in folder names.
 - **IN-05:** the detached-HEAD Close out refusal says "Check out that commit" though no commit was recorded.
 - **IN-06:** a PR address on another repository is always suggested with `https://`.
+- **Phase 71 live outcome (2026-12-06, `71-LIVE.md`):** SA-01 observed live in R4 — `/review 12` in a GSD project was read as pull request 12 (user-facing known limit in the 2.16.0 notes; the model-made `gh pr view 12` lookup is carried with it, ruling L68-1-S). L68-4: the archive notice appeared in the closing summary, after the reviewers had run, and lacked the re-review advice (ruling L68-4-N; listed in the 2.16.0 notes).
 
 Promote an item only if it reproduces as a wrong target, a refusal loop or silent finding loss.
 
@@ -607,6 +358,7 @@ Source: `.planning/phases/69-safe-helper-invocation/69-REVIEW.md` (2026-11-30). 
 - **WR-03:** the rewritten `sh -c` hook wrapper with the script present is proven offline only. On the Phase 71 live list.
 - **SA-01:** the `06-config.md` fence never prints `CONFIG_JSON`/`CONFIG_EXIT`, so a user's `.vibe-check.toml` settings may be silently ignored (pre-existing, same as 2.15.0). On the Phase 71 live list: check whether custom settings take effect; fix only if it reproduces.
 - **fix.md sibling-path check:** reads `$GUARD_PY`/`$GREPO` set in an earlier Bash call; fails closed but records any file found after step 0 as errored (pre-existing; `deferred-items.md`).
+- **Phase 71 live outcome (`71-LIVE.md`):** SA-01 — a custom `.vibe-check.toml` setting took effect in a live session (L69-SA01 PASS), so the silent-ignore case was not observed; WR-03 — the hook with its script present ran normally in a live session (L70-3 normal-session PASS).
 
 Promote an item only if it reproduces as a wrong target, a refusal loop or silent finding loss.
 
@@ -625,6 +377,7 @@ Source: Phase 71 live batch, 71-10 (`71-LIVE.md` `### R6` process 2 and `### PR-
 
 - **Behaviour today:** 30-collect-score.md step 0 and the HEAD-blob reads (`headblob.py`) read the local `HEAD`; on a PR review whose checkout is not the PR branch, a carried finding's line is read from the wrong commit (reproduced: marked `fixed since last pass`; dropped when no reviewer re-reports it). Pre-existing since v2.10. Since candidate `1a3cf2bf` (ruling PR-CARRY-SCOPE) every PR review pass stops unless HEAD is the PR head commit.
 - **Improvement:** on the PR route, read carried lines and HEAD blobs from the resolved PR head commit, so pass 2+ works without `gh pr checkout`.
+- **Related known limit (2.16.0 notes; 71-FIX7-REVIEW.md WR-02, ruling REV-678):** the PR-head check compares commits only; on the head commit with uncommitted edits to a file with a saved finding, a later pass can mark that finding fixed. Reading from the PR head (above) or requiring a clean tree in PR mode would close it.
 
 ### 999.54: Carried finding relabelled `new` after a lead switch (identity stability)
 
@@ -640,7 +393,18 @@ Source: Phase 71 live batch, 71-10 (`71-LIVE.md` `### E (L69-4 stop-line, owner 
 
 - **Observed:** 05-state.md step 4 stops with "No new changes since pass N" only when the incremental diff (`$LAST_REVIEWED_SHA..HEAD` + staged + unstaged) is empty. On a plain `/review` that needs a clean tree, but a clean tree stops in Phase 0 with "No changes to review." first, so a repeat plain review of already-reviewed uncommitted work re-reviews it (E2 went on to Phase 1). The GSD route reaches step 4.
 - **To decide:** whether a plain review of unchanged, already-reviewed uncommitted work should stop with the "No new changes" line (compare against the reviewed tree), together with 999.52.
-- **Also (wording):** `30-codex-collect.md` line 3 still says the spine prints the off outcome line under `off`; since the X-LINE fix the score fence's `codex_line.py` produces it. Fix with the next edit of that file.
+- **Also (wording):** `30-codex-collect.md` line 3 said the spine prints the off outcome line under `off`; fixed in `afb79956` (ruling REV-678 item 4).
+
+### 999.56: Carried: Phase 71 code-review items
+
+Source: `.planning/phases/71-release-gate-publication-readiness/71-RELEASE-RECORD.md` `## Carried` (the plan named 999.52; that number was taken by ruling CLEAN-TREE). Reviews: 71-CANDIDATE-REVIEW.md (fix rounds 1 to 8), 71-FIX6-REVIEW.md to 71-FIX10-REVIEW.md, 71-FIX9-10-SECURITY-REVIEW.md. Owner rulings REV-678, X3-R, REV-9, REV-10 (71-LIVE-PLAN.md). Not scheduled.
+
+- **Shipped behaviour (user-facing known limits in the 2.16.0 notes):** the Codex outcome line's count can be off by one in rare pass-2+ cases (changed or moved Needs-verification items, kept-open re-reports; FIX10 WR-01) — proper fix: score.py marks which members came from this pass; a PR review on the head commit with uncommitted edits can mark a saved finding fixed (FIX7 WR-02, see 999.53).
+- **Shipped behaviour (not user-facing):** the fix-commit lookups in `20-dispatch.md` and `90-finalize.md` are still model-composed git reads (FIX6 SA-01; read-only, names character-checked); HEAD is not re-confirmed between the PR-head check and the snapshot (FIX7 SA-02); a PR from an unrelated repository now needs its commit checked out here (FIX7 SA-01); premature Codex outcome narration by the model (X3-R).
+- **Helpers:** `headblob.py` name ending in a newline passes the shape check (FIX6 IN-01); traceback-free promise gaps incl. macOS Python 3.9 recursion (FIX6 IN-02; FIX9-10 security IN-01: `codex_line.py` `_json_object` misses `RecursionError`); `GIT_LITERAL_PATHSPECS` docstring (FIX6 IN-04); `"findings": null` envelope refused (FIX10 IN-01); stale docstrings in `codex_line.py` (FIX10 IN-02); "1 findings" has no singular (FIX8 IN-01); the model still chooses the Codex outcome word, unchecked against the envelope's `codex.status` (FIX8 IN-03); the stop message never says to push unpushed commits (FIX7 IN-01); the fd-3 here-string is a 0600 temp file in bash 3.2 and zsh, contradicting "no temp file" (FIX9-10 security IN-02).
+- **Tests:** absolute in-repo name untested (FIX6 IN-05); collect-time gh-failure tests run without a snapshot (FIX7 IN-03); two fence-test `rc == 0` checks cannot fail (FIX8 IN-04); no behavioural test per Codex match field (FIX10 WR-02); the non-object-entry test cannot tell skip from ignore (FIX10 IN-03); candidate-review IN-01 to IN-04/IN-06 and fix rounds 1 to 3 and 8 info items as listed in the release record.
+
+Promote an item only if it reproduces as a wrong target, a refusal loop, data loss or silent finding loss.
 
 ### 999.12: Narrow: Cost visibility feasibility — Lean orchestration
 
