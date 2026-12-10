@@ -29,6 +29,7 @@ Known limits:
 - On a later pass of a pull-request review, a finding that is still present can be labelled new instead of still present when a different reviewer reports it this time. The finding stays open. (This limit is listed only in these notes.)
 - A plain `/review` on a clean working tree says there is nothing to review, even when commits were made since the last review; those commits are reviewed only together with uncommitted changes. Run `/review <start>..HEAD` to cover them. This is unchanged from 2.15.0. (This limit is listed only in these notes.)
 - Running a plain `/review` again on uncommitted changes that were already reviewed runs the reviewers again instead of saying nothing changed. (This limit is listed only in these notes.)
+- On a second or later `/deep-review` pass, the count in the Codex outcome line can be off by one in rare cases: a "Needs verification" Codex finding whose code changed or moved, or a kept-open finding Codex reports again. Only that count is affected; the findings themselves are reported as usual. (This limit is listed only in these notes.)
 - A pull-request review checks that the checked-out commit is the pull request's head, but not that the working tree is clean. On a later pass with uncommitted edits to a file that has a saved finding, that finding can be reported as fixed. Commit or stash local edits before re-reviewing a pull request. (This limit is listed only in these notes.)
 
 Each fix has a reproduction against 2.15.0 and was verified on 2.16.0 by offline tests and in a real Claude Code session.

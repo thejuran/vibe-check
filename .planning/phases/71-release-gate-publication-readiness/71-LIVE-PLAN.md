@@ -348,6 +348,40 @@ Asked 2026-12-02 in two AskUserQuestion calls in the main session, one question 
 
 **Effect:** Session E retried once on the GSD route in a fresh repo; attempt 1 recorded as not reached (setup). Stop and report if pass 1 has findings or the check is still not reached. L69-4 stays required.
 
+### REV-10 — fix round 10 review of 36a937fd; stop iterating (71-12, 2026-12-09)
+
+**Context:** 71-FIX10-REVIEW.md (independent review of `afb79956..36a937fd`): FIX9 WR-01/WR-02 closed and the carried-only fix holds; new WR-01 (rare pass-2+ miscounts: a changed Needs-verification Codex item re-raised → 2 instead of 1; a kept-open carried Codex finding below min_confidence re-reported higher → 2 instead of 1; a moved Needs-verification item re-reported → 0 instead of 1, as before), WR-02 (no behavioural test per match field), IN-01 to IN-03. The scorer records no provenance per member, so the helper infers it; the proper fix is a scorer change (score.py is byte-identical to 2.15.0 by design).
+
+**Question asked:** "Fix round 10 found rare pass-2+ cases where the Codex line's count can be off by one (Needs-verification items that changed or moved, or a kept-open finding re-reported), plus a test gap. These affect only the count in that status line, never which findings are reported. What now?" (Ship 36a937fd, known limit (Recommended) / One more fix round / Hold the release)
+
+**Selection, verbatim:** "Ship 36a937fd, known limit (Recommended)"
+
+**Option text shown:** "Stop iterating once its gates and CI are green. List the rare miscounts in the notes and backlog. The proper fix, having the scorer mark which findings came from this pass, goes to the next milestone. Install recheck still runs."
+
+**Date:** 2026-12-09
+
+**Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`, plan 71-12)
+
+**Effect:** Candidate `36a937fd` is the release candidate once its offline gates and CI are green and the S0 install recheck passes. FIX10 WR-01 is a known limit (release notes) and, with WR-02 and IN-01 to IN-03, goes to the Phase 71 carried backlog entry (step 1e); the scorer-side provenance fix is a next-milestone item.
+
+### REV-9 — fix round 9 review of afb79956 (71-12, 2026-12-09)
+
+**Context:** The re-verification found the newest fix diff `902b1758..afb79956` unreviewed (blocking). The independent review 71-FIX9-REVIEW.md found WR-01 (a Codex finding re-reported on pass 2+ with the same title at the same line counts 0: the scorer keeps one copy, usually the carried one, sometimes with an extra field, and the exact-record match fails) and WR-02 (a Codex "Needs verification" item never counts on any pass: the scorer adds a field to that record), both reproduced with the real scorer; IN-01 to IN-03 small.
+
+**Questions asked (AskUserQuestion, two at once):**
+1. "My Codex-count fix (afb79956) undercounts in two reproduced cases: a re-reported Codex finding on pass 2+ counts 0, and a Codex 'Needs verification' finding never counts. What should 2.16.0 do?" (Fix now, offline proof (Recommended) / Fix now + paid live run / Known limit)
+2. "Three small items from the same review: the refusal on a missing or odd envelope list, a garbled message ('a the envelope findings row'), and the second STOP sentence of the PR-head paragraph, which isn't locked. If fixing now, should these ride along?" (Ride along (Recommended) / Backlog)
+
+**Selections, verbatim:** 1: "Fix now, offline proof (Recommended)"; 2: "Ride along (Recommended)"
+
+**Option text shown for 1:** "Match on agent, file, line and title, test-first with both cases plus all earlier ones. New candidate: offline gates, CI, an install recheck, and an independent review of this diff. No paid run: the live X3 already proved the fence and rendering, and this changes only the helper's counting."
+
+**Date:** 2026-12-09
+
+**Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`, plan 71-12)
+
+**Effect:** FIX9 WR-01 and WR-02 fixed test-first (fresh Codex identity = agent, file, line, title); FIX9 IN-01 to IN-03 ride along. New candidate: offline gates, CI, S0 install recheck and an independent review of the new diff (fix round 10). No paid run; L70-2 outcome-line and rendering stay PASS on the X3 evidence (fence and rendering unchanged), with the counting proven offline.
+
 ### X3-R — the pass-2 progress sentence and the carried-only live proof (71-12, 2026-12-07)
 
 **Questions asked (AskUserQuestion, two at once):**

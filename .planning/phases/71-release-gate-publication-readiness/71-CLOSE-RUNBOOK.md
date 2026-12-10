@@ -6,7 +6,7 @@ This runbook keeps the 2.15.0 order. Everything that has to be on `origin/main` 
 
 Claude developer-portal submission is not part of this runbook (GATE-09). It needs separate owner authorization, and the release record says so: "Claude developer-portal submission was not performed. It needs separate owner authorization."
 
-Each step stops on failure with a line ending `— STOPPING`. Run every fence through `bash -s <<'BASH' … BASH`, because the shell here is zsh. The candidate C is read from 71-CANDIDATE.md in every fence that needs it, never retyped (at the time of writing `902b17588699c70d9ae4f923546aa25ec7257c8e`). complete-milestone moves the phase folder under `.planning/milestones/v2.16-phases/`, so each lookup checks both places and tolerates the missing one (`|| true`; under `set -o pipefail` a failing `ls` otherwise aborts the fence silently).
+Each step stops on failure with a line ending `— STOPPING`. Run every fence through `bash -s <<'BASH' … BASH`, because the shell here is zsh. The candidate C is read from 71-CANDIDATE.md in every fence that needs it, never retyped (at the time of writing `902b17588699c70d9ae4f923546aa25ec7257c8e`; since 2026-12-09 `36a937fd0bf91826d11e284237384a1ad7f55042`, rulings REV-678, REV-9, REV-10). complete-milestone moves the phase folder under `.planning/milestones/v2.16-phases/`, so each lookup checks both places and tolerates the missing one (`|| true`; under `set -o pipefail` a failing `ls` otherwise aborts the fence silently).
 
 Fence rules: every "must not be there" check is written `if <command>; then echo "… — STOPPING"; exit 1; fi`, never as a bare negated command, which cannot fail under `set -e`. Command output that a check searches is read into a variable first and then searched, because under `pipefail` a writer piped into `grep -q` can be killed at the first match.
 
@@ -301,7 +301,7 @@ BODY=$(mktemp "${TMPDIR:-/tmp}/pr71.XXXXXX")
 {
   printf 'vibe-check 2.16.0 — publication readiness (Phases 66 to 71).\n'
   printf '\n## Release gates (candidate %s)\n\n' "${C:0:8}"
-  printf -- '- Full offline suite on the candidate: 5706 passed, 3 recorded macOS skips, 0 failed\n'
+  printf -- '- Full offline suite on the candidate: 5709 passed, 3 recorded macOS skips, 0 failed\n'
   printf -- '- Scorer replay against 2.15.0: 170 runs, 0 differences; score.py unchanged\n'
   printf -- '- Every repair reproduced on 2.15.0 and held by a regression test; every difference from 2.15.0 is on the intended list (unexplained differences: none)\n'
   printf -- '- Hook matrix on Python 3.11 and 3.14: 104 passed on both; local plugin validation passes with api.github.com declared\n'

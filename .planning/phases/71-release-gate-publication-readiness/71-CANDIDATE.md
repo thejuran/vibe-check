@@ -1,14 +1,19 @@
 # Phase 71 release candidate
-candidate: afb7995633f8d9a92e0d12c9c94fe8067c5a6e2f
-parent: 4a4968d4 (test(71-12) Codex count RED), on top of 902b1758
+candidate: 36a937fd0bf91826d11e284237384a1ad7f55042
+parent: 5af730e9 (test(71-12) identity-match RED), on top of afb79956
 version: 2.16.0
-plugins/vibe-check tree: c9ef65fbc4390a1a308025f6706f3517b54b1136
-suite_on_candidate: 5706 passed, 0 failed, 3 skipped (one run: plugins/vibe-check/scripts + .github/scripts + docs/design/lean-v2.15/tools, 990.55s; 71-REPLAY.md section 2f)
-ci: https://github.com/thejuran/vibe-check/actions/runs/47892199618 — offline (3.11) success, offline (3.14) success
+plugins/vibe-check tree: c042f64405591f764d917890ba5317bedbd3742d
+suite_on_candidate: 5709 passed, 0 failed, 3 skipped (one run, alone: plugins/vibe-check/scripts + .github/scripts + docs/design/lean-v2.15/tools, 1545.18s; 71-REPLAY.md section 2g)
+ci: https://github.com/thejuran/vibe-check/actions/runs/48463146808 — offline (3.11) success, offline (3.14) success
 
 Later gates read C from the `candidate:` line above (`sed -n 's/^candidate: //p'`). After C only `.planning` files may change.
 
-## C (71-12 REV-678 ruling)
+## C (71-12 REV-9 and REV-10 rulings)
+
+`36a937fd0bf91826d11e284237384a1ad7f55042` fix(71-12): a fresh Codex finding is matched on agent, file, line and title, not the whole record; envelope inputs the scorer accepts are accepted (ruling REV-9). Two commits on top of `afb79956`: `5af730e9` test (Needs-verification and pass-2 re-report cases on real score.py rows, whole-record mutant, envelope acceptance rows, second PR-head STOP sentence; RED) and `36a937fd` fix. Found by 71-FIX9-REVIEW.md (WR-01, WR-02); reviewed by 71-FIX10-REVIEW.md, whose remaining rare pass-2+ miscounts the owner accepted as a known limit (REV-10: stop iterating).
+
+## Superseded: afb79956 (71-12 REV-678 ruling)
+
 
 `afb7995633f8d9a92e0d12c9c94fe8067c5a6e2f` fix(71-12): the Codex joined counts cover only this pass's Codex findings; stale Codex and scope wording corrected (ruling REV-678). Two commits on top of `902b1758`: `4a4968d4` test (`test_codex_line.py` pass-2 rows built by score.py, envelope refusals, carried-member mutant, stale-wording locks; `fixtures/xline/scored-x.json` regenerated from session X2's real pass-1 rows with members and new `fixtures/xline/envelope-x.json`; `test_prhead.py` STOP-sentence mutant; RED: 11 failed) and `afb79956` fix (`scripts/codex_line.py` reads the scorer envelope via `--envelope /dev/fd/3`; score fence passes it as a here-string; `30-codex-collect.md`, `30-collect-score.md`, `00-scope.md` wording; `test_prhead.py` paragraph-scoped STOP check). Spec 71-XLINE2-FIX.md. Found by the independent review 71-FIX8-REVIEW.md WR-01 (71-12).
 

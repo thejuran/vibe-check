@@ -1,7 +1,7 @@
 # Phase 71: Offline release gates and GATE-07 evidence vs 2.15.0
 
-- **candidate: afb7995633f8d9a92e0d12c9c94fe8067c5a6e2f** (afb79956, branch `feat/v2.16-phase-71`; the `candidate:` line of 71-CANDIDATE.md). Sections 1 to 7 below were first recorded on `0842472a`; sections 2a to 2f record the re-run of every gate on each later candidate (`cf3f66d7`, `b8a09096`, `fc82a735`, `1a3cf2bf`, `902b1758`, `afb79956`). Rows 71.14 to 71.16, run R71f and the Phase 71 additions to section 5 were added on 2026-12-07 (71-12, after the phase verification found them missing; owner choice "Correct the records").
-- **plugins/vibe-check tree:** `c9ef65fbc4390a1a308025f6706f3517b54b1136` at `afb79956` (`52ed5756…` at `902b1758`) (was `30650ede10526ae9625a0e9cf54e431fc532943a` at `0842472a`, `d62c8c386b50146cde8134f444a4488bbc834e14` at `cf3f66d7`)
+- **candidate: 36a937fd0bf91826d11e284237384a1ad7f55042** (36a937fd, branch `feat/v2.16-phase-71`; the `candidate:` line of 71-CANDIDATE.md). Sections 1 to 7 below were first recorded on `0842472a`; sections 2a to 2g record the re-run of every gate on each later candidate (`cf3f66d7`, `b8a09096`, `fc82a735`, `1a3cf2bf`, `902b1758`, `afb79956`, `36a937fd`). Rows 71.14 to 71.16, run R71f and the Phase 71 additions to section 5 were added on 2026-12-07 (71-12, after the phase verification found them missing; owner choice "Correct the records").
+- **plugins/vibe-check tree:** `c042f64405591f764d917890ba5317bedbd3742d` at `36a937fd` (`c9ef65fb…` at `afb79956`, `52ed5756…` at `902b1758`) (was `30650ede10526ae9625a0e9cf54e431fc532943a` at `0842472a`, `d62c8c386b50146cde8134f444a4488bbc834e14` at `cf3f66d7`)
 - **Base:** `d5acc19` (`d5acc1993a66400db7b0770670973edf97fbae65`, 2.15.0, tag v2.15)
 - **Earlier candidate:** `6a50a02b` (71-06), superseded by the 71-07 review fixes (71-CANDIDATE-REVIEW.md, fix rounds 1 to 3)
 - **Date:** 2026-12-02
@@ -234,6 +234,31 @@ Candidate `afb7995633f8d9a92e0d12c9c94fe8067c5a6e2f`, plugins tree `c9ef65fb`. S
 
 Intended behaviour change (refines row 71.16; not a 2.15.0 differential row): the joined counts of the generated Codex line include only this pass's Codex findings; a Codex finding carried from an earlier pass no longer counts (71-FIX8-REVIEW.md WR-01).
 
+## 2g. Gates re-run on 36a937fd (71-12, 2026-12-09; owner rulings REV-9, REV-10)
+
+Candidate `36a937fd0bf91826d11e284237384a1ad7f55042`, plugins tree `c042f644`. Shipped change since `afb79956`: `codex_line.py` matches a fresh Codex member on agent, file, line and title (score.py's `_member_ref` projection) instead of the whole record, accepts the envelope inputs the scorer accepts; one wording line in `30-codex-collect.md`; tests in `test_codex_line.py` and `test_prhead.py`. Same commands as section 2; `TREE_OK` before every run. G1 first ran in parallel with an independent reviewer whose temporary mutant file in `scripts/` vanished mid-copy (`FileNotFoundError: …/codex_line_mutant_10g1pn03.py`, 1 failed, 5708 passed): an interference, not a candidate failure; G1 was then re-run alone (below). G2–G7 ran after the reviewer finished.
+
+| # | Gate | Result on 36a937fd | Verdict |
+|---|---|---|---|
+| G1 | full offline suite, run alone | `5709 passed, 3 skipped, 2 warnings, 10537 subtests passed in 1545.18s` — the 3 recorded macOS skips; +3 against afb79956 = `test_needs_verification_codex_counts`, `test_pass2_reported_again_counts`, `test_whole_record_match_trips` | PASS |
+| G2 | the 5 CI-left-out ids | `5 passed, 10 subtests passed` | PASS |
+| G3 | 66 `-k "DifferentialV215 or only_intended"` | `21 passed, 5194 deselected, 438 subtests passed` | PASS |
+| G3 | 66 `test_closeout_fresh.py` | `90 passed, 2 skipped, 613 subtests passed` | PASS |
+| G3 | 66 Finalize `-k only_intended` | `3 passed, 89 deselected, 397 subtests passed` | PASS |
+| G3 | 67 | `18 passed, 161 deselected, 9 subtests passed` | PASS |
+| G3 | 68 | `24 passed, 150 deselected, 25 subtests passed` | PASS |
+| G3 | 69 | `24 passed, 41 deselected, 261 subtests passed` | PASS |
+| G3 | 69 + hook `differ` | `13 passed, 100 deselected, 207 subtests passed` | PASS |
+| G3 | 70 `listed_differences` | `3 passed, 110 deselected, 86 subtests passed` | PASS |
+| G3 | 70 locks | `542 passed, 500 subtests passed` | PASS |
+| G4 | scorer replay vs d5acc19 | exit 0; runs compared 170, runs differing 0, runs differing (allowed) 0, runs with unallowed differences 0 | PASS |
+| G5 | stdlib gate | `41 shipped .py files; third-party imports: none`, exit 0 | PASS |
+| G6 | validator, clean export of `36a937fd` | `✔ Validation passed`; `--json` success true, 0 errors, 0 warnings | PASS |
+| G7 | hook matrix | Python 3.14.5 and the Python 3.11.14 venv: `104 passed, 115 deselected, 162 subtests passed` each. Also `test_codex_line.py` on the 3.11 venv: `21 passed, 28 subtests passed` | PASS |
+| G12 | CI on 36a937fd | run 48463146808: offline (3.11) success, offline (3.14) success | PASS |
+
+Intended behaviour change (refines row 71.16): fresh Codex identity is agent, file, line and title; known limit (REV-10): rare pass-2+ miscounts of the Codex line (71-FIX10-REVIEW.md WR-01).
+
 ## 3. Earlier differentials unchanged (Phases 66 to 70)
 
 Run from `plugins/vibe-check/scripts` on C.
@@ -435,7 +460,7 @@ fatal: path 'plugins/vibe-check/scripts/closeout_fresh.py' exists on disk, but n
 
 The validator lines cited in rows 70.8, 71.8 and 71.9 are the G6 raw lines in section 2; they were not re-run for this section.
 
-R71f ran on 2026-12-07 (71-12) in the main checkout on `feat/v2.16-phase-71`, tree equal to C `902b1758` (`TREE_OK`), pytest 9.0.3, `python3` 3.14.5. The 2.15.0 side reads d5acc19 with `git show` / `git archive`; nothing of 2.15.0 is installed.
+R71f ran on 2026-12-07 (71-12) in the main checkout on `feat/v2.16-phase-71`, tree equal to the then candidate `902b1758` (`TREE_OK`), pytest 9.0.3, `python3` 3.14.5. On `afb79956` the same three files give `58 passed, 115 subtests passed` (the four REV-678 tests added). The 2.15.0 side reads d5acc19 with `git show` / `git archive`; nothing of 2.15.0 is installed.
 
 ```
 == R71f (from plugins/vibe-check/scripts)

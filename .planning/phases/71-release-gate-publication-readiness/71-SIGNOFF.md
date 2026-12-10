@@ -2,15 +2,15 @@
 
 Status: AWAITING OWNER
 
-Candidate: afb79956 (version 2.16.0; replaced 902b1758 on 2026-12-07 after the independent review of the last fixes found a Codex count error, ruling REV-678). Nothing outside planning files has changed since the checks ran. Nothing has been published.
+Candidate: 36a937fd (version 2.16.0). It replaced 902b1758 in two steps after independent reviews of the last fixes found errors in the Codex outcome line's count (rulings REV-678, REV-9); a further review found rare miscounts you accepted as a known limit (REV-10). Nothing outside planning files has changed since the checks ran. Nothing has been published.
 
 **What ships:** a resumed review asks before it skips anything, and every report says what it covered; saved progress belongs to exactly one review and is never silently reused by another; the helpers and the git-safety hook start up more safely; packaging and wording are tidied (a listing icon, the declared network host, Codex labels, no dollar estimate). Reviewers, scoring and scores are unchanged.
 
-## Automated checks (on afb79956)
+## Automated checks (on 36a937fd)
 
 | Check | What it shows | Result |
 |---|---|---|
-| All automated tests on this Mac | 5,706 pass; the 3 skips are the known Mac folder-name tests | PASS |
+| All automated tests on this Mac | 5,709 pass; the 3 skips are the known Mac folder-name tests | PASS |
 | Tests GitHub's run leaves out | The 5 left-out tests pass here | PASS |
 | Earlier phases' comparisons with 2.15.0 | Every phase still at or above its recorded count | PASS |
 | Past reviews re-scored the same as 2.15.0 | 170 archived runs, 0 differences; scorer byte-identical | PASS |

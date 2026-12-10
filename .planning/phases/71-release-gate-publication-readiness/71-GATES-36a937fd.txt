@@ -1,0 +1,43 @@
+TREE_OK
+== G2
+5 passed, 10 subtests passed in 0.39s
+== G4
+rc=0
+/var/folders/xq/3_d4916j6jl_5n6173p02lxw0000gn/T/tmp.AbJSqxLdKn/diff.md:- runs compared: 170
+/var/folders/xq/3_d4916j6jl_5n6173p02lxw0000gn/T/tmp.AbJSqxLdKn/diff.md:- runs differing: 0
+/var/folders/xq/3_d4916j6jl_5n6173p02lxw0000gn/T/tmp.AbJSqxLdKn/diff.md:- runs differing (allowed): 0
+/var/folders/xq/3_d4916j6jl_5n6173p02lxw0000gn/T/tmp.AbJSqxLdKn/diff.md:- runs with unallowed differences: 0
+== G5
+41 shipped .py files; third-party imports: none
+rc=0
+== G3 66a
+21 passed, 5194 deselected, 438 subtests passed in 128.42s (0:02:08)
+== G3 66b
+90 passed, 2 skipped, 613 subtests passed in 100.11s (0:01:40)
+== G3 66c
+3 passed, 89 deselected, 397 subtests passed in 32.27s
+== G3 67
+18 passed, 161 deselected, 9 subtests passed in 8.08s
+== G3 68
+24 passed, 150 deselected, 25 subtests passed in 38.59s
+== G3 69
+24 passed, 41 deselected, 261 subtests passed in 74.58s (0:01:14)
+== G3 69+hook
+13 passed, 100 deselected, 207 subtests passed in 86.96s (0:01:26)
+== G3 70 listed
+3 passed, 110 deselected, 86 subtests passed in 20.98s
+== G3 70 locks
+542 passed, 500 subtests passed in 107.01s (0:01:47)
+== G7 3.14
+104 passed, 115 deselected, 162 subtests passed in 90.45s (0:01:30)
+== G7 3.11 (Python 3.11.14)
+104 passed, 115 deselected, 162 subtests passed in 65.91s (0:01:05)
+== codex_line on 3.11
+21 passed, 28 subtests passed in 10.89s
+DONE
+5709 passed, 3 skipped, 2 warnings, 10537 subtests passed in 1545.18s (0:25:45)
+G1 rc=0
+The directory also runs a safety scan and a policy review that this command does not.
+
+✔ Validation passed
+G6 success True errors 0 warnings 0
