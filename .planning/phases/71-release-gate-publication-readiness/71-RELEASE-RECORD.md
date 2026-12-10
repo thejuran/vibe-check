@@ -124,6 +124,7 @@ Review findings for the backlog (71-REPLAY.md section 7, 71-CANDIDATE-REVIEW.md 
 - Ruling X3-R: premature Codex outcome narration (the pass-2 progress sentence `Codex joined with 2 findings. Next, the git-safety gate.`), a polish item.
 - Fix round 9 (71-FIX9-REVIEW.md): WR-01, WR-02 and IN-01 to IN-03 fixed in `36a937fd` (ruling REV-9); nothing carried.
 - Fix round 10 (71-FIX10-REVIEW.md, ruling REV-10): **WR-01 (shipped behaviour, user-facing known limit in the release notes): rare pass-2+ miscounts of the Codex outcome line** (changed or moved Needs-verification items, kept-open re-reports); proper fix = score.py marks which members came from this pass (next milestone); WR-02 (no behavioural test per match field), IN-01 (`"findings": null` envelope refused), IN-02 (two stale docstrings in `codex_line.py`), IN-03 (non-object-entry test cannot tell skip from ignore).
+- Security review of fix rounds 9 and 10 (71-FIX9-10-SECURITY-REVIEW.md): IN-01 (`codex_line.py` `_json_object` does not catch `RecursionError`: a ~990-level nested envelope on Python 3.9 gives a traceback and exit 1 instead of exit 2; fails safe), IN-02 (bash 3.2 and zsh store the fd-3 here-string in a 0600 temp file, deleted before Python starts; contradicts the "no temp file" wording in step 4).
 
 From 71-LIVE.md `## Carried` (none is in one of the four fix-worthy classes; all already in the backlog):
 

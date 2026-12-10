@@ -392,4 +392,7 @@ Security review: the helper reads only stdin and fixed argv words, runs no subpr
 | 9 | `902b1758..afb79956` (71-12; 71-FIX6/7/8-REVIEW.md reviewed rounds 6 to 8 independently, ruling REV-678; this diff reviewed in 71-FIX9-REVIEW.md) | WR-01, WR-02 (undercounts) | fixed in `36a937fd` (REV-9) |
 | 10 | `afb79956..36a937fd` (71-FIX10-REVIEW.md) | none ruled must-fix: WR-01 rare pass-2+ miscounts accepted as a known limit, the rest carried (REV-10) | loop closed |
 
+Security review (round 9, 902b1758..afb79956): no exploitable vulnerability — no reviewed-repo text can reach the printed line, a shell, a path or a format string; the fd-3 here-string adds no shell expansion; `-E -s` blocks a planted `score.py`/`json.py` (tested); two info notes, an uncaught `RecursionError` in a narrow deep-nesting window (traceback instead of exit 2, fails safe) and a brief 0600 already-deleted here-string temp file, recorded in 71-FIX9-10-SECURITY-REVIEW.md.
+Security review (round 10, afb79956..36a937fd): no security-relevant regression — the `(agent, file, line, title)` key from `score._member_ref` can always be hashed and never reaches output, the relaxed envelope acceptance still refuses non-list findings cleanly, and the `json.dumps` key step is gone; no finding.
+
 Open owner stops: 0
