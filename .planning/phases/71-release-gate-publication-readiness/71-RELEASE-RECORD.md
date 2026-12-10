@@ -139,4 +139,4 @@ From 71-LIVE.md `## Carried` (none is in one of the four fix-worthy classes; all
 
 ## Publish status
 
-prepared; phase verification, milestone audit and owner decision pending (runbook steps 1b to 1d); nothing published
+signed off (owner, 2026-12-09); publishing through the release pull request — result recorded after the release

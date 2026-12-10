@@ -1,6 +1,6 @@
 # vibe-check 2.16.0 — release sign-off
 
-Status: AWAITING OWNER
+Status: SIGNED OFF (owner, 2026-12-09)
 
 Candidate: 36a937fd (version 2.16.0). It replaced 902b1758 in two steps after independent reviews of the last fixes found errors in the Codex outcome line's count (rulings REV-678, REV-9); a further review found rare miscounts you accepted as a known limit (REV-10). Nothing outside planning files has changed since the checks ran. Nothing has been published.
 
@@ -68,5 +68,18 @@ No portal submission: Claude developer-portal submission was not performed and n
 Tag `v2.16`, title `v2.16 — Publication readiness`, tag message `vibe-check 2.16.0 — publication readiness` (confirm or change).
 
 ## Decision
+
+**Question asked:** "Release vibe-check 2.16.0 now? (Sign-off page: 71-SIGNOFF.md. All gates, 50/50 live checks, verification, security and milestone audit passed on candidate 36a937fd; the plugin-directory submission is not part of this.)" (options, in order: "No-go — hold the release" / "Go — ask me before merging" / "Go — merge when green (Recommended)")
+
+**Selection, verbatim:** "Go — merge when green (Recommended)"
+
+**Date:** 2026-12-09
+
+**Channel:** AskUserQuestion in the main session (`/bm:execute-phase 71 --interactive`, plan 71-12 Task 2)
+
+Merge: when green
+
+Tag and title as proposed: tag `v2.16`, title `v2.16 — Publication readiness`, tag message `vibe-check 2.16.0 — publication readiness`.
+
 
 Full record: 71-RELEASE-RECORD.md · notes: 71-RELEASE-NOTES.md · live checks: 71-LIVE.md · close steps: 71-CLOSE-RUNBOOK.md
