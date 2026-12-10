@@ -27,8 +27,10 @@ Every required live check passed: 50 of 50, none pending, none failed (the earli
 
 ## Independent checks (filled in before you are asked)
 
-Phase verification: pending (runbook step 1b)
-Milestone audit: pending (runbook step 1c)
+Phase verification: passed — 69/69 must-haves verified (the 9 publish must-haves of plan 71-12 are pending close and not scored); candidate 36a937fd; publish steps pending, as expected before release
+Security: 76 threats, 0 open (71-SECURITY.md, verified 2026-12-09; the publish safeguards are present and not yet exercised)
+UAT: complete — 50 passed, 0 issues, 2 skipped (the two offline-only rows you ruled on 2026-12-02); answered from the recorded live checks, no session re-run (71-UAT.md)
+Milestone audit: tech_debt — 18/18 requirements, 6/6 phases, 6/6 integration links, 5/5 flows, no gaps; carried items are tech debt you already ruled on; report .planning/v2.16-MILESTONE-AUDIT.md
 
 ## What users will notice
 

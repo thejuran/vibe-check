@@ -58,7 +58,7 @@ Recomputed from the `## Checks` table by the 71-10 Task 3 script on 2026-12-06 b
 | L69-4 | collect, scope-record, stop-line | PASS (stop-line on the GSD route, ruling L69-4-R) | E1 to E4 |
 | L69-5 | - | PASS | R1 |
 | L70-1 | - | PASS | S0 and its rechecks, last on C |
-| L70-2 | review-codex-line, deep-review-disclosure, deep-review-outcome-line, rendering, all-estimate | PASS | R1, X, X2 (outcome line and rendering on C), R5 |
+| L70-2 | review-codex-line, deep-review-disclosure, deep-review-outcome-line, rendering, all-estimate | PASS | R1, X, X2 (outcome line and rendering on `902b1758`), X3 (outcome line and rendering on `afb79956`, pass 1 and pass 2; counting on `36a937fd` proven offline, rulings X3-R and REV-9), R5 |
 | L70-2 | codex-failed-line | OFFLINE-ONLY (owner ruling 2026-12-02) | not run |
 | L70-3 | normal-session, script-missing, script-empty, script-directory, folder-removed, both-directories, both-empty, hook-timeout | PASS (script-directory criterion corrected, ruling D-06-1) | H |
 | L70-3 | root-empty | OFFLINE-ONLY (owner ruling 2026-12-02) | not run |
@@ -125,6 +125,8 @@ Review findings for the backlog (71-REPLAY.md section 7, 71-CANDIDATE-REVIEW.md 
 - Fix round 9 (71-FIX9-REVIEW.md): WR-01, WR-02 and IN-01 to IN-03 fixed in `36a937fd` (ruling REV-9); nothing carried.
 - Fix round 10 (71-FIX10-REVIEW.md, ruling REV-10): **WR-01 (shipped behaviour, user-facing known limit in the release notes): rare pass-2+ miscounts of the Codex outcome line** (changed or moved Needs-verification items, kept-open re-reports); proper fix = score.py marks which members came from this pass (next milestone); WR-02 (no behavioural test per match field), IN-01 (`"findings": null` envelope refused), IN-02 (two stale docstrings in `codex_line.py`), IN-03 (non-object-entry test cannot tell skip from ignore).
 - Security review of fix rounds 9 and 10 (71-FIX9-10-SECURITY-REVIEW.md): IN-01 (`codex_line.py` `_json_object` does not catch `RecursionError`: a ~990-level nested envelope on Python 3.9 gives a traceback and exit 1 instead of exit 2; fails safe), IN-02 (bash 3.2 and zsh store the fd-3 here-string in a 0600 temp file, deleted before Python starts; contradicts the "no temp file" wording in step 4).
+
+Earlier phases' carried items, owner-ruled when each phase closed and already in the backlog (not re-decided here): 999.46 to 999.51 (Phases 66 to 69 code-review and live-check carries; 999.47 SA-01/SA-02 parked by the owner on 2026-11-19).
 
 From 71-LIVE.md `## Carried` (none is in one of the four fix-worthy classes; all already in the backlog):
 
